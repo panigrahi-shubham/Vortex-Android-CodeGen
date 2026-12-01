@@ -8,7 +8,7 @@
  * Guards: generated TypeScript that does not compile against the real types, code the real runner cannot load
  *         or execute, wrong pass/fail classification, failures attributed to the wrong step, secrets required
  *         but not reported, cancel leaving processes or the device locked, Both mode running a flow twice
- * Run: VORTEX_MOBILEWRIGHT_DIR=/path/to/project-with-@mobilewright/test@0.0.69 npm run test:integration
+ * Run: VORTEX_MOBILEWRIGHT_DIR=/path/to/project-with-@mobilewright/test@0.0.73 npm run test:integration
  * Needs: a folder whose node_modules has @mobilewright/test (skipped otherwise, NOT passed)
  */
 import assert from 'node:assert/strict';
@@ -172,11 +172,14 @@ test('sensitive input: missing variable fails with a clear message; provided var
   const miss = await run([e.pom]);
   assert.equal(miss.result.status, 'failed');
   assert.match(miss.result.failed[0].message, /VORTEX_SECRET_SEARCH/);
-  process.env.VORTEX_SECRET_SEARCH = 'steel';
+  const secretValue = 'mock-private-input-4827';
+  process.env.VORTEX_SECRET_SEARCH = secretValue;
   try {
     const ok = await run([e.pom]);
     assert.equal(ok.result.status, 'passed', ok.result.summary);
-    assert.ok(!runner.get(ok.id).output.includes('steel'), 'secret value not in the output');
+    assert.ok(!runner.get(ok.id).output.includes(secretValue), 'secret value not in the output');
+    const report = fs.readFileSync(path.join(out, '.runs', `${ok.id}-mobilewright`, 'results.json'), 'utf8');
+    assert.ok(!report.includes(secretValue), 'secret value not in the runner report');
   } finally {
     delete process.env.VORTEX_SECRET_SEARCH;
   }

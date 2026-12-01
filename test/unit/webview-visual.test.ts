@@ -37,7 +37,7 @@ test('WebView steps: one context block per run of steps, in both MobileWright va
   // MobileWright: iframe steps are refused with a reason, everything else is generated
   const mw = generateMobilewrightPlain(rec, { caseSlug: 'subscribe', size: SIZE });
   assert.deepEqual(mw.issues.map((i) => i.step), [7, 8]);
-  assert.match(mw.issues[0].message, /iframe.*cannot enter iframes/);
+  assert.match(mw.issues[0].message, /iframe.*Vortex exports.*top-level/);
   const ok = generateMobilewrightPlain(webSampleRecording(), { caseSlug: 'subscribe', size: SIZE });
   assert.deepEqual(ok.issues, []);
   const t = ok.files[0].content;

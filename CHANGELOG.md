@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Upgrade the replay runner to `@mobilewright/test@0.0.73`. Plain and POM exports mask sensitive native and WebView fill values in MobileWright step titles.
+
 ## 5.0.0-beta.2 — 2026-11-24
 
 - Record and replay local screenshot targets in Plain and POM when a WebView exposes only a container.

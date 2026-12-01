@@ -73,13 +73,14 @@ test('sensitive input is never stored: only the environment variable name is', (
   assert.ok(!text.includes('hunter2'), 'secret leaked');
   for (const g of ['mobilewright plain', 'mobilewright pom']) {
     const files = r.files.filter((f) => `${f.framework} ${f.variant}` === g);
+    assert.ok(files.some((f) => f.role === 'entry' && f.content.includes('mask: true')), `${g} masks the fill in runner step titles`);
     assert.ok(files.some((f) => f.content.includes("'VORTEX_SECRET_PASSWORD'") || f.content.includes('"VORTEX_SECRET_PASSWORD"')), `${g} reads the secret from the environment`);
   }
   assert.throws(() => fromUiSteps([{ ...steps[0], secretEnv: 'bad name' }], META), /not a valid environment variable/);
   assert.throws(() => validateRecording({ ...rec, events: [{ ...rec.events[0], input: { secretEnv: 'X', text: 'leak' } }] }), /must not store its value/);
 });
 
-// Risk: generated MobileWright code uses APIs that do not exist in 0.0.69, or semantics that differ (substring nth).
+// Risk: generated MobileWright code uses APIs that do not exist in the pinned runner, or semantics that differ (substring nth).
 test('MobileWright: verified APIs, exact-match positions, retrying matchers, no placeholders', () => {
   assert.deepEqual(mwLocator({ by: 'text', value: 'Edit', index: 2 }, PKG, 'screen'), { code: "screen.getByText('Edit').nth(2)" });
   assert.deepEqual(mwLocator({ by: 'id', value: `${PKG}:id/row`, index: 0 }, PKG, 'screen'), { code: "screen.getByTestId(id('row')).nth(0)" });
@@ -261,7 +262,7 @@ test('MobileWright runner helpers: wrapper config, report parsing, failed step, 
   assert.equal(failedStepTs([f], 'no frames'), null);
 
   assert.equal(detectMobilewright(d).ok, false);
-  assert.match(detectMobilewright(d).installCommand!, /@mobilewright\/test@0\.0\.69/);
+  assert.match(detectMobilewright(d).installCommand!, /@mobilewright\/test@0\.0\.73/);
   fs.mkdirSync(path.join(d, 'node_modules/@mobilewright/test'), { recursive: true });
   fs.writeFileSync(path.join(d, 'node_modules/@mobilewright/test/package.json'), '{"version":"0.0.69"}');
   fs.mkdirSync(path.join(d, 'node_modules/mobilewright/dist'), { recursive: true });

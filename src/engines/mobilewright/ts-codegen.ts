@@ -1,7 +1,7 @@
 // MobileWright TypeScript generation from the shared recording model: Plain (one standalone spec) and
 // POM (pages, fixtures, data and a spec that reads like the recorded flow).
 //
-// Written against @mobilewright/test 0.0.69 and checked against its type definitions and runner:
+// Written against @mobilewright/test 0.0.73 and checked against its type definitions and runner:
 //  - getByText / getByLabel match EXACTLY by default, so `.nth(i)` uses the position among exact matches;
 //  - checks use the retrying matchers (toBeHidden, toBeDisabled, toHaveText, toContainText, toBeChecked,
 //    toBeSelected, toHaveCount, and `.not`), never one-shot reads;
@@ -18,7 +18,7 @@ import type { AssertionKind, LocatorParts, RecordedEvent, Recording, WebViewRef 
 import { validateAdbArgs, adbTransportArgs, adbTimeout } from '../../../public/adb-tools.js';
 
 export const MW_FORMAT = 'vortex-mobilewright v2';
-export const MW_VERIFIED_WITH = '@mobilewright/test 0.0.69';
+export const MW_VERIFIED_WITH = '@mobilewright/test 0.0.73';
 
 export const HARDWARE_BUTTONS = ['HOME', 'BACK', 'POWER', 'VOLUME_UP', 'VOLUME_DOWN', 'ENTER', 'DPAD_UP', 'DPAD_DOWN', 'DPAD_LEFT', 'DPAD_RIGHT', 'DPAD_CENTER', 'APP_SWITCH', 'LOCK'];
 const KEY_ALIASES: Record<string, string> = { RECENT: 'APP_SWITCH', RECENTS: 'APP_SWITCH' };
@@ -31,9 +31,9 @@ export function mwLocator(parts: LocatorParts | null | undefined, pkg: string, r
   if (!parts) return { error: 'this step has no locator details (recorded by an older version). Delete it and record it again.' };
   if (parts.by === 'css' || parts.by === 'xpath') {
     if (!parts.value) return { error: 'empty WebView selector' };
-    if (parts.frames?.length) return { error: `the element is inside an iframe (${parts.frames.join(' > ')}); MobileWright ${MW_VERIFIED_WITH.split(' ').pop()} WebView locators cannot enter iframes. Pick an exposed native control or record an explicit coordinate action.` };
+    if (parts.frames?.length) return { error: `the element is inside an iframe (${parts.frames.join(' > ')}); Vortex exports currently support top-level WebView locators only. Pick an exposed native control or record an explicit coordinate action.` };
     const sel = ts(parts.by === 'xpath' ? `xpath=${parts.value}` : parts.value);
-    // 0.0.66 declares page.locator() as Playwright's Locator, but expect() is typed for MobileWebViewLocator,
+    // MobileWright declares page.locator() as Playwright's Locator, but expect() is typed for MobileWebViewLocator,
     // which is what page.locator() returns at run time; the cast keeps TypeScript in line with the runtime.
     return { code: root === 'web' ? `webLocator(web, ${sel})` : `${root}.locator(${sel}) as unknown as MobileWebViewLocator` };
   }
@@ -90,13 +90,13 @@ interface Style {
   /** Locator expression for WebView checks. */
   webLoc(screen: string, parts: LocatorParts | null | undefined, title: string): { code: string } | { error: string };
   /** Statement for a WebView action. */
-  webAct(kind: 'tap' | 'fill' | 'scroll_to', screen: string, parts: LocatorParts, title: string, o: { checkFirst: boolean; value: string | null }): string;
+  webAct(kind: 'tap' | 'fill' | 'scroll_to', screen: string, parts: LocatorParts, title: string, o: { checkFirst: boolean; value: string | null; mask?: boolean }): string;
   /** Lines at the start of a WebView block (after `const web = ...`). */
   webOpen(blockLines: string[]): string[];
   /** Locator expression for checks. */
   loc(screen: string, parts: LocatorParts | null | undefined, title: string): { code: string } | { error: string };
   /** Statement for a locator-based action. */
-  act(kind: MethodKind, screen: string, parts: LocatorParts, title: string, o: { checkFirst: boolean; fallback: { x: number; y: number } | null; value: string | null }): string;
+  act(kind: MethodKind, screen: string, parts: LocatorParts, title: string, o: { checkFirst: boolean; fallback: { x: number; y: number } | null; value: string | null; mask?: boolean }): string;
   /** Expression for the typed value of an event. */
   value(e: RecordedEvent, screen: string, parts: LocatorParts, title: string): string;
 }
@@ -129,7 +129,7 @@ function webEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
       break;
     case 'type':
       if (e.input?.secretEnv) ctx.uses.add('secret');
-      out.push(S.webAct('fill', scr, parts!, e.title, { checkFirst: e.preCheck, value: S.value(e, scr, parts!, e.title) }));
+      out.push(S.webAct('fill', scr, parts!, e.title, { checkFirst: e.preCheck, value: S.value(e, scr, parts!, e.title), mask: Boolean(e.input?.secretEnv) }));
       break;
     case 'scroll_to':
       out.push(S.webAct('scroll_to', scr, parts!, e.title, { checkFirst: false, value: null }));
@@ -236,7 +236,7 @@ function eventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
       if (!need()) break;
       if (e.input?.secretEnv) ctx.uses.add('secret');
       if (T!.warnings.length) out.push(`// note: ${oneLine(T!.warnings[0])}`);
-      out.push(S.act('fill', scr, parts!, e.title, { checkFirst: e.preCheck, fallback: null, value: S.value(e, scr, parts!, e.title) }));
+      out.push(S.act('fill', scr, parts!, e.title, { checkFirst: e.preCheck, fallback: null, value: S.value(e, scr, parts!, e.title), mask: Boolean(e.input?.secretEnv) }));
       break;
     }
     case 'adb_command': {
@@ -471,7 +471,7 @@ const ADB_HELPER = [
 export const checkpointName = (n: string | undefined) => (String(n ?? 'checkpoint').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'checkpoint');
 
 const WEB_LOCATOR = [
-  '// An element inside the WebView. MobileWright 0.0.66 declares page.locator() as returning Playwright\'s Locator, while',
+  '// An element inside the WebView. MobileWright declares page.locator() as returning Playwright\'s Locator, while',
   '// expect() is typed for its MobileWebViewLocator, which is what page.locator() returns at run time.',
   'const webLocator = (page: MobileWebViewPage, selector: string) => page.locator(selector) as unknown as MobileWebViewLocator;',
 ];
@@ -499,7 +499,7 @@ export function generateMobilewrightPlain(rec: Recording, o: MwOptions): { files
       const L = (mwLocator(parts, pkg, 'screen') as { code: string }).code;
       if (opt.fallback) return `await tapOrAt(screen, ${L}, ${opt.fallback.x}, ${opt.fallback.y}); // by name; falls back to the recorded position`;
       const pre = opt.checkFirst && kind !== 'scroll_to' ? `await expect(${L}).toBeVisible();\n` : '';
-      const call = { tap: 'tap()', longpress: 'longPress()', doubletap: 'doubleTap()', fill: `fill(${opt.value})`, scroll_to: 'scrollIntoViewIfNeeded()' }[kind];
+      const call = { tap: 'tap()', longpress: 'longPress()', doubletap: 'doubleTap()', fill: `fill(${opt.value}${opt.mask ? ', { mask: true }' : ''})`, scroll_to: 'scrollIntoViewIfNeeded()' }[kind];
       return `${pre}await ${L}.${call};`;
     },
     value: (e) => (e.input?.secretEnv ? `secret(${ts(e.input.secretEnv)})` : ts(e.input?.text ?? '')),
@@ -510,7 +510,7 @@ export function generateMobilewrightPlain(rec: Recording, o: MwOptions): { files
     webAct: (kind, _s, parts, _t, opt) => {
       const L = (mwLocator(parts, pkg, 'web') as { code: string }).code;
       const pre = opt.checkFirst && kind !== 'scroll_to' ? `await expect(${L}).toBeVisible();\n` : '';
-      return `${pre}await ${L}.${{ tap: 'click()', fill: `fill(${opt.value})`, scroll_to: 'scrollIntoViewIfNeeded()' }[kind]};`;
+      return `${pre}await ${L}.${{ tap: 'click()', fill: `fill(${opt.value}${opt.mask ? ', { mask: true }' : ''})`, scroll_to: 'scrollIntoViewIfNeeded()' }[kind]};`;
     },
     webOpen: () => [],
   };
@@ -572,6 +572,7 @@ export function generateMobilewrightPom(rec: Recording, o: MwOptions): { files: 
       const args: string[] = [];
       if (kind === 'fill') args.push(opt.value!);
       const flags: string[] = [];
+      if (opt.mask) flags.push('mask: true');
       if (opt.fallback) flags.push(`fallback: { x: ${opt.fallback.x}, y: ${opt.fallback.y} }`);
       if (!opt.checkFirst && kind !== 'scroll_to') flags.push('checkFirst: false');
       if (flags.length) args.push(`{ ${flags.join(', ')} }`);
@@ -592,7 +593,11 @@ export function generateMobilewrightPom(rec: Recording, o: MwOptions): { files: 
     webAct: (kind, screen, parts, title, opt) => {
       const { page, loc } = webReg.locator(screen, parts, title);
       const m = camel(webReg.method(page, kind, loc));
-      const args = [...(kind === 'fill' ? [opt.value!] : []), ...(!opt.checkFirst && kind !== 'scroll_to' ? ['{ checkFirst: false }'] : [])];
+      const args = kind === 'fill' ? [opt.value!] : [];
+      const flags: string[] = [];
+      if (opt.mask) flags.push('mask: true');
+      if (!opt.checkFirst && kind !== 'scroll_to') flags.push('checkFirst: false');
+      if (flags.length) args.push(`{ ${flags.join(', ')} }`);
       return `await ${webVar(page)}.${m}(${args.join(', ')});`;
     },
     webOpen: (block) => [...webReg.pages.values()].filter((p) => block.some((l) => new RegExp(`\\b${webVar(p)}\\.`).test(l))).map((p) => `const ${webVar(p)} = new ${webClass(p)}(web);`),
@@ -672,7 +677,7 @@ export function generateMobilewrightPom(rec: Recording, o: MwOptions): { files: 
       if (m.kind === 'tap') lines.push(`  async ${name}(o: ActionOptions = {}): Promise<void> {`, `    await this.tapTarget(${L}, o);`, '  }', '');
       else if (m.kind === 'longpress') lines.push(`  async ${name}(o: ActionOptions = {}): Promise<void> {`, `    await (await this.ready(${L}, o)).longPress();`, '  }', '');
       else if (m.kind === 'doubletap') lines.push(`  async ${name}(o: ActionOptions = {}): Promise<void> {`, `    await (await this.ready(${L}, o)).doubleTap();`, '  }', '');
-      else if (m.kind === 'fill') lines.push(`  async ${name}(value: string, o: ActionOptions = {}): Promise<void> {`, `    await (await this.ready(${L}, o)).fill(value);`, '  }', '');
+      else if (m.kind === 'fill') lines.push(`  async ${name}(value: string, o: ActionOptions & { mask?: boolean } = {}): Promise<void> {`, `    await (await this.ready(${L}, o)).fill(value, { mask: o.mask });`, '  }', '');
       else lines.push(`  async ${name}(): Promise<void> {`, `    await ${L}.scrollIntoViewIfNeeded();`, '  }', '');
     }
     if (lines[lines.length - 1] === '') lines.pop();
@@ -700,7 +705,7 @@ export function generateMobilewrightPom(rec: Recording, o: MwOptions): { files: 
       const L = `this.${locName(m.loc)}`;
       const pre = `    if (o.checkFirst !== false) await expect(${L}).toBeVisible();`;
       if (m.kind === 'tap') lines.push(`  async ${name}(o: { checkFirst?: boolean } = {}): Promise<void> {`, pre, `    await ${L}.click();`, '  }', '');
-      else if (m.kind === 'fill') lines.push(`  async ${name}(value: string, o: { checkFirst?: boolean } = {}): Promise<void> {`, pre, `    await ${L}.fill(value);`, '  }', '');
+      else if (m.kind === 'fill') lines.push(`  async ${name}(value: string, o: { checkFirst?: boolean; mask?: boolean } = {}): Promise<void> {`, pre, `    await ${L}.fill(value, { mask: o.mask });`, '  }', '');
       else lines.push(`  async ${name}(): Promise<void> {`, `    await ${L}.scrollIntoViewIfNeeded();`, '  }', '');
     }
     if (lines[lines.length - 1] === '') lines.pop();

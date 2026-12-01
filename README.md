@@ -1,6 +1,6 @@
 # Vortex Android Recorder
 
-**V5.0.0-beta.2 · MobileWright 0.0.69**
+**V5.0.0-beta.2 · MobileWright 0.0.73**
 
 Inspect Android screens, record actions, and generate TypeScript tests in Plain or Page Object Model (POM) format. V5 adds **live WebView recording**: select a DOM element, choose **Run & record**, and execute a tap, input replacement, or clear while adding the completed step to your recording.
 
@@ -23,7 +23,7 @@ V5 records live WebView actions on inspectable pages and can replay visual taps 
 | Node.js | **22.18 or newer**; Node.js 24 recommended |
 | Android platform-tools | `adb` available on `PATH` for physical-device work |
 | Android device | USB debugging or an already-paired, reachable Wi-Fi debugging connection |
-| Replay runner | **`@mobilewright/test@0.0.69`** installed in the output project |
+| Replay runner | **`@mobilewright/test@0.0.73`** installed in the output project |
 | Mock WebView / integration tests | Playwright and Chromium; see [Verification](#verification) |
 
 Replay uses the installed runner; Vortex does not download one on demand. Real WebView inspection and live recording require an app that exposes an inspectable page and the default Mobilecli hierarchy owner. A debuggable APK label alone does not establish DOM access.
@@ -46,7 +46,7 @@ Create a separate output project and install the pinned runner. These commands w
 mkdir generated
 cd generated
 npm init -y
-npm install --save-dev @mobilewright/test@0.0.69
+npm install --save-dev @mobilewright/test@0.0.73
 cd ..
 adb devices -l
 ```
@@ -224,9 +224,9 @@ Keep these variables set when starting mock mode to use the WebView sample.
 
 | V5 check | Observed result |
 | --- | --- |
-| `npm test` | 28 legacy checks and 81 Node tests passed |
+| `npm test` | 28 legacy checks and 82 Node tests passed |
 | `npm run typecheck` | Passed |
-| `npm run test:integration` | 29 tests passed, zero skips |
+| `npm run test:integration` | 30 tests passed, zero skips |
 | Windows packaging / extracted startup | Passed on Linux |
 | Physical-device and native Windows acceptance | Pending |
 
