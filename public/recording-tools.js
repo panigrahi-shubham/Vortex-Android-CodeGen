@@ -99,6 +99,13 @@ export function safeDraft(data) {
   const draft=copy(data);
   for(const s of draft.steps||[])if(s.secretEnv){
     s.args={...s.args};delete s.args.text;
+    if (s.scenarioKey && Array.isArray(draft.scenarios)) {
+      for (const row of draft.scenarios) {
+        if (!row?.values || !Object.hasOwn(row.values, s.scenarioKey)) continue;
+        const value = row.values[s.scenarioKey];
+        row.values[s.scenarioKey] = {env: typeof value?.env === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(value.env) ? value.env : s.secretEnv};
+      }
+    }
     if(s.type==='adb_command'&&Array.isArray(s.args.commandArgs)){
       const index=s.args.secretIndex, valid=Number.isInteger(index)&&index>=0&&index<s.args.commandArgs.length;
       s.args.commandArgs=s.args.commandArgs.map((value,i)=>!valid||i===index?'<secret>':value);

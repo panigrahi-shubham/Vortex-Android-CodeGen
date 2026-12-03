@@ -14,6 +14,7 @@
 import { readFileSync } from 'node:fs';
 import { afterScreen, camel, dataKey, PageRegistry, pascal, type MethodKind, type PagePlan, type PageLocator } from '../../model/pages.ts';
 import { describeEvent, isCoordinateEvent, swipeGeometry, type GeneratedFile, type GenerationIssue } from '../../model/output.ts';
+import { validateScenarios } from '../../model/recording.ts';
 import type { AssertionKind, LocatorParts, RecordedEvent, Recording, WebViewRef } from '../../model/recording.ts';
 import { validateAdbArgs, adbTransportArgs, adbTimeout } from '../../../public/adb-tools.js';
 
@@ -55,20 +56,21 @@ export function mwLocator(parts: LocatorParts | null | undefined, pkg: string, r
   return { code };
 }
 
-function matcher(kind: AssertionKind, expected: string | number | undefined, L: string): { line: string } | { error: string } {
+function matcher(kind: AssertionKind, expected: string | number | undefined, L: string, parameter?: string): { line: string } | { error: string } {
   const exp = expected ?? '';
   switch (kind) {
     case 'visible': return { line: `await expect(${L}).toBeVisible();` };
     case 'hidden': return { line: `await expect(${L}).toBeHidden();` };
     case 'enabled': return { line: `await expect(${L}).toBeEnabled();` };
     case 'disabled': return { line: `await expect(${L}).toBeDisabled();` };
-    case 'text': return { line: `await expect(${L}).toHaveText(${ts(String(exp))});` };
-    case 'contains': return { line: `await expect(${L}).toContainText(${ts(String(exp))});` };
+    case 'text': return { line: `await expect(${L}).toHaveText(${parameter ?? ts(String(exp))});` };
+    case 'contains': return { line: `await expect(${L}).toContainText(${parameter ?? ts(String(exp))});` };
     case 'checked': return { line: `await expect(${L}).toBeChecked();` };
     case 'unchecked': return { line: `await expect(${L}).not.toBeChecked();` };
     case 'selected': return { line: `await expect(${L}).toBeSelected();` };
     case 'unselected': return { line: `await expect(${L}).not.toBeSelected();` };
     case 'count': {
+      if (parameter) return { line: `await expect(${L}).toHaveCount(${parameter});` };
       const c = Number(exp);
       if (!Number.isInteger(c) || c < 0) return { error: `count check needs a whole number, got "${String(exp)}"` };
       return { line: `await expect(${L}).toHaveCount(${c});` };
@@ -129,7 +131,7 @@ function webEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
       break;
     case 'type':
       if (e.input?.secretEnv) ctx.uses.add('secret');
-      out.push(S.webAct('fill', scr, parts!, e.title, { checkFirst: e.preCheck, value: S.value(e, scr, parts!, e.title), mask: Boolean(e.input?.secretEnv) }));
+      out.push(S.webAct('fill', scr, parts!, e.title, { checkFirst: e.preCheck, value: scenarioValue(e) ?? S.value(e, scr, parts!, e.title), mask: Boolean(e.input?.secretEnv) }));
       break;
     case 'scroll_to':
       out.push(S.webAct('scroll_to', scr, parts!, e.title, { checkFirst: false, value: null }));
@@ -150,7 +152,7 @@ function webEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
         issue('MobileWright WebView locators have no selected check; use checked/unchecked or a text check');
         break;
       }
-      const m = matcher(e.check.kind, e.check.expected, L.code);
+      const m = matcher(e.check.kind, e.check.expected, L.code, scenarioValue(e));
       if ('error' in m) issue(m.error);
       else out.push(m.line);
       break;
@@ -236,7 +238,7 @@ function eventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
       if (!need()) break;
       if (e.input?.secretEnv) ctx.uses.add('secret');
       if (T!.warnings.length) out.push(`// note: ${oneLine(T!.warnings[0])}`);
-      out.push(S.act('fill', scr, parts!, e.title, { checkFirst: e.preCheck, fallback: null, value: S.value(e, scr, parts!, e.title), mask: Boolean(e.input?.secretEnv) }));
+      out.push(S.act('fill', scr, parts!, e.title, { checkFirst: e.preCheck, fallback: null, value: scenarioValue(e) ?? S.value(e, scr, parts!, e.title), mask: Boolean(e.input?.secretEnv) }));
       break;
     }
     case 'adb_command': {
@@ -253,7 +255,7 @@ function eventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
     case 'type_focused': {
       if (e.input?.secretEnv) ctx.uses.add('secret');
       out.push('// Appends to the focused field. Focus the intended input before this step.');
-      out.push(`await device.driver.typeText(${S.value(e, scr, {by:'type',value:'focused input'}, e.title)});`);
+      out.push(`await device.driver.typeText(${scenarioValue(e) ?? S.value(e, scr, {by:'type',value:'focused input'}, e.title)});`);
       break;
     }
     case 'swipe': {
@@ -331,7 +333,7 @@ function eventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
         if (c) issue('the check has no kind');
         break;
       }
-      const m = matcher(e.check.kind, e.check.expected, c);
+      const m = matcher(e.check.kind, e.check.expected, c, scenarioValue(e));
       if ('error' in m) issue(m.error);
       else out.push(m.line);
       break;
@@ -438,9 +440,9 @@ function coordinateGuard(size: Ctx['size'], exported=false): string[] {
 
 const SECRET = [
   '// Sensitive input is never stored in the test: it is read from an environment variable at run time.',
-  'function secret(name: string): string {',
+  "function secret(name: string, context = ''): string {",
   '  const value = process.env[name];',
-  "  if (!value) throw new Error(`Set the ${name} environment variable: this test types a sensitive value that Vortex does not store.`);",
+  "  if (!value) throw new Error(`Set the ${name} environment variable${context} to supply the sensitive input.`);",
   '  return value;',
   '}',
 ];
@@ -490,6 +492,48 @@ export interface MwOptions {
   size: { width: number; height: number } | null;
 }
 
+function scenarioValue(event: RecordedEvent): string | undefined {
+  if (!event.scenarioKey) return undefined;
+  const value = `scenario.values[${ts(event.scenarioKey)}]`;
+  return event.input?.secretEnv ? `secret(${value}.env)` : value;
+}
+
+/** Register a separate test per row, sharing the generated action body and fixtures. */
+function testDefinition(rec: Recording, fixtures: string, steps: string[]): string {
+  validateScenarios(rec);
+  const lines: string[] = [];
+  let title = ts(rec.name);
+  if (rec.scenarios) {
+    const fields = Object.entries(rec.scenarios[0].values);
+    const shape = fields.map(([key, value]) => `${ts(key)}: ${typeof value === 'object' ? '{ env: string }' : typeof value}`).join('; ');
+    lines.push(`const scenarios: { name: string; values: { ${shape} } }[] = [`);
+    for (const row of rec.scenarios) lines.push('  ' + JSON.stringify(row) + ',');
+    lines.push('];', '');
+    const fixedSecrets = new Set(rec.events.flatMap(event => !event.scenarioKey && event.input?.secretEnv ? [event.input.secretEnv] : []));
+    for (const name of fixedSecrets) lines.push(`secret(${ts(name)});`);
+    const secretFields = fields.filter(([, value]) => typeof value === 'object');
+    if (secretFields.length) {
+      lines.push('for (const scenario of scenarios) {');
+      for (const [key] of secretFields) {
+        lines.push(`  secret(scenario.values[${ts(key)}].env, ' for ' + scenario.name + ${ts(' (' + key + ')')});`);
+      }
+      lines.push('}', '');
+    }
+    lines.push('for (const scenario of scenarios) {');
+    title += " + ' / ' + scenario.name";
+  }
+  const test = [`test(${title}, async ({ ${fixtures} }) => {`];
+  if (rec.events[0]?.action.type !== 'launch_app') test.push('  await device.launchApp(bundleId);');
+  test.push('  let appClosed = false;', '  try {');
+  if (!steps.length) test.push('    // no steps recorded yet');
+  for (const line of steps) test.push(line ? '    ' + line : '');
+  test.push('  } finally {', '    if (!appClosed) await device.terminateApp(bundleId);', '  }', '});');
+  if (!rec.scenarios) return test.join('\n');
+  for (const line of test) lines.push(line ? '  ' + line : '');
+  lines.push('}');
+  return lines.join('\n');
+}
+
 export function generateMobilewrightPlain(rec: Recording, o: MwOptions): { files: GeneratedFile[]; issues: GenerationIssue[] } {
   const pkg = rec.app.package;
   const ctx: Ctx = { pkg, size: o.size, issues: [], variant: 'plain', uses: new Set() };
@@ -528,12 +572,7 @@ export function generateMobilewrightPlain(rec: Recording, o: MwOptions): { files
   if (ctx.uses.has('secret')) out.push(...SECRET, '');
   if (ctx.uses.has('webLocator')) out.push(...WEB_LOCATOR, '');
   if (ctx.uses.has('adbCommand')) out.push(...ADB_HELPER, '');
-  out.push(`test(${ts(rec.name)}, async ({ device, screen }) => {`);
-  if(rec.events[0]?.action.type!=='launch_app')out.push('  await device.launchApp(bundleId);');
-  out.push('  let appClosed = false;', '  try {');
-  if (!b.length) out.push('    // no steps recorded yet');
-  for (const l of b) out.push(l ? '    ' + l : '');
-  out.push('  } finally {', '    if (!appClosed) await device.terminateApp(bundleId);', '  }', '});', '');
+  out.push(testDefinition(rec, 'device, screen', b), '');
   return {
     files: [{ path: `mobilewright/plain/${o.caseSlug}.test.ts`, content: out.join('\n'), framework: 'mobilewright', variant: 'plain', role: 'entry' },
       ...(ctx.uses.has('visualTap') ? visualFiles('plain') : [])],
@@ -745,27 +784,22 @@ export function generateMobilewrightPom(rec: Recording, o: MwOptions): { files: 
   const used = pages.filter((p) => usedPages.has(p));
   const hasSecrets = dataValues.some((d) => d.secretEnv);
   const hasData = dataValues.some((d) => d.text !== undefined);
-  const imports = [`import { expect, test } from '../fixtures';`, `import { bundleId${ctx.usesId ? ', id' : ''} } from '../pages/app';`];
+  const bodyText = b.join('\n');
+  const usesExpect = /\bexpect\(/.test(bodyText);
+  const usesScreenGuard = bodyText.includes('assertCoordinateScreen(screen)');
+  const usesScreen = ctx.uses.has('visualTap') || usesScreenGuard || /\bscreen\./.test(bodyText);
+  const imports = [`import { ${usesExpect ? 'expect, ' : ''}test } from '../fixtures';`, `import { bundleId${ctx.usesId ? ', id' : ''} } from '../pages/app';`];
+  if (usesScreenGuard) imports.push(`import { assertCoordinateScreen } from '../pages/app';`);
   if (ctx.uses.has('visualTap')) imports.push(...visualImports('../visual/replay'));
   for (const p of webPages) imports.push(`import { ${webClass(p)} } from '../pages/${webClass(p)}';`);
   const dataNames = [hasData ? 'data' : '', hasSecrets ? 'secrets' : ''].filter(Boolean);
   if (dataNames.length) imports.push(`import { ${dataNames.join(', ')} } from '../${dataFile}';`);
   const spec = [...header(rec, 'POM', o.size), ...imports, '', 'test.use({ autoAppLaunch: false });', ''];
   if(ctx.uses.has('adbCommand'))spec.push(...ADB_HELPER,'');
-  const fixtures = ['device', 'screen', ...used.map(pageVar)];
-  spec.push(...(b.some(l=>l.includes('assertCoordinateScreen(screen)'))?[`import { assertCoordinateScreen } from '../pages/app';`,'']:[]));
-  spec.push(`test(${ts(rec.name)}, async ({ ${fixtures.join(', ')} }) => {`);
-  if(rec.events[0]?.action.type!=='launch_app')spec.push('  await device.launchApp(bundleId);');
-  spec.push('  let appClosed = false;', '  try {');
-  if (!b.length) spec.push('    // no steps recorded yet');
-  for (const l of b) spec.push(l ? '    ' + l : '');
-  spec.push('  } finally {', '    if (!appClosed) await device.terminateApp(bundleId);', '  }', '});');
-  // `expect` and `screen` are always imported/destructured for consistency; drop them when unused so linters stay quiet.
-  let specText = spec.join('\n');
-  const bodyText = b.join('\n');
-  if (!/\bexpect\(/.test(bodyText)) specText = specText.replace(`import { expect, test } from '../fixtures';`, `import { test } from '../fixtures';`);
-  if (!ctx.uses.has('visualTap') && !/\bscreen\./.test(bodyText)) specText = specText.replace(`async ({ device, screen`, `async ({ device`);
-  files.push({ path: `mobilewright/pom/tests/${o.caseSlug}.test.ts`, content: specText + '\n', framework: 'mobilewright', variant: 'pom', role: 'entry' });
+  const fixtures = ['device', ...(usesScreen ? ['screen'] : []), ...used.map(pageVar)];
+  if (rec.scenarios && ctx.uses.has('secret')) spec.push(...SECRET, '');
+  spec.push(testDefinition(rec, fixtures.join(', '), b), '');
+  files.push({ path: `mobilewright/pom/tests/${o.caseSlug}.test.ts`, content: spec.join('\n'), framework: 'mobilewright', variant: 'pom', role: 'entry' });
   if (ctx.uses.has('visualTap')) files.push(...visualFiles('pom'));
   return { files, issues: ctx.issues };
 }

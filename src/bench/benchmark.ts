@@ -201,6 +201,7 @@ export class BenchmarkRunner {
     this.#d.leases.assertFree(serial);
     const outDir = this.#d.outDir();
     const rec: Recording = readCaseRecording(outDir, cfg.ref).recording;
+    if (rec.scenarios) throw new BenchError('SCENARIO_BENCHMARK', 422, 'Benchmarks measure one flow at a time. Run named scenarios from Project & runs.');
     const info = listProject(outDir).modules.find((m) => m.module === cfg.ref.module)?.cases.find((c) => c.case === cfg.ref.case);
     if (!info) throw new BenchError('NOT_SAVED', 404, `No saved case ${cfg.ref.module}/${cfg.ref.case}.`);
     if(info.pendingReview.length)throw new BenchError('PENDING_REVIEW',409,'Resolve this case\'s .vortex-new files before benchmarking.');

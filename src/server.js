@@ -492,9 +492,9 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': MIME['.html'] });
       return res.end(fs.readFileSync(path.join(ROOT, 'public', 'index.html')));
     }
-    if (req.method === 'GET' && url.pathname === '/webview-panel.js') {
+    if (req.method === 'GET' && ['/webview-panel.js', '/scenario-editor.js'].includes(url.pathname)) {
       res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' });
-      return res.end(fs.readFileSync(path.join(ROOT, 'public', 'webview-panel.js')));
+      return res.end(fs.readFileSync(path.join(ROOT, 'public', path.basename(url.pathname))));
     }
     if (req.method === 'GET' && url.pathname === '/input-controls.js') {
       res.writeHead(200,{'Content-Type':MIME['.js'],'Cache-Control':'no-store'});
@@ -540,6 +540,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url.pathname === '/api/generate') {
       const b = await readBody(req);
+      if (b.scenarios !== undefined || b.steps?.some(step => step.scenarioKey)) return json(res, 400, { error: 'Scenarios require Plain or POM project output.' });
       return json(res, 200, { code: generate(b.steps || [], { name: b.name || 'recorded flow', bundleId: b.pkg || opts.pkg, size: state.size }) });
     }
     if (req.method === 'POST' && url.pathname === '/api/debug') {

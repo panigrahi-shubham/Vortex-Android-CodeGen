@@ -29,6 +29,7 @@ export interface Report {
     endedAt?: string;
     durationMs: number;
     tests?: Record<string, number> | null;
+    outcomes?: import('../engines/mobilewright/runner.ts').TestOutcome[];
     failed?: { test: string; message: string; step: string | null; details: string; diagnosis?: { kind: string; title: string; hint: string; expected?: string; actual?: string } }[];
     artifacts?: { type: string; file?: string; test?: string }[];
     sessionStartupMs?: number | null;
@@ -97,7 +98,7 @@ export function renderHtml(r: Report): string {
   const res = r.result;
   const m = r.meta;
   const t = (res.tests ?? {}) as Record<string, number>;
-  const counts = res.tests ? `${t.passed ?? (t.total ?? 0) - (t.failures ?? 0) - (t.errors ?? 0) - (t.skipped ?? 0)} passed, ${t.failed ?? (t.failures ?? 0) + (t.errors ?? 0)} failed, ${t.skipped ?? 0} skipped (of ${t.total ?? '?'})` : 'no test results';
+  const counts = res.tests ? `${t.passed ?? (t.total ?? 0) - (t.failures ?? 0) - (t.errors ?? 0) - (t.skipped ?? 0)} passed, ${t.flaky ? `${t.flaky} passed on retry, ` : ''}${t.failed ?? (t.failures ?? 0) + (t.errors ?? 0)} failed, ${t.skipped ?? 0} skipped (of ${t.total ?? '?'})` : 'no test results';
   const rows: [string, string][] = [
     ['Test', m?.label ?? String(res.label ?? res.file ?? r.id)],
     ['Framework', m?.engine === 'mobilewright' || res.engine === 'mobilewright' ? 'MobileWright (TypeScript)' : 'Legacy run'],
@@ -132,9 +133,10 @@ table{border-collapse:collapse;background:#fff;margin:12px 0;width:100%;max-widt
 pre{white-space:pre-wrap;word-break:break-all;background:#0f1420;color:#d7e3ff;padding:10px;border-radius:8px;max-height:480px;overflow:auto;font-size:12px}img{max-height:520px;border:1px solid #d5d9e2;border-radius:6px;margin:6px 8px 0 0}code{background:#eef1f6;padding:0 4px;border-radius:4px}.mut{color:#5b6476}</style></head><body>
 <h1>${esc(rows[0][1])} <span class="st ${esc(res.status)}">${esc(res.status)}</span></h1><div class="mut">Vortex Android Recorder run ${esc(r.id)} · exported ${esc(new Date().toISOString())} · secrets masked</div>
 <table>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table>
+${res.outcomes?.length ? '<h2>Test results</h2><ul>' + res.outcomes.map(o => `<li>${esc(o.title)} · ${esc(o.status)}${o.attempts.length > 1 ? ' (' + o.attempts.map(a => esc(a.status) + (a.step ? ' at ' + esc(a.step) : '')).join(' → ') + ')' : ''}</li>`).join('') + '</ul>' : ''}
 ${failed}
-${arts.filter((a) => a.type === 'screenshot' && a.file).length ? `<h2>Screenshots at failure</h2>${arts.filter((a) => a.type === 'screenshot').map((a) => img(a.file!)).join('')}` : ''}
-${arts.filter((a) => a.type === 'checkpoint' && a.file).length ? `<h2>Checkpoints</h2>${arts.filter((a) => a.type === 'checkpoint').map((a) => `<figure style="display:inline-block;margin:0">${img(a.file!)}<figcaption class="mut">${esc(a.file)}</figcaption></figure>`).join('')}` : ''}
+${arts.filter((a) => a.type === 'screenshot' && a.file).length ? `<h2>Screenshots at failure</h2>${arts.filter((a) => a.type === 'screenshot').map((a) => `<figure>${img(a.file!)}<figcaption>${esc(a.test ?? '')}</figcaption></figure>`).join('')}` : ''}
+${arts.filter((a) => a.type === 'checkpoint' && a.file).length ? `<h2>Checkpoints</h2>${arts.filter((a) => a.type === 'checkpoint').map((a) => `<figure style="display:inline-block;margin:0">${img(a.file!)}<figcaption class="mut">${esc(a.test ?? a.file)}</figcaption></figure>`).join('')}` : ''}
 ${arts.filter((a) => a.type === 'page-source' && a.file).map((a) => `<details><summary>Native hierarchy at failure (${esc(a.file)})</summary><pre>${textFile(a.file!)}</pre></details>`).join('')}
 ${arts.filter((a) => a.type === 'dom' && a.file).map((a) => `<details><summary>WebView DOM at failure (${esc(a.file)})</summary><pre>${textFile(a.file!)}</pre></details>`).join('')}
 <details${res.status === 'passed' ? '' : ' open'}><summary>Log</summary><pre>${esc(r.log)}</pre></details>

@@ -25,7 +25,7 @@ import { BenchmarkRunner, renderBenchHtml } from '../bench/benchmark.ts';
 import { assertPackage } from '../device.js';
 import { detectMobilewright, MobilewrightRunner } from '../engines/mobilewright/runner.ts';
 import { GenerationError, type Framework, type Variant } from '../model/output.ts';
-import { fromUiSteps, RecordingError, slug, type UiStep } from '../model/recording.ts';
+import { fromUiSteps, RecordingError, slug, type Recording, type UiStep } from '../model/recording.ts';
 import { buildCase, caseDir, listProject, ProjectError, readCaseRecording, readManifest, saveCase, type CaseRef, type Mode } from '../project/project.ts';
 
 export interface VortexOptions {
@@ -244,7 +244,7 @@ export async function createVortex(o: VortexOptions) {
     } catch {
       /* new case */
     }
-    const recording = fromUiSteps(steps, { id, name, module: ref.module, appPackage: String(body.pkg || ctx.pkg()), serial: ctx.serial(), screen: ctx.size(), createdAt, version });
+    const recording = fromUiSteps(steps, { id, name, module: ref.module, appPackage: String(body.pkg || ctx.pkg()), serial: ctx.serial(), screen: ctx.size(), createdAt, version, scenarios: body.scenarios as Recording['scenarios'] });
     return { ref, recording, frameworks, mode, target };
   }
 

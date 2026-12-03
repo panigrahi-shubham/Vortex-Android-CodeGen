@@ -164,7 +164,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 </nav>
 <div id="restoreBanner" class="banner"><span id="restoreText"></span><button id="btnRestore" class="primary">Restore steps</button><button id="btnDiscard">Discard</button></div>
 <div id="discBanner" class="banner err"></div>
-<div class="row" style="padding:6px 20px"><span class="badge">Vortex 5.0 beta · MobileWright</span><label>Capture <select id="capturePolicy"><option value="fast">Fast · one fresh capture</option><option value="stable">Stable · compare consecutive trees</option></select></label><span id="captureTiming" class="mut"></span><span id="draftStatus" class="mut" role="status"></span></div>
+<div class="row" style="padding:6px 20px"><span class="badge">Vortex 6.0 beta · MobileWright</span><label>Capture <select id="capturePolicy"><option value="fast">Fast · one fresh capture</option><option value="stable">Stable · compare consecutive trees</option></select></label><span id="captureTiming" class="mut"></span><span id="draftStatus" class="mut" role="status"></span></div>
 <dialog id="stepEditor" style="width:min(650px,95vw)"><h3>Edit recorded step</h3><form id="stepEditForm"><label>Title<input id="editTitle" style="width:100%"></label><p id="editInputRow"><label>Replacement input text<input id="editText" style="width:100%"></label></p><p id="editExpectedRow"><label>Expected assertion value<input id="editExpected" style="width:100%"></label></p><p id="editWaitRow"><label>Wait (milliseconds)<input id="editWait" type="number" min="0" max="300000"></label></p><p><label>Comment<input id="editComment" style="width:100%"></label></p><div id="editAdbRow" hidden><label>ADB arguments (JSON array)<textarea id="editAdbArgs" rows="5" style="width:100%"></textarea></label><p class="mut">Keep &lt;secret&gt; in the sensitive argument slot; its value comes from the environment.</p><label>Command timeout (seconds)<input id="editAdbTimeout" type="number" min="1" max="300"></label></div><details><summary>Advanced: recorded locator</summary><p class="mut">ID, label, text, type or scoped locator parts. These edits affect replay; they never act on the phone.</p><textarea id="editLocator" rows="5" style="width:100%;font-family:monospace"></textarea></details><p class="row"><button type="submit" class="primary">Apply changes</button><button type="button" id="editCancel">Cancel</button></p><p id="editError" class="warn" role="alert"></p></form></dialog>
 
 <main>
@@ -226,6 +226,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
       </select></label>
     </div>
     <div class="row">
+      <button id="btnScenarios">Scenarios</button>
       <button id="btnCopy">Copy current file</button>
       <button id="btnCopyScript">Copy script</button>
       <button id="btnCopyAll">Copy all files</button>
@@ -237,6 +238,18 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
     <textarea id="code" readonly spellcheck="false"></textarea></details>
   </div>
 </main>
+
+<dialog id="scenarioDialog" class="wide" aria-labelledby="scenarioTitle">
+  <div class="dlg">
+    <div class="dlg-hd"><h2 id="scenarioTitle">Test scenarios</h2><button data-close>Cancel</button></div>
+    <p>Give each input or expected result you want to vary a column name. Leave other fields blank to use the recording.</p>
+    <div id="scenarioBindings"></div>
+    <p><label for="scenarioRows">Named data rows (JSON)</label></p>
+    <textarea id="scenarioRows" rows="10" style="width:100%;font-family:monospace" spellcheck="false"></textarea>
+    <div id="scenarioError" class="warn" role="status"></div>
+    <div class="row"><button id="scenarioAdd">Add row from recording</button><button id="scenarioApply" class="primary">Apply scenarios</button><button id="scenarioRemove">Remove scenarios</button></div>
+  </div>
+</dialog>
 
 <dialog id="repDlg" class="wide" aria-labelledby="repTitle">
   <div class="dlg">
@@ -388,6 +401,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 <div id="toast"></div>
 
 <script type="module">
+import { setupScenarioEditor } from '/scenario-editor.js';
 import { editStep, moveStep, duplicateStep, hitCandidates, ambiguousHit, reviewRecording, safeDraft } from '/recording-tools.js';
 import { findEditableInput } from '/input-controls.js';
 import { setupWebviewPanel } from '/webview-panel.js';
@@ -398,6 +412,7 @@ const MODES = [
   ['type', 'Type'], ['clear', 'Clear text'], ['scroll', 'Scroll to'], ['assert', 'Assert'], ['wait', 'Wait for'], ['inspect', 'Inspect'],
 ];
 let S = null;              // latest screen payload
+let scenarios;
 let steps = [];            // recorded steps
 let assets = [];           // cropped template images for coordinate taps
 let mode = 'inspect';
@@ -880,6 +895,7 @@ function stepSummary(st) {
     st.type;
 }
 function renderSteps() {
+  if (!steps.length) scenarios = undefined;
   autosave(false);
   $('#steps').innerHTML = steps.map((st, i) => {
     const T = st.target;
@@ -987,7 +1003,9 @@ $('#steps').addEventListener('change', (e) => {
   }
   if (sn !== undefined) {
     const x = steps[+sn];
-    if (e.target.checked) { x.secretEnv = secretEnvFor(x.title); delete x.args.text; toast('The typed value was removed from the recording. The test reads ' + x.secretEnv + ' at run time.'); }
+    if (e.target.checked) { x.secretEnv = secretEnvFor(x.title); delete x.args.text;
+      if (scenarios && x.scenarioKey) scenarios = safeDraft({steps, scenarios}).scenarios;
+      toast('The typed value was removed from the recording. The test reads ' + x.secretEnv + ' at run time.'); }
     else { const v = prompt('Not sensitive: enter the value to store in the test'); if (v === null) { e.target.checked = true; return; } delete x.secretEnv; x.args.text = v; }
     renderSteps(); regenerate(); return;
   }
@@ -1000,12 +1018,19 @@ $('#steps').addEventListener('change', (e) => {
 });
 
 let regenTimer;
+let previewRevision = 0;
 let PREVIEW = { files: [], active: null };
 const stepPayload = () => steps.map((s) => ({ ...s, post: (s.sugg || []).filter((x) => x.on) }));
 const frameworksOf = () => ['mobilewright'];
 function projectBody(extra) {
-  return { steps: stepPayload(), name: $('#tname').value, module: $('#tmodule').value, pkg: $('#pkg').value || (S && S.pkg), frameworks: frameworksOf($('#fw').value), mode: $('#mode').value, target: $('#target').value, ...extra };
+  return { steps: stepPayload(), scenarios, name: $('#tname').value, module: $('#tmodule').value, pkg: $('#pkg').value || (S && S.pkg), frameworks: frameworksOf($('#fw').value), mode: $('#mode').value, target: $('#target').value, ...extra };
 }
+setupScenarioEditor({
+  getSteps: () => steps,
+  getRows: () => scenarios,
+  preview: (edited, rows) => call('/api/project/preview', projectBody({ steps: edited, scenarios: rows })),
+  apply(edited, rows) { steps = edited; scenarios = rows; renderSteps(); regenerate(); }
+});
 function showIssues(list) {
   const box = $('#codeIssues');
   if (!list || !list.length) { box.style.display = 'none'; return; }
@@ -1030,12 +1055,15 @@ function renderTabs() {
 $('#fileTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-file]'); if (!b) return; PREVIEW.active = b.dataset.file; renderTabs(); });
 function syncControls() {
   const fw = $('#fw').value;
+  $('#btnScenarios').hidden = fw === 'legacy' && !scenarios;
+  $('#btnScenarios').textContent = scenarios ? 'Scenarios (' + scenarios.length + ')' : 'Scenarios';
   $('#modeWrap').style.display = fw === 'legacy' ? 'none' : '';
   $('#tmodule').closest('label').style.display = fw === 'legacy' ? 'none' : '';
   $('#targetWrap').style.display = fw !== 'legacy' && $('#mode').value === 'both' ? '' : 'none';
   $('#btnSave').textContent = fw === 'legacy' ? 'Save .spec.ts' : 'Save to project';
 }
 function regenerate() {
+  const revision = ++previewRevision;
   clearTimeout(regenTimer);
   regenTimer = setTimeout(async () => {
     syncControls();
@@ -1043,15 +1071,30 @@ function regenerate() {
     if (fw === 'legacy') {
       // The original single-file format, unchanged (src/codegen.js).
       showIssues(null); $('#fileTabs').innerHTML = ''; $('#saveWhere').textContent = '';
-      try { const r = await api('/api/generate', { steps: stepPayload(), name: $('#tname').value, pkg: $('#pkg').value || (S && S.pkg) }); PREVIEW = { files: [{ path: 'legacy.spec.ts', content: r.code }], active: 'legacy.spec.ts' }; $('#code').value = r.code; } catch (e) { PREVIEW = { files: [], active: null }; $('#code').value = ''; showIssues([{ step: 1, message: e.message }]); toast(e.message, true); }
+      try {
+        const r = await api('/api/generate', { steps: stepPayload(), scenarios, name: $('#tname').value, pkg: $('#pkg').value || (S && S.pkg) });
+        if (revision !== previewRevision) return;
+        PREVIEW = { files: [{ path: 'legacy.spec.ts', content: r.code }], active: 'legacy.spec.ts' };
+        $('#code').value = r.code;
+      } catch (e) {
+        if (revision !== previewRevision) return;
+        PREVIEW = { files: [], active: null }; renderTabs();
+        showIssues([{ step: 1, message: e.message }]); toast(e.message, true);
+      }
       return;
     }
     const r = await call('/api/project/preview', projectBody());
+    if (revision !== previewRevision) return;
     if (!r.ok && r.data.code === 'UNAVAILABLE') {
       // Node.js older than 22.18: only the original single-file MobileWright output is available.
       $('#fw').value = 'legacy'; toast('Projects and POM output need Node.js 22.18 or newer. Showing the single-file MobileWright format.', true); return regenerate();
     }
-    if (!r.ok) { showIssues([{ step: '-', message: r.data.error || 'Generation failed' }]); return; }
+    if (!r.ok) {
+      PREVIEW = { files: [], active: null }; renderTabs();
+      $('#saveWhere').textContent = '';
+      showIssues([{ step: '-', message: r.data.error || 'Generation failed' }]);
+      return;
+    }
     const d = r.data;
     $('#saveWhere').textContent = 'to ' + d.ref.module + '/' + d.ref.case + (d.exists ? ' (exists: edited files are kept)' : '');
     showIssues(d.issues);
@@ -1089,9 +1132,9 @@ $('#btnMore').onclick = (ev) => {
 $('#btnDebug').onclick = async () => { try { const r = await api('/api/debug', {}); toast('Saved: ' + r.file); } catch (e) { toast(e.message, true); } };
 $('#btnSleep').onclick = () => addStep({ type: 'sleep', title: '', args: { ms: 1500 } });
 $('#btnUndo').onclick = () => { steps.pop(); renderSteps(); regenerate(); };
-$('#btnClear').onclick = () => { if (!steps.length || confirm('Remove all recorded steps?')) { steps = []; assets = []; renderSteps(); regenerate(); clearAutosave(); } };
+$('#btnClear').onclick = () => { if (!steps.length || confirm('Remove all recorded steps?')) { steps = []; assets = []; scenarios = undefined; renderSteps(); regenerate(); clearAutosave(); } };
 async function currentFiles(){
-  if($('#fw').value==='legacy')return [{path:'legacy.spec.ts',content:(await api('/api/generate',{steps:stepPayload(),name:$('#tname').value,pkg:$('#pkg').value||S?.pkg})).code,role:'entry'}];
+  if($('#fw').value==='legacy')return [{path:'legacy.spec.ts',content:(await api('/api/generate',{steps:stepPayload(),scenarios,name:$('#tname').value,pkg:$('#pkg').value||S?.pkg})).code,role:'entry'}];
   const result=await api('/api/project/preview',projectBody());
   if(result.issues?.length)throw Error('Fix the generation issues before copying a script.');
   return result.files||[];
@@ -1156,7 +1199,7 @@ $('#btnSave').onclick = async () => {
   if ($('#fw').value !== 'legacy') return saveProject([]);
   try {
     const used = new Set(steps.filter((s) => s.asset).map((s) => s.asset));
-    const current = await api('/api/generate', { steps: stepPayload(), name: $('#tname').value, pkg: $('#pkg').value || S?.pkg });
+    const current = await api('/api/generate', { steps: stepPayload(), scenarios, name: $('#tname').value, pkg: $('#pkg').value || S?.pkg });
     const r = await api('/api/save', { name: $('#tname').value, code: current.code, assets: assets.filter((a) => used.has(a.name)) });
     toast('Saved: ' + r.file);
     autosave(true);
@@ -1229,7 +1272,7 @@ function persistDraft(data){
 function autosave(savedToFile) {
   if (!restoreOffered) return; // do not overwrite an older recording before the user has answered the restore prompt
   if (!steps.length) return clearAutosave();
-  const data = safeDraft({ steps, assets, pkg:$('#pkg').value||S?.pkg, device:S?.device||'', capturePolicy:$('#capturePolicy').value, name: $('#tname').value, module: $('#tmodule').value, savedAt: new Date().toISOString(), savedToFile: !!savedToFile });
+  const data = safeDraft({ steps, assets, scenarios, pkg:$('#pkg').value||S?.pkg, device:S?.device||'', capturePolicy:$('#capturePolicy').value, name: $('#tname').value, module: $('#tmodule').value, savedAt: new Date().toISOString(), savedToFile: !!savedToFile });
   try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(data)); }
   catch { try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ ...data, assets: [] })); } catch { /* storage unavailable */ } }
   clearTimeout(draftTimer);draftTimer=setTimeout(()=>persistDraft(data),450);
@@ -1247,7 +1290,7 @@ async function offerRestore() {
   $('#restoreBanner').style.display = 'flex';
   $('#btnRestore').onclick = async () => {
     if(data.pkg){try{await api('/api/config',{pkg:data.pkg});$('#pkg').value=data.pkg;}catch(error){toast(error.message,true);return;}}
-    steps = data.steps; assets = data.assets || []; $('#tname').value = data.name || 'recorded flow'; if (data.module) $('#tmodule').value = data.module;
+    steps = data.steps; scenarios = data.scenarios; assets = data.assets || []; $('#tname').value = data.name || 'recorded flow'; if (data.module) $('#tmodule').value = data.module;
     if(data.capturePolicy)$('#capturePolicy').value=data.capturePolicy;
     restoreOffered = true; $('#restoreBanner').style.display = 'none'; renderSteps(); regenerate(); toast('Restored ' + steps.length + ' steps.');
     refresh();
@@ -1388,7 +1431,7 @@ async function openCase(module, cs) {
   const r = await call('/api/project/recording?module=' + encodeURIComponent(module) + '&case=' + encodeURIComponent(cs));
   if (!r.ok) return toast(r.data.error || 'Could not open', true);
   const d = r.data;
-  steps = d.steps; assets = d.assets || [];
+  steps = d.steps; scenarios = d.recording.scenarios; assets = d.assets || [];
   $('#tname').value = d.recording.name; $('#tmodule').value = module;
   if (d.manifest) {
     $('#fw').value = 'mobilewright';
@@ -1417,11 +1460,16 @@ async function runPoll() {
   }
   runTimer = setTimeout(runPoll, 700);
 }
+function outcomesHtml(outcomes) {
+  if (!outcomes?.length) return '';
+  return '<ul>' + outcomes.map(o => '<li>' + esc(o.title) + ' · ' + esc(o.status) +
+    (o.attempts.length > 1 ? ' (' + o.attempts.map(a => esc(a.status) + (a.step ? ' at ' + esc(a.step) : '')).join(' → ') + ')' : '') + '</li>').join('') + '</ul>';
+}
 function runResult(d) {
   const x = d.result;
   const shots = (x.artifacts || []).filter((a) => a.type === 'screenshot').map((a) => `<a href="/api/runs/${d.id}/artifact?file=${encodeURIComponent(a.file)}" target="_blank"><img src="/api/runs/${d.id}/artifact?file=${encodeURIComponent(a.file)}" alt="screenshot at failure"></a>`).join('');
   $('#rResult').innerHTML = `<div class="note ${['passed', 'skipped'].includes(x.status) ? '' : 'err'}"><div><span class="stat ${x.status}">${esc(x.status.toUpperCase())}</span> ${esc(x.summary)} <span class="mut">(${fmtMs(x.durationMs)}${x.exitCode !== null ? ', exit code ' + x.exitCode : ''}${x.category ? ', ' + esc(x.category) : ''})</span></div>` +
-    x.failed.map((f) => `<div style="margin-top:6px"><b>${esc(f.test)}</b>${f.step ? ' · failed at step <b>' + esc(f.step) + '</b>' : ''}<br><span class="warn">${esc(f.message)}</span>` + diagHtml(f.diagnosis) + '</div>').join('') +
+    outcomesHtml(x.outcomes) + x.failed.map((f) => `<div style="margin-top:6px"><b>${esc(f.test)}</b>${f.step ? ' · failed at step <b>' + esc(f.step) + '</b>' : ''}<br><span class="warn">${esc(f.message)}</span>` + diagHtml(f.diagnosis) + '</div>').join('') +
     (shots ? `<div class="shots">${shots}</div>` : '') +
     `<div class="row" style="margin-top:8px"><button data-openrep="${esc(d.id)}">Open report</button><a href="/api/reports/${encodeURIComponent(d.id)}/export.html">Download HTML report</a></div>` +
     (x.simulated ? '<div class="warn" style="margin-top:6px">Simulated device (mock mode): this result says nothing about a real phone.</div>' : '') +
@@ -1461,14 +1509,14 @@ async function repShow(id) {
   const arts = x.artifacts || [];
   const t = x.tests || null;
   const kv = [['Framework', 'MobileWright (TypeScript)'], ['Result', x.status + (x.category ? ' (' + x.category + ')' : '') + ': ' + x.summary],
-    ['Tests', t ? `${t.passed ?? (t.total - (t.failures || 0) - (t.errors || 0) - (t.skipped || 0))} passed, ${t.failed ?? ((t.failures || 0) + (t.errors || 0))} failed, ${t.skipped || 0} skipped` : '—'],
+    ['Tests', t ? `${t.passed ?? (t.total - (t.failures || 0) - (t.errors || 0) - (t.skipped || 0))} passed, ${t.flaky ? t.flaky + ' passed on retry, ' : ''}${t.failed ?? ((t.failures || 0) + (t.errors || 0))} failed, ${t.skipped || 0} skipped` : '—'],
     ['Device', m.device ? `${m.device.model || '?'} (${m.device.serial}), Android ${m.device.androidVersion || '?'}${m.device.simulated ? ' (simulated)' : ''}` : 'not recorded'],
     ['App build', m.appPackage ? `${m.appPackage} ${m.appVersion || ''} · ${m.buildType}` : 'not recorded'], ['Started', fmtTime(x.startedAt)], ['Ended', fmtTime(x.endedAt)], ['Duration', fmtMs(x.durationMs)],
     ['Session startup', x.sessionStartupMs != null ? fmtMs(x.sessionStartupMs) : 'not measured'], ['Retry', m.retry ? `attempt ${m.retry.attempt} of ${m.retry.of}` + (d.retryNext ? ' (retried as ' + d.retryNext + ')' : '') : 'none']];
   $('#repDetail').innerHTML = `<div class="row" style="margin-bottom:6px"><b style="flex:1">${esc(m.label || x.label || id)}</b><a href="/api/reports/${encodeURIComponent(id)}/export.html">Export HTML</a> · <a href="/api/reports/${encodeURIComponent(id)}/export.json">Export JSON</a></div>` +
     '<dl class="kv">' + kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('') + '</dl>' +
-    (x.failed || []).map((ff) => `<div style="margin-top:8px"><b>${esc(ff.test)}</b>${ff.step ? ' · failed at step <b>' + esc(ff.step) + '</b>' : ''}<br><span class="warn">${esc(ff.message)}</span>${diagHtml(ff.diagnosis)}<details><summary>Error details</summary><pre class="log">${esc(ff.details)}</pre></details></div>`).join('') +
-    (arts.some((a) => a.type === 'screenshot' || a.type === 'checkpoint') ? '<div class="shots">' + arts.filter((a) => a.type === 'screenshot' || a.type === 'checkpoint').map((a) => `<a href="${f(a.file)}" target="_blank" title="${esc(a.file)}"><img src="${f(a.file)}" alt="${esc(a.type)}"></a>`).join('') + '</div>' : '') +
+    outcomesHtml(x.outcomes) + (x.failed || []).map((ff) => `<div style="margin-top:8px"><b>${esc(ff.test)}</b>${ff.step ? ' · failed at step <b>' + esc(ff.step) + '</b>' : ''}<br><span class="warn">${esc(ff.message)}</span>${diagHtml(ff.diagnosis)}<details><summary>Error details</summary><pre class="log">${esc(ff.details)}</pre></details></div>`).join('') +
+    (arts.some((a) => a.type === 'screenshot' || a.type === 'checkpoint') ? '<div class="shots">' + arts.filter((a) => a.type === 'screenshot' || a.type === 'checkpoint').map((a) => `<a href="${f(a.file)}" target="_blank" title="${esc(a.test || a.file)}"><img src="${f(a.file)}" alt="${esc(a.type)}"></a>`).join('') + '</div>' : '') +
     arts.filter((a) => a.type === 'page-source' || a.type === 'dom').map((a) => `<div><a href="${f(a.file)}" target="_blank">${a.type === 'dom' ? 'WebView DOM at failure' : 'Native hierarchy at failure'} (${esc(a.file)})</a></div>`).join('') +
     `<details style="margin-top:6px"><summary>Log</summary><pre class="log">${esc(d.log)}</pre></details><div class="mut" style="margin-top:4px">Folder: ${esc(d.dir)}</div>`;
 }
@@ -1575,7 +1623,7 @@ function updateGuide() {
   else g('#g1', 'now', 'Connect the phone (USB debugging on), then press Refresh');
   const modeName = (MODES.find(([k]) => k === mode) || [])[1] || mode;
   g('#g2', !S ? '' : steps.length ? 'done' : 'now', steps.length ? `${steps.length} step(s) · next click: ${modeName}` : `Click the phone screen · next click: ${modeName}`);
-  const sig = JSON.stringify(stepPayload());
+  const sig = JSON.stringify([stepPayload(), scenarios]);
   const saved = lastSaved && savedSig === sig;
   if (!steps.length) g('#g3', '', lastSaved ? `Last saved: ${lastSaved.module}/${lastSaved.case}` : 'Record some steps first');
   else if (saved) g('#g3', 'done', `Saved: ${lastSaved.module}/${lastSaved.case} · press Run`);
@@ -1603,7 +1651,7 @@ $('#g3run').onclick = (ev) => {
 ['#tname', '#tmodule'].forEach((x) => $(x).addEventListener('input', () => updateGuide()));
 // remember what was saved, so the guide can say "not saved yet" after any change
 const _origSaveProject = saveProject;
-saveProject = async function (replace) { await _origSaveProject(replace); if ($('#saveDlg').open) savedSig = JSON.stringify(stepPayload()); updateGuide(); };
+saveProject = async function (replace) { await _origSaveProject(replace); if ($('#saveDlg').open) savedSig = JSON.stringify([stepPayload(), scenarios]); updateGuide(); };
 
 $('#btnTools').onclick = (ev) => popMenu(ev, 'Tools', [
   ['Inspect controls...', () => $('#btnInspector').click()],

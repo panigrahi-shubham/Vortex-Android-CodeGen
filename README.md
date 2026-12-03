@@ -1,10 +1,10 @@
 # Vortex Android Recorder
 
-**V5.0.0-beta.2 · MobileWright 0.0.73**
+**V6.0.0-beta.1 · MobileWright 0.0.73**
 
-Inspect Android screens, record actions, and generate TypeScript tests in Plain or Page Object Model (POM) format. V5 adds **live WebView recording**: select a DOM element, choose **Run & record**, and execute a tap, input replacement, or clear while adding the completed step to your recording.
+Inspect Android screens, record actions, and generate TypeScript tests in Plain or Page Object Model (POM) format. V6 lets you record a flow once and run it with several named sets of inputs and expected results. Each row appears as a separate test in the run report.
 
-V5 records live WebView actions on inspectable pages and can replay visual taps when Android exposes no usable locator. See the [V5 release notes](docs/V5_RELEASE.md) and [changelog](CHANGELOG.md).
+Try the Market Insights example below to test valid and empty email submissions from the same recording. [Named test scenarios](#named-test-scenarios) · [Changelog](CHANGELOG.md)
 
 ## What you can do
 
@@ -28,7 +28,7 @@ V5 records live WebView actions on inspectable pages and can replay visual taps 
 
 Replay uses the installed runner; Vortex does not download one on demand. Real WebView inspection and live recording require an app that exposes an inspectable page and the default Mobilecli hierarchy owner. A debuggable APK label alone does not establish DOM access.
 
-## Get the V5 source
+## Get the source
 
 ```bash
 git clone https://github.com/panigrahi-shubham/Vortex-Android-CodeGen.git
@@ -158,7 +158,7 @@ See [recording details](docs/AUTOMATIC_RECORDING.md) and the [real-app acceptanc
 
 ## Save, export and replay
 
-- **Plain:** one standalone TypeScript test.
+- **Plain:** a standalone TypeScript test file for the case.
 - **POM:** page objects, fixtures, test data and tests.
 - **Both:** both variants, with one discoverable default target to avoid running the flow twice.
 
@@ -166,7 +166,26 @@ Saving preserves hand-edited output and writes proposed replacements beside it a
 
 **Copy current file**, **Copy script** and **Copy all files** regenerate the current recording before copying. Reports distinguish passed, failed, empty, skipped, cancelled and load-error results. Benchmarks label simulated results and can repeat the selected flow's app changes.
 
-The legacy single `.spec.ts` format remains available for supported older actions. Appium/Python execution is retired; old generated files remain user data. Earlier recordings still use schema version 1.
+The legacy single `.spec.ts` format remains available for supported older actions. Appium/Python execution is retired; old generated files remain user data.
+
+### Named test scenarios
+
+1. Record the Market Insights flow. Open the page, fill the email field, tap **Subscribe**, and record a text assertion on the status message.
+2. Open **Scenarios** beside **Save to project**. Enter `email` beside the fill step and `expected` beside the status assertion. Leave the tap unbound so every row uses the recorded action.
+3. Use **Add row from recording** to start with the recorded values, or paste these rows into **Named data rows (JSON)**.
+
+```json
+[
+  { "name": "Valid email", "values": { "email": "reader@example.test", "expected": "Subscribed: reader@example.test" } },
+  { "name": "Empty email", "values": { "email": "", "expected": "Enter an email address" } }
+]
+```
+
+4. Choose **Apply scenarios**, save the project, and run the case from **Project & runs**. Each row gets its own test in Plain and POM. If an assertion fails, the report shows the row name and the recorded step. A pass on retry appears separately from a first-attempt pass.
+
+Each row needs a unique name and a value for every bound column. Text and contains assertions accept strings. Count assertions take nonnegative integers. For a sensitive input, mark the recorded step sensitive and use an environment reference such as `{ "env": "VORTEX_SECRET_EMAIL" }` in its column. The generated test checks every row's required variables before starting the first test.
+
+Scenario recordings use schema version 2. Recordings without scenarios continue to use version 1 and can be reopened in V6. For benchmarks or legacy single-file export, use a recording without scenario rows.
 
 ## Configuration
 
@@ -222,11 +241,11 @@ npm run test:integration
 
 Keep these variables set when starting mock mode to use the WebView sample.
 
-| V5 check | Observed result |
+| V6 beta check | Observed result |
 | --- | --- |
-| `npm test` | 28 legacy checks and 82 Node tests passed |
+| `npm test` | 28 legacy checks and 85 Node tests passed |
 | `npm run typecheck` | Passed |
-| `npm run test:integration` | 30 tests passed, zero skips |
+| `npm run test:integration` | 31 tests passed, zero skips |
 | Windows packaging / extracted startup | Passed on Linux |
 | Physical-device and native Windows acceptance | Pending |
 
@@ -241,8 +260,8 @@ npm run package:windows
 Output:
 
 ```text
-dist/vortex-android-recorder-5.0.0-beta.2-windows.zip
-dist/vortex-android-recorder-5.0.0-beta.2-windows.zip.sha256
+dist/vortex-android-recorder-6.0.0-beta.1-windows.zip
+dist/vortex-android-recorder-6.0.0-beta.1-windows.zip.sha256
 ```
 
 The ZIP includes the recorder, launchers, documentation and synthetic samples. Install Node.js, ADB and the replay runner separately. Building a ZIP or pushing this branch does not publish a GitHub release. The [published V2 archive](https://github.com/panigrahi-shubham/Vortex-Android-CodeGen/releases/tag/v2.0.0-beta.1) contains the earlier feature set.

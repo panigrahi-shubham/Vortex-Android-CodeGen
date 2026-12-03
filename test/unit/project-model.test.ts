@@ -58,7 +58,7 @@ test('migration: v0 step lists open as v1; newer or foreign files are refused', 
   assert.equal(migrateRecording({ steps: v0 }).events.length, v0.length);
   const cur = sampleRecording();
   assert.equal(migrateRecording(JSON.parse(JSON.stringify(cur))).migratedFrom, null);
-  assert.throws(() => migrateRecording({ ...cur, version: 2 }), /newer Vortex \(format version 2\)/);
+  assert.throws(() => migrateRecording({ ...cur, version: 3 }), /newer Vortex \(format version 3\)/);
   assert.throws(() => migrateRecording({ schema: 'other' }), RecordingError);
   assert.throws(() => migrateRecording({ ...cur, events: [{ action: { type: 'teleport' } }] }), /invalid recording/);
 });

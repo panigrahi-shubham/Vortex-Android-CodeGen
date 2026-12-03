@@ -97,7 +97,10 @@ test('generated TypeScript type-checks against the real @mobilewright/test types
   const adbRecording=fromUiSteps([
     {type:'tap',title:'Search',target:byId(load('home.json'),'home_search_input').target,mode:'name'},
     {type:'adb_command',title:'ADB text',args:{commandArgs:['shell','input','text','<secret>'],secretIndex:3},secretEnv:'VORTEX_SECRET_ADB_TEXT'},
-  ],{id:'adb-typecheck',name:'ADB typecheck',module:'adb',appPackage:PKG,serial:'mock-device',screen:SIZE,version:'test'});
+    {type:'type',title:'Search',target:byId(load('home.json'),'home_search_input').target,secretEnv:'VORTEX_SECRET_SEARCH',scenarioKey:'searchTerm'},
+    {type:'assert',title:'Matches',target:byId(load('home.json'),'home_search_input').target,args:{assertion:'count',expected:1},scenarioKey:'matches'},
+  ],{id:'adb-typecheck',name:'ADB typecheck',module:'adb',appPackage:PKG,serial:'mock-device',screen:SIZE,version:'test',
+    scenarios: [{ name: 'One match', values: { searchTerm: { env: 'VORTEX_SECRET_SEARCH' }, matches: 1 } }] });
   save(adbRecording,'adb-types','both','pom','adb');
   fs.writeFileSync(path.join(out, 'tsconfig.json'), JSON.stringify({
     compilerOptions: { strict: true, noEmit: true, target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', skipLibCheck: true, noUnusedLocals: true, types: ['node'], typeRoots: [path.join(ROOT, 'node_modules', '@types')] },

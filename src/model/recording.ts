@@ -1,16 +1,16 @@
-// The shared, framework-neutral recording model (schema "vortex.recording", version 1).
+// The shared, framework-neutral recording model (schema "vortex.recording").
 //
 // Both MobileWright TypeScript generators (Plain and POM) read this model.
 // The browser UI keeps its own step objects while recording; they are converted here (`fromUiSteps`) for
 // every preview and save, and converted back (`toUiSteps`) when a saved recording is reopened.
 //
-// Versioning: `migrateRecording` accepts every older shape and returns the current version. Older files are
-// never rewritten in place; saving keeps the previous file in recording.history/.
+// Version 2 adds named scenario rows. Recordings without scenarios use version 1.
+// Saving keeps the previous file in recording.history/.
 
 import { validVisualTarget, type VisualTarget } from '../visual/replay.ts';
 
 export const RECORDING_SCHEMA = 'vortex.recording';
-export const RECORDING_VERSION = 1;
+export const RECORDING_VERSION = 2;
 
 export type ActionType =
   | 'tap' | 'longpress' | 'doubletap' | 'swipe' | 'type' | 'type_focused' | 'adb_command' | 'scroll_to' | 'press' | 'wait_visible' | 'wait_hidden' | 'sleep' | 'assert'
@@ -119,6 +119,7 @@ export interface RecordedEvent {
   /** Check that the element is visible before acting. */
   preCheck: boolean;
   /** Typed input. Secret values are never stored: only the environment variable that supplies them. */
+  scenarioKey?: string;
   input: { text?: string; secretEnv?: string; dataKey?: string } | null;
   /** For `assert` events. */
   check: { kind: AssertionKind; expected?: string | number } | null;
@@ -134,6 +135,11 @@ export interface RecordedEvent {
   error: string | null;
 }
 
+export interface ScenarioRow {
+  name: string;
+  values: Record<string, string | number | { env: string }>;
+}
+
 export interface Recording {
   schema: typeof RECORDING_SCHEMA;
   version: number;
@@ -146,6 +152,7 @@ export interface Recording {
   app: { package: string };
   device: { serial: string | null; screen: { width: number; height: number } | null };
   events: RecordedEvent[];
+  scenarios?: ScenarioRow[];
   migratedFrom: number | null;
 }
 
@@ -187,6 +194,7 @@ export interface UiStep {
   screenAfter?: Screen | null;
   secretEnv?: string;
   dataKey?: string;
+  scenarioKey?: string;
   comment?: string;
   id?: string;
   at?: string;
@@ -211,6 +219,7 @@ export interface RecordingMeta {
   serial: string | null;
   screen: { width: number; height: number } | null;
   createdAt?: string;
+  scenarios?: ScenarioRow[];
   version: string;
 }
 
@@ -231,6 +240,7 @@ export function fromUiSteps(steps: UiStep[], meta: RecordingMeta): Recording {
       throw new RecordingError(`step ${i + 1}: invalid visual tap or missing crop`);
     }
     return {
+      ...(st.scenarioKey !== undefined ? { scenarioKey: st.scenarioKey } : {}),
       id: st.id ?? `e${i + 1}`,
       seq: i + 1,
       at: st.at ?? now,
@@ -284,9 +294,10 @@ export function fromUiSteps(steps: UiStep[], meta: RecordingMeta): Recording {
       error: null,
     };
   });
-  return {
+  const recording: Recording = {
     schema: RECORDING_SCHEMA,
-    version: RECORDING_VERSION,
+    version: meta.scenarios === undefined ? 1 : RECORDING_VERSION,
+    ...(meta.scenarios === undefined ? {} : { scenarios: meta.scenarios }),
     id: meta.id,
     name: meta.name || 'recorded flow',
     module: meta.module,
@@ -298,6 +309,8 @@ export function fromUiSteps(steps: UiStep[], meta: RecordingMeta): Recording {
     events,
     migratedFrom: null,
   };
+  validateScenarios(recording);
+  return recording;
 }
 
 /** Back to the UI's step objects, so a saved recording can be reopened, edited and regenerated. */
@@ -329,6 +342,7 @@ export function toUiSteps(rec: Recording): UiStep[] {
     ];
     return {
       id: e.id,
+      ...(e.scenarioKey !== undefined ? { scenarioKey: e.scenarioKey } : {}),
       at: e.at,
       type: a.type,
       title: e.title,
@@ -354,13 +368,13 @@ export function toUiSteps(rec: Recording): UiStep[] {
 // ---- migration and validation ----------------------------------------------------------------
 
 /**
- * Returns a current-version Recording from any supported input:
- *  - version 1 recordings (validated);
+ * Reads a Recording from any supported input:
+ *  - versions 1 and 2 (validated);
  *  - version 0: a bare array of UI steps, or `{ steps: [...] }` (browser autosave / TPHub v0.1 dumps).
  * Newer versions are refused instead of being guessed at.
  */
 export function migrateRecording(input: unknown, meta?: Partial<RecordingMeta>): Recording {
-  const obj = input as { schema?: string; version?: number; steps?: UiStep[] } | UiStep[];
+  const obj = input as { schema?: string; version?: number; steps?: UiStep[]; scenarios?: ScenarioRow[] } | UiStep[];
   if (Array.isArray(obj) || (obj && typeof obj === 'object' && Array.isArray((obj as { steps?: unknown }).steps) && !(obj as { schema?: string }).schema)) {
     const steps = Array.isArray(obj) ? obj : (obj as { steps: UiStep[] }).steps;
     const rec = fromUiSteps(steps, {
@@ -370,13 +384,14 @@ export function migrateRecording(input: unknown, meta?: Partial<RecordingMeta>):
       appPackage: meta?.appPackage ?? 'com.yourname.tradehub',
       serial: meta?.serial ?? null,
       screen: meta?.screen ?? null,
+      scenarios: Array.isArray(obj) ? meta?.scenarios : obj.scenarios ?? meta?.scenarios,
       version: meta?.version ?? 'unknown',
     });
     return { ...rec, migratedFrom: 0 };
   }
   if (!obj || typeof obj !== 'object' || (obj as { schema?: string }).schema !== RECORDING_SCHEMA) throw new RecordingError('not a Vortex recording (missing schema "vortex.recording")');
   const v = (obj as { version?: number }).version;
-  if (v === RECORDING_VERSION) return validateRecording(obj as Recording);
+  if (v === 1 || v === RECORDING_VERSION) return validateRecording(obj as Recording);
   if (typeof v === 'number' && v > RECORDING_VERSION) throw new RecordingError(`this recording was made by a newer Vortex (format version ${v}); this version reads up to ${RECORDING_VERSION}`);
   throw new RecordingError(`unsupported recording version ${String(v)}`);
 }
@@ -400,5 +415,51 @@ export function validateRecording(r: Recording): Recording {
     if (e && e.webview === undefined) (e as RecordedEvent).webview = null;
   });
   if (problems.length) throw new RecordingError(`invalid recording: ${problems.join(', ')}`);
+  validateScenarios(r);
   return r;
+}
+
+/** Validate all columns before writing files or generating executable test code. */
+export function validateScenarios(rec: Recording): void {
+  const fields = new Map<string, 'text' | 'count' | 'secret'>();
+  for (const event of rec.events) {
+    const key = event.scenarioKey;
+    if (key === undefined) continue;
+    if (typeof key !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(key) || ['constructor', 'prototype'].includes(key)) {
+      throw new RecordingError(`Step ${event.seq} needs a valid scenario column name.`);
+    }
+    const typing = event.action.type === 'type' || event.action.type === 'type_focused';
+    const check = event.action.type === 'assert' && event.check?.kind;
+    if (!typing && check !== 'text' && check !== 'contains' && check !== 'count') {
+      throw new RecordingError(`Step ${event.seq} cannot use a scenario column.`);
+    }
+    const kind = typing && event.input?.secretEnv ? 'secret' : check === 'count' ? 'count' : 'text';
+    if (fields.has(key) && fields.get(key) !== kind) throw new RecordingError(`Column "${key}" has incompatible step types.`);
+    fields.set(key, kind);
+  }
+  const rows = rec.scenarios;
+  if (rows === undefined && !fields.size && rec.version === 1) return;
+  if (rec.version !== 2 || !Array.isArray(rows) || !rows.length || !fields.size) {
+    throw new RecordingError('Scenario recordings need a bound step and at least one named data row.');
+  }
+  const names = new Set<string>();
+  for (const [index, row] of rows.entries()) {
+    if (!row || typeof row !== 'object' || typeof row.name !== 'string' || !row.name.trim() ||
+        row.name.trim() !== row.name || names.has(row.name)) throw new RecordingError(`Row ${index + 1} needs a unique, trimmed scenario name.`);
+    names.add(row.name);
+    if (!row.values || typeof row.values !== 'object' || Array.isArray(row.values) ||
+        Object.keys(row).some(k => k !== 'values' && k !== 'name')) throw new RecordingError(`Invalid scenario row "${row.name}". Use name and values.`);
+    for (const key of Object.keys(row.values)) {
+      if (!fields.has(key)) throw new RecordingError(`Unbound column "${key}" in "${row.name}".`);
+    }
+    for (const [key, kind] of fields) {
+      if (!Object.hasOwn(row.values, key)) throw new RecordingError(`Missing "${key}" in "${row.name}".`);
+      const v = row.values[key];
+      if (kind === 'text' && typeof v === 'string') continue;
+      if (kind === 'count' && typeof v === 'number' && Number.isSafeInteger(v) && v >= 0) continue;
+      if (kind === 'secret' && v && typeof v === 'object' && Object.keys(v).length === 1 &&
+          Object.hasOwn(v, 'env') && typeof v.env === 'string' && SECRET_ENV.test(v.env)) continue;
+      throw new RecordingError(`Column "${key}" in "${row.name}" needs ${kind === 'secret' ? 'an environment reference such as {"env":"TEST_PASSWORD"}' : kind === 'count' ? 'a nonnegative integer' : 'a string'}.`);
+    }
+  }
 }

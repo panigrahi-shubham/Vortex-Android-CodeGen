@@ -167,31 +167,45 @@ async function mobilewrightDeviceId(projectDir: string, serial: string, expected
 
 interface PwAttachment { name: string; contentType?: string; body?: string; path?: string }
 interface PwResult { status: string; error?: { message?: string; stack?: string }; errors?: { message?: string; stack?: string }[]; attachments?: PwAttachment[] }
-interface PwTest { status: string; results: PwResult[] }
+interface PwTest { projectName?: string; status: string; results: PwResult[] }
 interface PwSpec { title: string; file: string; line: number; tests: PwTest[] }
 interface PwSuite { title: string; file?: string; specs?: PwSpec[]; suites?: PwSuite[] }
 interface PwReport { stats?: { expected: number; unexpected: number; flaky: number; skipped: number }; suites?: PwSuite[]; errors?: { message?: string; stack?: string }[] }
 
 const ansi = (s: string) => s.replace(/\u001b\[[0-9;]*m/g, '');
 
-export function parseReport(r: PwReport) {
+export interface TestOutcome {
+  title: string;
+  status: string;
+  attempts: { status: string; step: string | null }[];
+}
+
+export function parseReport(r: PwReport, files: string[] = []) {
+  const outcomes: TestOutcome[] = [];
   const failed: { title: string; file: string; message: string; stack: string }[] = [];
-  const attachments: PwAttachment[] = [];
+  const attachments: (PwAttachment & { test: string })[] = [];
   const walk = (s: PwSuite, trail: string[]) => {
     for (const sp of s.specs ?? []) {
       for (const t of sp.tests) {
-        for (const r of t.results) attachments.push(...(r.attachments ?? []));
+        const title = [t.projectName, ...trail, sp.title].filter(Boolean).join(' > ');
+        const status = { expected: 'passed', unexpected: 'failed', flaky: 'passed on retry', skipped: 'skipped' }[t.status] ?? t.status;
+        const attempts = t.results.map(result => {
+          for (const item of result.attachments ?? []) attachments.push({ ...item, test: title });
+          const error = result.error ?? result.errors?.[0];
+          return { status: result.status, step: error?.stack ? failedStepTs(files, error.stack) : null };
+        });
+        outcomes.push({ title: redact(maskSecrets(title)), status, attempts });
         if (t.status !== 'unexpected') continue;
         const last = t.results[t.results.length - 1];
         const err = last?.error ?? last?.errors?.[0] ?? {};
-        failed.push({ title: [...trail, sp.title].filter(Boolean).join(' > '), file: sp.file, message: ansi(err.message ?? 'failed').split('\n').filter(Boolean).slice(0, 3).join(' '), stack: ansi(err.stack ?? '') });
+        failed.push({ title: redact(maskSecrets(title)), file: sp.file, message: ansi(err.message ?? 'failed').split('\n').filter(Boolean).slice(0, 3).join(' '), stack: ansi(err.stack ?? '') });
       }
     }
     for (const c of s.suites ?? []) walk(c, c.file && !trail.length ? [] : [...trail, c.title]);
   };
   for (const s of r.suites ?? []) walk(s, []);
   const st = r.stats ?? { expected: 0, unexpected: 0, flaky: 0, skipped: 0 };
-  return { attachments, passed: st.expected + st.flaky, failedCount: st.unexpected, skipped: st.skipped, total: st.expected + st.flaky + st.unexpected + st.skipped, failed, errors: (r.errors ?? []).map((e) => ansi(e.message ?? '').trim()).filter(Boolean) };
+  return { attachments, outcomes, passed: st.expected, flaky: st.flaky, failedCount: st.unexpected, skipped: st.skipped, total: st.expected + st.flaky + st.unexpected + st.skipped, failed, errors: (r.errors ?? []).map((e) => ansi(e.message ?? '').trim()).filter(Boolean) };
 }
 
 /** The "// N. ..." step for a failure: the first stack frame that points into one of the run's test files. */
@@ -200,7 +214,8 @@ export function failedStepTs(files: string[], stack: string): string | null {
     const f = files.find((x) => path.resolve(x) === path.resolve(m[1]) || x.split(path.sep).join('/').endsWith(m[1].split(path.sep).join('/')));
     if (!f) continue;
     try {
-      return stepAbove(fs.readFileSync(f, 'utf8'), Number(m[2]), /^test\(/, /^\s+\/\/ (\d+\. .*)$/);
+      const step = stepAbove(fs.readFileSync(f, 'utf8'), Number(m[2]), /^\s*test\(/, /^\s+\/\/ (\d+\. .*)$/);
+      return step ? redact(maskSecrets(step)) : null;
     } catch {
       return null;
     }
@@ -216,9 +231,10 @@ export interface MwRunResult {
   summary: string;
   exitCode: number | null;
   signal: string | null;
-  tests: { total: number; passed: number; failed: number; skipped: number } | null;
+  tests: { total: number; passed: number; flaky?: number; failed: number; skipped: number } | null;
+  outcomes?: TestOutcome[];
   failed: { test: string; message: string; step: string | null; details: string; diagnosis?: FailureDiagnosis }[];
-  artifacts: { type: string; file?: string }[];
+  artifacts: { type: string; file?: string; test?: string }[];
   sessionStartupMs?: number | null;
   cleanup: { step: string; ok: boolean; detail: string }[];
   simulated: boolean;
@@ -400,7 +416,7 @@ export class MobilewrightRunner {
   #finish(run: Run, code: number | null, signal: NodeJS.Signals | null, startedAt: string, jsonFile: string, spawnError?: Error): MwRunResult {
     let report: ReturnType<typeof parseReport> | null = null;
     try {
-      report = parseReport(JSON.parse(fs.readFileSync(jsonFile, 'utf8')) as PwReport);
+      report = parseReport(JSON.parse(fs.readFileSync(jsonFile, 'utf8')) as PwReport, run.files);
     } catch {
       report = null;
     }
@@ -432,9 +448,9 @@ export class MobilewrightRunner {
       status = 'error';
       category = 'import-or-syntax';
       summary = `The test could not be loaded: ${loadErrors[0].split('\n')[0].slice(0, 300)}`;
-    } else if (code === 0 && report.passed > 0 && report.failedCount === 0) {
+    } else if (code === 0 && (report.passed + report.flaky) > 0 && report.failedCount === 0) {
       status = 'passed';
-      summary = `${report.passed} passed${report.skipped ? `, ${report.skipped} skipped` : ''}.`;
+      summary = `${report.passed} passed${report.flaky ? `, ${report.flaky} passed on retry` : ''}${report.skipped ? `, ${report.skipped} skipped` : ''}.`;
     } else if (report.failedCount > 0) {
       status = 'failed';
       category = 'automation';
@@ -448,13 +464,19 @@ export class MobilewrightRunner {
     const endedAt = new Date().toISOString();
     const artifacts: MwRunResult['artifacts'] = [];
     // screenshot checkpoints attached by the test (test.info().attach) are saved next to the report
+    const attachmentOwners = new Map<string, string>();
+    const savedCheckpoints = new Set<string>();
     for (const a of report?.attachments ?? []) {
+      if (a.path) attachmentOwners.set(path.resolve(a.path), redact(maskSecrets(a.test)));
       if (!/^checkpoint-[\w.-]+$/.test(a.name) || a.contentType !== 'image/png') continue;
       try {
         const data = a.body ? Buffer.from(a.body, 'base64') : a.path ? fs.readFileSync(a.path) : null;
         if (data) {
-          fs.writeFileSync(path.join(run.dir, `${a.name}.png`), data);
-          artifacts.push({ type: 'checkpoint', file: `${a.name}.png` });
+          let file = `${a.name}.png`;
+          for (let n = 2; savedCheckpoints.has(file); n++) file = `${a.name}-${n}.png`;
+          savedCheckpoints.add(file);
+          fs.writeFileSync(path.join(run.dir, file), data);
+          artifacts.push({ type: 'checkpoint', file, test: redact(maskSecrets(a.test)) });
         }
       } catch {
         /* attachment not readable */
@@ -465,13 +487,14 @@ export class MobilewrightRunner {
       for (const e of fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }) : []) {
         const p = path.join(d, e.name);
         if (e.isDirectory()) walk(p);
-        else if (/\.png$/i.test(e.name)) artifacts.push({ type: 'screenshot', file: path.relative(run.dir, p).split(path.sep).join('/') });
+        else if (/\.png$/i.test(e.name)) artifacts.push({ type: 'screenshot', test: attachmentOwners.get(p), file: path.relative(run.dir, p).split(path.sep).join('/') });
       }
     };
     walk(out);
     return {
       status, category, summary, exitCode: code, signal: signal ?? null,
-      tests: report ? { total: report.total, passed: report.passed, failed: report.failedCount, skipped: report.skipped } : null,
+      tests: report ? { total: report.total, passed: report.passed, ...(report.flaky ? { flaky: report.flaky } : {}), failed: report.failedCount, skipped: report.skipped } : null,
+      outcomes: report?.outcomes ?? [],
       failed, artifacts, cleanup: [], simulated: run.simulated, startedAt, endedAt, durationMs: Date.parse(endedAt) - Date.parse(startedAt),
     };
   }

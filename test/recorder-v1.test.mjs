@@ -85,10 +85,12 @@ test('server draft survives a new store, strips sensitive input and rejects stal
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vortex-v1-draft-'));
   try{
     const store=createDraftStore(dir);
-    const data={pkg,device:'mock-device',steps:[{...input,secretEnv:'VORTEX_SECRET_PRICE',args:{text:'do-not-store'},target:{...input.target,evidence:{text:'do-not-store'}}}]};
+    const data={pkg,device:'mock-device',steps:[{...input,secretEnv:'VORTEX_SECRET_PRICE',scenarioKey:'price',args:{text:'do-not-store'},target:{...input.target,evidence:{text:'do-not-store'}}}],
+      scenarios: [{name:'Before marking sensitive',values:{price:'do-not-store'}},{name:'Per-row secret',values:{price:{env:'VORTEX_SECRET_OTHER_PRICE'}}}]};
     assert.equal(store.read().revision,0);store.write(data,0);
     const stored=JSON.stringify(createDraftStore(dir).read());assert.ok(!stored.includes('do-not-store'));
     assert.ok(stored.includes('VORTEX_SECRET_PRICE'));
+    assert.deepEqual(store.read().data.scenarios.map(row => row.values.price), [{env:'VORTEX_SECRET_PRICE'}, {env:'VORTEX_SECRET_OTHER_PRICE'}]);
     assert.throws(()=>store.write(data,0),e=>e.code==='DRAFT_CONFLICT');
     store.write(null,1);assert.equal(store.read().data,null);
     assert.throws(()=>store.write(data,1),e=>e.code==='DRAFT_CONFLICT');
