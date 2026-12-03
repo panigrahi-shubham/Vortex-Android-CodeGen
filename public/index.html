@@ -207,6 +207,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 
   <div class="col">
     <div class="row">
+      <button id="btnNewFile" disabled>New file</button>
       <label>Test name <input id="tname" type="text" value="recorded flow" style="width:170px"></label>
       <label title="Folder that groups related test cases">Module <input id="tmodule" type="text" value="general" style="width:110px"></label>
     </div>
@@ -263,6 +264,15 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
     </div>
     <div class="rep-grid"><div id="repList"></div><div id="repDetail" class="note">Select a run.</div></div>
   </div>
+</dialog>
+
+<dialog id="newFileDlg" aria-labelledby="newFileTitle">
+  <form id="newFileForm" class="dlg">
+    <div class="dlg-hd"><h2 id="newFileTitle">New file</h2></div>
+    <label>Test name <input id="newFileName" type="text" required pattern=".*\S.*" title="Enter a test name." autofocus autocomplete="off"></label>
+    <p id="newFileWarning" class="warn" hidden></p>
+    <div class="row"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Start recording</button></div>
+  </form>
 </dialog>
 
 <dialog id="saveDlg" aria-labelledby="saveTitle">
@@ -413,6 +423,9 @@ const MODES = [
 ];
 let S = null;              // latest screen payload
 let scenarios;
+let newFileDraft = false;
+let saving = false;
+let loadingRecording = false;
 let steps = [];            // recorded steps
 let assets = [];           // cropped template images for coordinate taps
 let mode = 'inspect';
@@ -729,7 +742,7 @@ async function cropAsset(p) {
     const c = document.createElement('canvas'); c.width = 200; c.height = 200;
     const k = img.naturalWidth / S.width;
     c.getContext('2d').drawImage(img, Math.max(0, (p.x - 100) * k), Math.max(0, (p.y - 100) * k), 200 * k, 200 * k, 0, 0, 200, 200);
-    const name = 'step-' + (steps.length + 1) + '.png';
+    const name = 'step-' + crypto.randomUUID() + '.png';
     assets.push({ name, dataUrl: c.toDataURL('image/png') });
     return name;
   } catch (e) { return undefined; }
@@ -894,9 +907,9 @@ function stepSummary(st) {
   return ({ tap: 'Tap', longpress: 'Long-press', doubletap: 'Double-tap', scroll_to: 'Scroll to', type: 'Type into', type_focused:'Quick type into', clear: 'Clear', wait_visible: 'Wait for', wait_hidden: 'Wait until gone:', wait_enabled: 'Wait until enabled:', assert: 'Check' }[st.type] || '') + t ||
     st.type;
 }
-function renderSteps() {
+function renderSteps(savedToFile = false) {
   if (!steps.length) scenarios = undefined;
-  autosave(false);
+  autosave(savedToFile);
   $('#steps').innerHTML = steps.map((st, i) => {
     const T = st.target;
     const kind = T ? `<span class="badge ${T.quality >= 85 ? 'good' : st.visualTarget || T.quality >= 55 ? 'warn' : 'bad'}">${st.visualTarget ? 'visual' : T.kind}</span>` : '';
@@ -1132,7 +1145,33 @@ $('#btnMore').onclick = (ev) => {
 $('#btnDebug').onclick = async () => { try { const r = await api('/api/debug', {}); toast('Saved: ' + r.file); } catch (e) { toast(e.message, true); } };
 $('#btnSleep').onclick = () => addStep({ type: 'sleep', title: '', args: { ms: 1500 } });
 $('#btnUndo').onclick = () => { steps.pop(); renderSteps(); regenerate(); };
-$('#btnClear').onclick = () => { if (!steps.length || confirm('Remove all recorded steps?')) { steps = []; assets = []; scenarios = undefined; renderSteps(); regenerate(); clearAutosave(); } };
+$('#btnClear').onclick = () => { if (!steps.length || confirm('Remove all recorded steps?')) { steps = []; assets = []; scenarios = undefined; renderSteps(); regenerate(); } };
+$('#btnNewFile').onclick = () => {
+  if (busy || saving || loadingRecording || webviewPending()) return toast('Wait for the current operation to finish.');
+  const pendingRestore = !restoreOffered;
+  const unsaved = (steps.length || newFileDraft) && savedSig !== recordingSignature();
+  const warning = $('#newFileWarning');
+  warning.hidden = !pendingRestore && !unsaved;
+  warning.textContent = pendingRestore ? 'Starting a new file discards the draft offered for recovery.'
+    : 'Starting a new file discards your unsaved changes. Choose Cancel to save them first.';
+  $('#newFileName').value = '';
+  $('#newFileDlg').showModal();
+};
+$('#newFileForm').onsubmit = event => {
+  event.preventDefault();
+  const name = $('#newFileName').value.trim();
+  if (!name) { $('#newFileName').focus(); return; }
+  steps = []; assets = []; scenarios = undefined;
+  newFileDraft = true; lastSaved = null; savedSig = null;
+  try { localStorage.removeItem('vortex.lastSaved'); } catch {}
+  restoreOffered = true;
+  $('#restoreBanner').style.display = 'none';
+  $('#tname').value = name;
+  PREVIEW = { files: [], active: null }; renderTabs(); showIssues(null);
+  $('#saveWhere').textContent = '';
+  $('#newFileDlg').close();
+  renderSteps(); regenerate();
+};
 async function currentFiles(){
   if($('#fw').value==='legacy')return [{path:'legacy.spec.ts',content:(await api('/api/generate',{steps:stepPayload(),scenarios,name:$('#tname').value,pkg:$('#pkg').value||S?.pkg})).code,role:'entry'}];
   const result=await api('/api/project/preview',projectBody());
@@ -1195,28 +1234,45 @@ async function runAdb(record){
   finally{adbRunning=false;setBusy(false);for(const button of $('#adbDlg').querySelectorAll('button'))button.disabled=false;}
 }
 $('#adbRun').onclick=()=>runAdb(false);$('#adbRunRecord').onclick=()=>runAdb(true);
-$('#btnSave').onclick = async () => {
-  if ($('#fw').value !== 'legacy') return saveProject([]);
+$('#btnSave').onclick = () => saveRecording([]);
+function recordingSignature() {
+  return JSON.stringify([projectBody(), $('#fw').value]);
+}
+async function saveRecording(replace) {
+  if (saving || loadingRecording) return;
+  saving = true;
+  const format = $('#fw').value;
+  const signature = recordingSignature();
+  const body = projectBody({ createOnly: newFileDraft });
+  const used = new Set(steps.filter(s => s.asset).map(s => s.asset));
+  const attached = assets.filter(a => used.has(a.name));
   try {
-    const used = new Set(steps.filter((s) => s.asset).map((s) => s.asset));
-    const current = await api('/api/generate', { steps: stepPayload(), scenarios, name: $('#tname').value, pkg: $('#pkg').value || S?.pkg });
-    const r = await api('/api/save', { name: $('#tname').value, code: current.code, assets: assets.filter((a) => used.has(a.name)) });
-    toast('Saved: ' + r.file);
-    autosave(true);
+    if (format === 'legacy') {
+      const current = await api('/api/generate', body);
+      const r = await api('/api/save', { name: body.name, code: current.code, assets: attached, createOnly: body.createOnly });
+      toast('Saved: ' + r.file);
+    } else {
+      const r = await call('/api/project/save', { ...body, assets: attached, replace });
+      if (!showProjectSave(r)) return;
+    }
+    if (body.name === $('#tname').value && body.module === $('#tmodule').value && format === $('#fw').value) newFileDraft = false;
+    savedSig = signature;
+    autosave(savedSig === recordingSignature());
+    updateGuide();
   } catch (e) { toast(e.message, true); }
-};
-$('#tname').addEventListener('input', regenerate);
-$('#tmodule').addEventListener('input', regenerate);
-async function saveProject(replace) {
-  const used = new Set(steps.filter((s) => s.asset).map((s) => s.asset));
-  const r = await call('/api/project/save', projectBody({ assets: assets.filter((a) => used.has(a.name)), replace }));
+  finally { saving = false; }
+}
+for (const id of ['#tname', '#tmodule']) $(id).addEventListener('input', () => {
+  regenerate();
+  if (newFileDraft || steps.length) autosave(false);
+});
+function showProjectSave(r) {
   if (!r.ok) {
     if (r.data.issues) { showIssues(r.data.issues); toast('Not saved: fix the listed steps first.', true); }
     else toast(r.data.error || 'Not saved', true);
-    return;
+    return false;
   }
   const d = r.data;
-  autosave(true);
   const li = (arr) => arr.map((x) => `<li>${esc(x)}</li>`).join('');
   let html = `<p style="margin:0">Case folder: <code>${esc(d.caseDir)}</code></p>`;
   if (d.written.length || d.replaced.length) html += `<h3>Written</h3><ul class="steps-report">${li([...d.written, ...d.replaced])}</ul>`;
@@ -1237,8 +1293,9 @@ async function saveProject(replace) {
   updateGuide();
   if (!$('#saveDlg').open) $('#saveDlg').showModal();
   const b = $('#btnReplace');
-  if (b) b.onclick = () => { const pick = [...document.querySelectorAll('[data-repl]:checked')].map((x) => x.dataset.repl); if (!pick.length) return toast('Tick at least one file.'); if (confirm('Replace your edited version of ' + pick.length + ' file(s)? This cannot be undone.')) saveProject(pick); };
+  if (b) b.onclick = () => { const pick = [...document.querySelectorAll('[data-repl]:checked')].map((x) => x.dataset.repl); if (!pick.length) return toast('Tick at least one file.'); if (confirm('Replace your edited version of ' + pick.length + ' file(s)? This cannot be undone.')) saveRecording(pick); };
   regenerate();
+  return true;
 }
 try {
   const f = localStorage.getItem('vortex.framework'); $('#fw').value = f === 'legacy' ? 'legacy' : 'mobilewright';
@@ -1271,8 +1328,8 @@ function persistDraft(data){
 }
 function autosave(savedToFile) {
   if (!restoreOffered) return; // do not overwrite an older recording before the user has answered the restore prompt
-  if (!steps.length) return clearAutosave();
-  const data = safeDraft({ steps, assets, scenarios, pkg:$('#pkg').value||S?.pkg, device:S?.device||'', capturePolicy:$('#capturePolicy').value, name: $('#tname').value, module: $('#tmodule').value, savedAt: new Date().toISOString(), savedToFile: !!savedToFile });
+  if (!steps.length && !newFileDraft) return clearAutosave();
+  const data = safeDraft({ steps, assets, scenarios, newFileDraft, pkg:$('#pkg').value||S?.pkg, device:S?.device||'', capturePolicy:$('#capturePolicy').value, name: $('#tname').value, module: $('#tmodule').value, savedAt: new Date().toISOString(), savedToFile: !!savedToFile });
   try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(data)); }
   catch { try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ ...data, assets: [] })); } catch { /* storage unavailable */ } }
   clearTimeout(draftTimer);draftTimer=setTimeout(()=>persistDraft(data),450);
@@ -1283,19 +1340,25 @@ async function offerRestore() {
   try { data = JSON.parse(localStorage.getItem(AUTOSAVE_KEY) || 'null'); } catch {}
   try{
     const remote=await api('/api/draft');draftRevision=remote.revision;
-    if(remote.data?.steps?.length&&(!data||Date.parse(remote.data.savedAt)>Date.parse(data.savedAt)))data=remote.data;
+    if(remote.data && (!data||Date.parse(remote.data.savedAt)>Date.parse(data.savedAt)))data=remote.data;
   }catch{$('#draftStatus').textContent='Server draft unavailable · browser recovery remains available';}
-  if (!data || !Array.isArray(data.steps) || !data.steps.length || data.savedToFile) { restoreOffered = true; return; }
+  if (!data || !Array.isArray(data.steps) || (!data.steps.length && !data.newFileDraft) || data.savedToFile) { restoreOffered = true; return; }
   $('#restoreText').textContent = 'Unsaved recording found: ' + data.steps.length + ' step(s) of "' + (data.name || 'recorded flow') + '" for '+(data.pkg||'the previously selected app')+' on '+(data.device||'an unspecified phone')+' from ' + new Date(data.savedAt).toLocaleString() + '.';
   $('#restoreBanner').style.display = 'flex';
   $('#btnRestore').onclick = async () => {
-    if(data.pkg){try{await api('/api/config',{pkg:data.pkg});$('#pkg').value=data.pkg;}catch(error){toast(error.message,true);return;}}
-    steps = data.steps; scenarios = data.scenarios; assets = data.assets || []; $('#tname').value = data.name || 'recorded flow'; if (data.module) $('#tmodule').value = data.module;
-    if(data.capturePolicy)$('#capturePolicy').value=data.capturePolicy;
-    restoreOffered = true; $('#restoreBanner').style.display = 'none'; renderSteps(); regenerate(); toast('Restored ' + steps.length + ' steps.');
-    refresh();
+    if (loadingRecording || saving) return;
+    loadingRecording = true;
+    try {
+      if (data.pkg) { await api('/api/config', { pkg: data.pkg }); $('#pkg').value = data.pkg; }
+      newFileDraft = data.newFileDraft === true;
+      steps = data.steps; scenarios = data.scenarios; assets = data.assets || []; $('#tname').value = data.name || 'recorded flow'; if (data.module) $('#tmodule').value = data.module;
+      if (data.capturePolicy) $('#capturePolicy').value = data.capturePolicy;
+      restoreOffered = true; $('#restoreBanner').style.display = 'none'; renderSteps(); regenerate(); toast('Restored ' + steps.length + ' steps.');
+      refresh();
+    } catch (error) { toast(error.message, true); }
+    finally { loadingRecording = false; }
   };
-  $('#btnDiscard').onclick = () => { if (confirm('Discard the unsaved recording?')) { clearAutosave(); restoreOffered = true; $('#restoreBanner').style.display = 'none'; } };
+  $('#btnDiscard').onclick = () => { if (confirm('Discard the unsaved recording?')) { restoreOffered = true; clearAutosave(); $('#restoreBanner').style.display = 'none'; } };
 }
 
 // ---------- shared helpers for the panels ----------
@@ -1310,7 +1373,7 @@ function stepsHtml(steps) {
   return '<ul class="steps-report">' + steps.map((s) => `<li class="${s.ok ? 'ok' : 'no'}">${s.ok ? '&#10003;' : '&#10007;'} ${esc(s.step)}: <span style="color:var(--txt)">${esc(s.detail)}</span></li>`).join('') + '</ul>';
 }
 
-setupWebviewPanel({
+const webviewPending = setupWebviewPanel({
   call,
   onScreen(screen) { S = screen; screenStale = false; render(); },
   onStep(step) { if (step.id && steps.some(s => s.id === step.id)) return; addStep(step); toast('Added WebView replay step.'); },
@@ -1427,10 +1490,16 @@ $('#runDlg').addEventListener('click', async (e) => {
   if (o) return openCase(...o.dataset.open.split('/'));
 });
 async function openCase(module, cs) {
+  if (saving || loadingRecording) return toast('Wait for the current operation to finish.');
   if (steps.length && !confirm('Replace the current ' + steps.length + ' step(s) with the saved recording ' + module + '/' + cs + '?')) return;
-  const r = await call('/api/project/recording?module=' + encodeURIComponent(module) + '&case=' + encodeURIComponent(cs));
+  loadingRecording = true;
+  let r;
+  try { r = await call('/api/project/recording?module=' + encodeURIComponent(module) + '&case=' + encodeURIComponent(cs)); }
+  catch (error) { return toast(error.message, true); }
+  finally { loadingRecording = false; }
   if (!r.ok) return toast(r.data.error || 'Could not open', true);
   const d = r.data;
+  newFileDraft = false;
   steps = d.steps; scenarios = d.recording.scenarios; assets = d.assets || [];
   $('#tname').value = d.recording.name; $('#tmodule').value = module;
   if (d.manifest) {
@@ -1438,7 +1507,10 @@ async function openCase(module, cs) {
     $('#mode').value = d.manifest.mode; if (d.manifest.target) $('#target').value = d.manifest.target;
   }
   $('#runDlg').close();
-  renderSteps(); regenerate();
+  lastSaved = { module, case: cs, frameworks: ['mobilewright'] };
+  savedSig = recordingSignature();
+  try { localStorage.setItem('vortex.lastSaved', JSON.stringify(lastSaved)); } catch {}
+  renderSteps(true); regenerate();
   toast('Opened ' + module + '/' + cs + (d.recording.migratedFrom !== null ? ' (converted from an older recording format; the file is updated only when you save)' : '') + '.');
 }
 async function runPoll() {
@@ -1623,7 +1695,7 @@ function updateGuide() {
   else g('#g1', 'now', 'Connect the phone (USB debugging on), then press Refresh');
   const modeName = (MODES.find(([k]) => k === mode) || [])[1] || mode;
   g('#g2', !S ? '' : steps.length ? 'done' : 'now', steps.length ? `${steps.length} step(s) · next click: ${modeName}` : `Click the phone screen · next click: ${modeName}`);
-  const sig = JSON.stringify([stepPayload(), scenarios]);
+  const sig = recordingSignature();
   const saved = lastSaved && savedSig === sig;
   if (!steps.length) g('#g3', '', lastSaved ? `Last saved: ${lastSaved.module}/${lastSaved.case}` : 'Record some steps first');
   else if (saved) g('#g3', 'done', `Saved: ${lastSaved.module}/${lastSaved.case} · press Run`);
@@ -1649,9 +1721,6 @@ $('#g3run').onclick = (ev) => {
   popMenu(ev, `Run ${lastSaved.module}/${lastSaved.case}`, fws.map((f) => [`with MobileWright`, () => runNow(f)]));
 };
 ['#tname', '#tmodule'].forEach((x) => $(x).addEventListener('input', () => updateGuide()));
-// remember what was saved, so the guide can say "not saved yet" after any change
-const _origSaveProject = saveProject;
-saveProject = async function (replace) { await _origSaveProject(replace); if ($('#saveDlg').open) savedSig = JSON.stringify([stepPayload(), scenarios]); updateGuide(); };
 
 $('#btnTools').onclick = (ev) => popMenu(ev, 'Tools', [
   ['Inspect controls...', () => $('#btnInspector').click()],
@@ -1778,6 +1847,7 @@ $('#bCancel').onclick = async () => { if (BENCH) await call('/api/bench/' + enco
   buildToolbar(); renderSteps(); regenerate();
   try { const c = await api('/api/config'); $('#pkg').value = c.pkg; if (c.mock) { $('#devBadge').textContent = 'mock device'; devMock = true; } } catch {}
   await offerRestore();
+  $('#btnNewFile').disabled = false;
   updateGuide();
   refresh();
   // First visit on a real setup: show what is missing once (afterwards it is one click away in the guide bar).

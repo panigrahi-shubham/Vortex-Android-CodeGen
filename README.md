@@ -158,6 +158,8 @@ See [recording details](docs/AUTOMATIC_RECORDING.md) and the [real-app acceptanc
 
 ## Save, export and replay
 
+Choose **New file** beside **Test name** to start a named recording in the current module and export format. If the current recording has unsaved changes, choose **Cancel** to go back and save them, or **Start recording** to discard them. Record your steps and choose **Save**. The first save requires an unused case or file name.
+
 - **Plain:** a standalone TypeScript test file for the case.
 - **POM:** page objects, fixtures, test data and tests.
 - **Both:** both variants, with one discoverable default target to avoid running the flow twice.
@@ -245,7 +247,7 @@ Keep these variables set when starting mock mode to use the WebView sample.
 | --- | --- |
 | `npm test` | 28 legacy checks and 85 Node tests passed |
 | `npm run typecheck` | Passed |
-| `npm run test:integration` | 31 tests passed, zero skips |
+| `npm run test:integration` | 32 tests passed, zero skips |
 | Windows packaging / extracted startup | Passed on Linux |
 | Physical-device and native Windows acceptance | Pending |
 

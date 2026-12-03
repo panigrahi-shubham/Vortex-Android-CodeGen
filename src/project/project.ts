@@ -159,6 +159,7 @@ export interface SaveResult {
 }
 
 export interface SaveInput {
+  createOnly?: boolean;
   recording: Recording;
   files: GeneratedFile[];
   assets: { name: string; data: Buffer }[];
@@ -172,6 +173,25 @@ export interface SaveInput {
 
 export function saveCase(outDir: string, ref: CaseRef, s: SaveInput): SaveResult {
   const dir = caseDir(outDir, ref);
+  if (!s.createOnly) return writeCase(dir, s);
+
+  const collision = () => new ProjectError('CASE_EXISTS', 409, `The case ${ref.module}/${ref.case} already exists. Choose another test name or open the existing case.`);
+  if (fs.existsSync(dir)) throw collision();
+  const parent = path.dirname(dir);
+  fs.mkdirSync(parent, { recursive: true });
+  const staging = fs.mkdtempSync(path.join(parent, '.new-case-'));
+  try {
+    const result = writeCase(staging, s);
+    fs.renameSync(staging, dir);
+    return { ...result, caseDir: dir };
+  } catch (error) {
+    fs.rmSync(staging, { recursive: true, force: true });
+    if (fs.existsSync(dir)) throw collision();
+    throw error;
+  }
+}
+
+function writeCase(dir: string, s: SaveInput): SaveResult {
   fs.mkdirSync(dir, { recursive: true });
   const old = readManifest(dir);
   const replace = new Set(s.replace ?? []);

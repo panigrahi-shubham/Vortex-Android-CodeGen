@@ -174,4 +174,5 @@ export function setupWebviewPanel({ call, onScreen, onStep, onVisualMode, onInva
     });
   };
   syncInput(); controls();
+  return () => pending;
 }

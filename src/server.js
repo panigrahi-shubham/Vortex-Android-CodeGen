@@ -559,11 +559,36 @@ const server = http.createServer(async (req, res) => {
       const base = safeName(b.name);
       fs.mkdirSync(path.join(opts.outDir, 'assets'), { recursive: true });
       const file = path.join(opts.outDir, `${base}.spec.ts`);
-      fs.writeFileSync(file, b.code, 'utf8');
-      for (const a of b.assets || []) {
-        const m = /^data:image\/png;base64,(.+)$/.exec(a.dataUrl || '');
-        if (m) fs.writeFileSync(path.join(opts.outDir, 'assets', path.basename(a.name)), Buffer.from(m[1], 'base64'));
+      const creating = b.createOnly === true;
+      let descriptor;
+      if (creating) {
+        try { descriptor = fs.openSync(file, 'wx'); }
+        catch (error) {
+          if (error.code === 'EEXIST') return json(res, 409, { code: 'FILE_EXISTS', error: `${base}.spec.ts already exists. Choose another test name.` });
+          throw error;
+        }
       }
+      try {
+        for (const a of b.assets || []) {
+          const m = /^data:image\/png;base64,(.+)$/.exec(a.dataUrl || '');
+          if (!m) continue;
+          const asset = path.join(opts.outDir, 'assets', path.basename(a.name));
+          const bytes = Buffer.from(m[1], 'base64');
+          try { fs.writeFileSync(asset, bytes, { flag: creating ? 'wx' : 'w' }); }
+          catch (error) {
+            if (error.code !== 'EEXIST') throw error;
+            if (!fs.readFileSync(asset).equals(bytes)) throw Object.assign(new Error(`An image named ${path.basename(asset)} already exists. Record the image again.`), { httpStatus: 409 });
+          }
+        }
+        fs.writeFileSync(descriptor ?? file, b.code, 'utf8');
+      } catch (error) {
+        if (descriptor !== undefined) {
+          fs.closeSync(descriptor);
+          fs.unlinkSync(file);
+        }
+        throw error;
+      }
+      if (descriptor !== undefined) fs.closeSync(descriptor);
       return json(res, 200, { file });
     }
     json(res, 404, { error: 'not found' });

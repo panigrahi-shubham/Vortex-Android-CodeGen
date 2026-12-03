@@ -446,6 +446,7 @@ export async function createVortex(o: VortexOptions) {
           }
         }
         const r = saveCase(ctx.outDir(), inp.ref, {
+          createOnly: body.createOnly === true,
           recording: inp.recording, files: b.files, assets, mode: inp.mode, target: inp.mode === 'both' ? inp.target : null, frameworks: inp.frameworks,
           replace: Array.isArray(body.replace) ? (body.replace as unknown[]).map(String) : [], generator,
         });

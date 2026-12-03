@@ -2,6 +2,8 @@
 
 ## 6.0.0-beta.1 — 2026-12-03
 
+- Start a blank recording with **New file**, keep the current module and export settings, and recover the named draft after a reload. The first save protects existing project cases and legacy test files.
+
 - Bind recorded inputs and text, contains or count assertions to columns in named data rows. Save, reopen and replay the same flow as a separate test per row in Plain and POM exports.
 - Validate row names, columns and value types before saving. Sensitive columns store environment references, and generated suites check them before running the first row.
 - Show scenario names, individual attempt results and the failed recorded step in run results and exported reports. Count passes on retry separately and associate screenshots with the test that produced them.
