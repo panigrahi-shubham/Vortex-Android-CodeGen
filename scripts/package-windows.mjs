@@ -14,7 +14,7 @@ import zlib from 'node:zlib';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export const INCLUDE = [
-  'package.json', 'README.md', 'CHANGELOG.md', 'BASELINE_AUDIT.md',
+  'package.json', 'package-lock.json', 'README.md', 'CHANGELOG.md', 'BASELINE_AUDIT.md',
   'start-vortex.cmd', 'start-vortex.ps1', 'vortex.config.example.cmd',
   'src/', 'public/', 'samples/', 'docs/', 'examples/',
   'scripts/stockpilot-smoke.mjs',

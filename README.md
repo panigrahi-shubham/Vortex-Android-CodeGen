@@ -1,10 +1,15 @@
 # Vortex Android Recorder
 
-**V6.0.0-beta.1 · MobileWright 0.0.73**
+**V6.0.0-beta.1 · MobileWright 1.0.0**
 
-Inspect Android screens, record actions, and generate TypeScript tests in Plain or Page Object Model (POM) format. V6 lets you record a flow once and run it with several named sets of inputs and expected results. Each row appears as a separate test in the run report.
+Inspect Android screens, record actions, and generate TypeScript tests in Plain or Page Object Model (POM) format. Use the recorder with a connected Android device or try the Market Insights sample in mock mode.
 
-Try the Market Insights example below to test valid and empty email submissions from the same recording. [Named test scenarios](#named-test-scenarios) · [Changelog](CHANGELOG.md)
+## What changed in V6
+
+- **New file** starts a named recording in the current module and export format. You can recover the draft after reloading. The first save checks for name collisions.
+- **Scenarios** lets you bind inputs and expected results to named rows. Plain and POM generate one test per row from the same recorded steps. [Market Insights example](#named-test-scenarios)
+- **Run reports** show which row failed and the recorded step when available. First-attempt passes and passes on retry have separate counts in the run details and exported reports.
+- **MobileWright 1.0.0** is now a pinned development dependency. Running `npm ci` installs the runner and its TypeScript definitions for Plain and POM replay.
 
 ## What you can do
 
@@ -23,7 +28,7 @@ Try the Market Insights example below to test valid and empty email submissions 
 | Node.js | **22.18 or newer**; Node.js 24 recommended |
 | Android platform-tools | `adb` available on `PATH` for physical-device work |
 | Android device | USB debugging or an already-paired, reachable Wi-Fi debugging connection |
-| Replay runner | **`@mobilewright/test@0.0.73`** installed in the output project |
+| Replay runner | **`@mobilewright/test@1.0.0`** in the output folder or a parent project |
 | Mock WebView / integration tests | Playwright and Chromium; see [Verification](#verification) |
 
 Replay uses the installed runner; Vortex does not download one on demand. Real WebView inspection and live recording require an app that exposes an inspectable page and the default Mobilecli hierarchy owner. A debuggable APK label alone does not establish DOM access.
@@ -40,18 +45,15 @@ If you already have this branch checked out, run `npm ci` from the repository ro
 
 ## Start with an Android device
 
-Create a separate output project and install the pinned runner. These commands work in PowerShell and Bash:
+After running `npm ci` in the repository root, check the connected device. The default `generated` folder uses the root runner.
 
 ```bash
-mkdir generated
-cd generated
-npm init -y
-npm install --save-dev @mobilewright/test@0.0.73
-cd ..
 adb devices -l
 ```
 
-Use the actual app package and a serial reported as `device` by ADB:
+If you use an output project outside this checkout, or previously installed a runner directly in `generated`, run `npm install --save-dev --save-exact @mobilewright/test@1.0.0` in that project. Vortex uses the nearest installed runner.
+
+Start Vortex with your app package and a serial reported as `device` by ADB.
 
 ```bash
 npm start -- --out generated --pkg com.example.yourapp --device YOUR_ADB_SERIAL --tree-source mobilecli
@@ -62,7 +64,7 @@ Open **http://localhost:4700**. On the phone, accept the debugging authorization
 If Mobilecli reports a different device ID, find it and supply it separately:
 
 ```bash
-node generated/node_modules/mobilecli/index.js devices --platform android
+node node_modules/mobilecli/index.js devices --platform android
 npm start -- --out generated --pkg com.example.yourapp --device YOUR_ADB_SERIAL --mobilecli-device YOUR_MOBILECLI_ID --tree-source mobilecli
 ```
 
@@ -216,10 +218,10 @@ npm run typecheck
 npm run doctor -- --out generated
 ```
 
-For mock WebView inspection and the full integration suite, first install the runner in `generated` as above, then install Chromium:
+For mock WebView inspection and the full integration suite, install Chromium from the repository root after `npm ci`.
 
 ```bash
-node generated/node_modules/playwright/cli.js install chromium
+node node_modules/playwright/cli.js install chromium
 ```
 
 Linux may also need browser system dependencies; CI uses `install --with-deps chromium`.
@@ -227,7 +229,7 @@ Linux may also need browser system dependencies; CI uses `install --with-deps ch
 **PowerShell:**
 
 ```powershell
-$runnerProject = (Resolve-Path .\generated).Path
+$runnerProject = (Resolve-Path .).Path
 $env:VORTEX_MOBILEWRIGHT_DIR = $runnerProject
 $env:VORTEX_PLAYWRIGHT = $runnerProject
 npm run test:integration
@@ -236,8 +238,8 @@ npm run test:integration
 **Bash:**
 
 ```bash
-export VORTEX_MOBILEWRIGHT_DIR="$PWD/generated"
-export VORTEX_PLAYWRIGHT="$PWD/generated"
+export VORTEX_MOBILEWRIGHT_DIR="$PWD"
+export VORTEX_PLAYWRIGHT="$PWD"
 npm run test:integration
 ```
 
@@ -266,6 +268,6 @@ dist/vortex-android-recorder-6.0.0-beta.1-windows.zip
 dist/vortex-android-recorder-6.0.0-beta.1-windows.zip.sha256
 ```
 
-The ZIP includes the recorder, launchers, documentation and synthetic samples. Install Node.js, ADB and the replay runner separately. Building a ZIP or pushing this branch does not publish a GitHub release. The [published V2 archive](https://github.com/panigrahi-shubham/Vortex-Android-CodeGen/releases/tag/v2.0.0-beta.1) contains the earlier feature set.
+The ZIP includes the recorder, launchers, documentation and synthetic samples. Install Node.js and ADB, then run `npm ci` in the extracted folder to install the pinned replay runner. Building a ZIP or pushing this branch does not publish a GitHub release. The [published V2 archive](https://github.com/panigrahi-shubham/Vortex-Android-CodeGen/releases/tag/v2.0.0-beta.1) contains the earlier feature set.
 
 More documentation: [Architecture](docs/ARCHITECTURE.md) · [Projects and modes](docs/PROJECTS_AND_MODES.md) · [Reports](docs/REPORTS_AND_DIAGNOSTICS.md) · [Benchmarks](docs/BENCHMARKS.md).

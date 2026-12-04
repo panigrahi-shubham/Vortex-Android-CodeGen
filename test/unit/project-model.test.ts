@@ -262,7 +262,7 @@ test('MobileWright runner helpers: wrapper config, report parsing, failed step, 
   assert.equal(failedStepTs([f], 'no frames'), null);
 
   assert.equal(detectMobilewright(d).ok, false);
-  assert.match(detectMobilewright(d).installCommand!, /@mobilewright\/test@0\.0\.73/);
+  assert.match(detectMobilewright(d).installCommand!, /@mobilewright\/test@1\.0\.0/);
   fs.mkdirSync(path.join(d, 'node_modules/@mobilewright/test'), { recursive: true });
   fs.writeFileSync(path.join(d, 'node_modules/@mobilewright/test/package.json'), '{"version":"0.0.69"}');
   fs.mkdirSync(path.join(d, 'node_modules/mobilewright/dist'), { recursive: true });

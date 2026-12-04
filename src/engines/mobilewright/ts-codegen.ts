@@ -1,7 +1,7 @@
 // MobileWright TypeScript generation from the shared recording model: Plain (one standalone spec) and
 // POM (pages, fixtures, data and a spec that reads like the recorded flow).
 //
-// Written against @mobilewright/test 0.0.73 and checked against its type definitions and runner:
+// Written against @mobilewright/test 1.0.0 and checked against its type definitions and runner:
 //  - getByText / getByLabel match EXACTLY by default, so `.nth(i)` uses the position among exact matches;
 //  - checks use the retrying matchers (toBeHidden, toBeDisabled, toHaveText, toContainText, toBeChecked,
 //    toBeSelected, toHaveCount, and `.not`), never one-shot reads;
@@ -19,7 +19,7 @@ import type { AssertionKind, LocatorParts, RecordedEvent, Recording, WebViewRef 
 import { validateAdbArgs, adbTransportArgs, adbTimeout } from '../../../public/adb-tools.js';
 
 export const MW_FORMAT = 'vortex-mobilewright v2';
-export const MW_VERIFIED_WITH = '@mobilewright/test 0.0.73';
+export const MW_VERIFIED_WITH = '@mobilewright/test 1.0.0';
 
 export const HARDWARE_BUTTONS = ['HOME', 'BACK', 'POWER', 'VOLUME_UP', 'VOLUME_DOWN', 'ENTER', 'DPAD_UP', 'DPAD_DOWN', 'DPAD_LEFT', 'DPAD_RIGHT', 'DPAD_CENTER', 'APP_SWITCH', 'LOCK'];
 const KEY_ALIASES: Record<string, string> = { RECENT: 'APP_SWITCH', RECENTS: 'APP_SWITCH' };

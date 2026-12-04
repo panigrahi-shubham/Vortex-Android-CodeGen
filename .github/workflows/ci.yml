@@ -11,8 +11,8 @@ jobs:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     env:
-      VORTEX_MOBILEWRIGHT_DIR: ${{ github.workspace }}/.vortex-ci
-      VORTEX_PLAYWRIGHT: ${{ github.workspace }}/.vortex-ci
+      VORTEX_MOBILEWRIGHT_DIR: ${{ github.workspace }}
+      VORTEX_PLAYWRIGHT: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,8 +20,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: npm install --prefix .vortex-ci --no-save @mobilewright/test@0.0.73
-      - run: node .vortex-ci/node_modules/playwright/cli.js install --with-deps chromium
+      - run: node node_modules/playwright/cli.js install --with-deps chromium
       - run: npm test
       - run: npm run typecheck
       - run: npm run test:integration

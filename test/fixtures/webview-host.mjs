@@ -2,7 +2,7 @@
 // Appium server and the fake MobileWright driver. The page sees the same viewport and pixel ratio as the
 // WebView on the sample screen, so DOM bounds map to screen pixels exactly as on a phone.
 //
-// Needs Playwright with Chromium (`npm i -D playwright@1.63.0 && npx playwright install chromium`).
+// Needs Playwright with Chromium (`npm ci && npx playwright install chromium`).
 // Tests that need it are skipped, not passed, when it is missing. No import.meta here: MobileWright's runner
 // may load this file as CommonJS.
 
@@ -36,10 +36,11 @@ export function loadPlaywright() {
 /** Opens the page; `samplesDir` holds insights.html. */
 export async function openWebView(samplesDir) {
   const pw = loadPlaywright();
-  if (!pw) throw new Error('Playwright is not installed: the simulated WebView needs it (npm i -D playwright@1.63.0 && npx playwright install chromium)');
+  if (!pw) throw new Error('Playwright is not installed: the simulated WebView needs it (npm ci && npx playwright install chromium)');
   const html = fs.readFileSync(path.join(samplesDir, 'insights.html'), 'utf8');
   const browser = await pw.chromium.launch();
-  const context = await browser.newContext({ viewport: WEBVIEW.viewport, deviceScaleFactor: WEBVIEW.dpr, isMobile: true, hasTouch: true });
+  // Playwright inherits the runner's Android screen fixture unless the browser context supplies its own dimensions.
+  const context = await browser.newContext({ viewport: WEBVIEW.viewport, screen: WEBVIEW.viewport, deviceScaleFactor: WEBVIEW.dpr, isMobile: true, hasTouch: true });
   await context.route('**/*', (route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html }));
   const page = await context.newPage();
   await page.goto(WEBVIEW.url);

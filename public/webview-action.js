@@ -1,5 +1,5 @@
 // One synchronous DOM dispatch, with checks in the same page evaluation. No retries.
-// The primitives match MobileWright 0.0.73's WebView click/fill semantics.
+// The primitives match MobileWright 1.0.0's WebView click/fill semantics.
 export function performDomAction(command) {
   const reject = code => ({ outcome: 'rejected', code });
   if (location.href !== command.url) return reject('PAGE_CHANGED');

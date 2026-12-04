@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Pin the replay and development runner to `@mobilewright/test@1.0.0`. CI uses the same lockfile as local development.
+
 ## 6.0.0-beta.1 — 2026-12-03
 
 - Start a blank recording with **New file**, keep the current module and export settings, and recover the named draft after a reload. The first save protects existing project cases and legacy test files.

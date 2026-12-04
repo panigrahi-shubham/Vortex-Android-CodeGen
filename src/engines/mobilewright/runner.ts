@@ -23,7 +23,7 @@ import { journalBegin, journalEnd } from '../run-journal.ts';
 import { diagnoseFailure, type FailureDiagnosis } from '../../reports/diagnosis.ts';
 import { maskSecrets } from '../../reports/secrets.ts';
 
-export const MW_PINNED = '0.0.73';
+export const MW_PINNED = '1.0.0';
 
 export interface MobilewrightEnv {
   ok: boolean;
@@ -53,7 +53,7 @@ export function detectMobilewright(dir: string): MobilewrightEnv {
       }
       const problems: string[] = [];
       if (!fs.existsSync(cli)) problems.push(`@mobilewright/test is installed in ${cur} but its runner (node_modules/mobilewright/dist/cli.js) is missing. Reinstall it.`);
-      return { ok: !problems.length, projectDir: cur, cli: fs.existsSync(cli) ? cli : null, version, config: findConfig(dir, cur), problems, installCommand: problems.length ? `npm install -D @mobilewright/test@${MW_PINNED}` : null };
+      return { ok: !problems.length, projectDir: cur, cli: fs.existsSync(cli) ? cli : null, version, config: findConfig(dir, cur), problems, installCommand: problems.length ? `npm install -D --save-exact @mobilewright/test@${MW_PINNED}` : null };
     }
     const up = path.dirname(cur);
     if (up === cur) break;
@@ -66,7 +66,7 @@ export function detectMobilewright(dir: string): MobilewrightEnv {
     version: null,
     config: null,
     problems: [`No MobileWright project contains the output folder (${path.resolve(dir)}). Start the recorder with --out pointing into your MobileWright project, or install it in a parent folder.`],
-    installCommand: `npm install -D @mobilewright/test@${MW_PINNED}`,
+    installCommand: `npm install -D --save-exact @mobilewright/test@${MW_PINNED}`,
   };
 }
 
