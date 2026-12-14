@@ -86,9 +86,18 @@ function scan(s: Float32Array, sw: number, sh: number, t: Float32Array, tw: numb
       const varS = sum2 - (sum * sum) / n;
       if (varS <= 1e-6) continue;
       let dot = 0;
+      const tw4 = tw - (tw % 4);
       for (let j = 0; j < th; j++) {
         const so = (y + j) * sw + x, to = j * tw;
-        for (let i = 0; i < tw; i++) dot += s[so + i] * t[to + i];
+        let d0 = 0, d1 = 0, d2 = 0, d3 = 0, i = 0;
+        for (; i < tw4; i += 4) {
+          d0 += s[so + i] * t[to + i];
+          d1 += s[so + i + 1] * t[to + i + 1];
+          d2 += s[so + i + 2] * t[to + i + 2];
+          d3 += s[so + i + 3] * t[to + i + 3];
+        }
+        for (; i < tw; i++) d0 += s[so + i] * t[to + i];
+        dot += d0 + d1 + d2 + d3;
       }
       const v = dot / (Math.sqrt(varS) * tn); // t is zero-mean, so the window mean cancels out
       if (peaks.length < keep || v > peaks[peaks.length - 1].v) {
@@ -131,6 +140,16 @@ export function findTemplate(screen: Image, template: Image, o: MatchOptions = {
 
   const area = crop(screen, roi.x, roi.y, roi.w, roi.h);
   const sg = gray(area);
+  const scaled = new Map<number, { s: Float32Array; w: number; h: number }>();
+  const screenAt = (l: number) => {
+    let v = scaled.get(l);
+    if (!v) {
+      const w = Math.floor(area.width / l), h = Math.floor(area.height / l);
+      v = { s: l === 1 ? sg : resizeGray(sg, area.width, area.height, w, h), w, h };
+      scaled.set(l, v);
+    }
+    return v;
+  };
   // every refined peak, at every scale; the best one wins, and the best one elsewhere decides ambiguity
   const all: { x: number; y: number; v: number; s: number; w: number; h: number }[] = [];
   let flat = true;
@@ -146,7 +165,7 @@ export function findTemplate(screen: Image, template: Image, o: MatchOptions = {
     const f = Math.max(1, Math.floor(Math.min(tw, th) / 24));
     const cw = Math.floor(area.width / f), ch = Math.floor(area.height / f);
     const ctw = Math.floor(tw / f), cth = Math.floor(th / f);
-    const cs = f === 1 ? sg : resizeGray(sg, area.width, area.height, cw, ch);
+    const cs = screenAt(f).s;
     const ct = f === 1 ? tgFull : zeroMean(resizeGray(gray(tpl), tw, th, ctw, cth));
     const coarse = scan(cs, cw, ch, ct, ctw, cth, 10, Math.max(2, Math.floor(Math.min(ctw, cth) / 2)));
     // refine each coarse peak level by level (f, f/2, ..., 1), searching +-2 pixels at each level
@@ -157,8 +176,9 @@ export function findTemplate(screen: Image, template: Image, o: MatchOptions = {
     const level = (l: number) => {
       let v = pyr.get(l);
       if (!v) {
-        const w = Math.floor(area.width / l), h = Math.floor(area.height / l), ltw = Math.floor(tw / l), lth = Math.floor(th / l);
-        v = { s: l === 1 ? sg : resizeGray(sg, area.width, area.height, w, h), w, h, t: l === 1 ? tgFull : zeroMean(resizeGray(gray(tpl), tw, th, ltw, lth)), tw: ltw, th: lth };
+        const ltw = Math.floor(tw / l), lth = Math.floor(th / l);
+        const { s, w, h } = screenAt(l);
+        v = { s, w, h, t: l === 1 ? tgFull : zeroMean(resizeGray(gray(tpl), tw, th, ltw, lth)), tw: ltw, th: lth };
         pyr.set(l, v);
       }
       return v;
@@ -218,13 +238,24 @@ function clampRect(r: Rect, img: Image): Rect {
   return { x, y, w: Math.max(0, Math.min(img.width - x, Math.round(r.w))), h: Math.max(0, Math.min(img.height - y, Math.round(r.h))) };
 }
 
+/** An 8x downscaled grey copy of a screenshot: all that is needed to compare screens. Cacheable per screenshot. */
+export interface ScreenSignature { width: number; height: number; gw: number; gh: number; grey: Float32Array }
+
+export function screenSignature(img: Image): ScreenSignature {
+  const gw = Math.max(1, Math.floor(img.width / 8)), gh = Math.max(1, Math.floor(img.height / 8));
+  return { width: img.width, height: img.height, gw, gh, grey: resizeGray(gray(img), img.width, img.height, gw, gh) };
+}
+
+/** Share of the screen (0..1) that changed between two signatures (threshold 24 grey levels). */
+export function signatureChange(a: ScreenSignature, b: ScreenSignature): number {
+  if (a.width !== b.width || a.height !== b.height) return 1;
+  let changed = 0;
+  for (let i = 0; i < a.grey.length; i++) if (Math.abs(a.grey[i] - b.grey[i]) > 24) changed++;
+  return changed / a.grey.length;
+}
+
 /** Share of the screen (0..1) that changed between two screenshots (8x downscaled grey, threshold 24). */
 export function screenChange(a: Image, b: Image): number {
   if (a.width !== b.width || a.height !== b.height) return 1;
-  const w = Math.max(1, Math.floor(a.width / 8)), h = Math.max(1, Math.floor(a.height / 8));
-  const ga = resizeGray(gray(a), a.width, a.height, w, h);
-  const gb = resizeGray(gray(b), b.width, b.height, w, h);
-  let changed = 0;
-  for (let i = 0; i < ga.length; i++) if (Math.abs(ga[i] - gb[i]) > 24) changed++;
-  return changed / ga.length;
+  return signatureChange(screenSignature(a), screenSignature(b));
 }

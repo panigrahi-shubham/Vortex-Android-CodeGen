@@ -48,36 +48,19 @@ export function decodePng(buf: Buffer): Image {
   const stride = width * channels;
   if (raw.length < height * (stride + 1)) throw new PngError('PNG data is truncated');
   const px = new Uint8Array(height * stride);
+  const zeroRow = new Uint8Array(stride);
   for (let y = 0; y < height; y++) {
     const f = raw[y * (stride + 1)];
     const src = y * (stride + 1) + 1;
-    const dst = y * stride;
-    for (let x = 0; x < stride; x++) {
-      const r = raw[src + x];
-      const a = x >= channels ? px[dst + x - channels] : 0;
-      const b = y > 0 ? px[dst - stride + x] : 0;
-      const c = x >= channels && y > 0 ? px[dst - stride + x - channels] : 0;
-      let v: number;
-      switch (f) {
-        case 0: v = r; break;
-        case 1: v = r + a; break;
-        case 2: v = r + b; break;
-        case 3: v = r + ((a + b) >> 1); break;
-        case 4: {
-          const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
-          v = r + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
-          break;
-        }
-        default: throw new PngError(`unknown PNG filter ${f}`);
-      }
-      px[dst + x] = v & 255;
-    }
+    const cur = px.subarray(y * stride, (y + 1) * stride);
+    const up = y > 0 ? px.subarray((y - 1) * stride, y * stride) : zeroRow;
+    unfilterRow(f, raw, src, cur, up, channels);
   }
+  if (color === 6) return { width, height, data: px };
   const out = new Uint8Array(width * height * 4);
   for (let i = 0, j = 0; i < width * height; i++, j += channels) {
     const o = i * 4;
-    if (color === 6) { out[o] = px[j]; out[o + 1] = px[j + 1]; out[o + 2] = px[j + 2]; out[o + 3] = px[j + 3]; }
-    else if (color === 2) { out[o] = px[j]; out[o + 1] = px[j + 1]; out[o + 2] = px[j + 2]; out[o + 3] = 255; }
+    if (color === 2) { out[o] = px[j]; out[o + 1] = px[j + 1]; out[o + 2] = px[j + 2]; out[o + 3] = 255; }
     else if (color === 0) { out[o] = out[o + 1] = out[o + 2] = px[j]; out[o + 3] = 255; }
     else if (color === 4) { out[o] = out[o + 1] = out[o + 2] = px[j]; out[o + 3] = px[j + 1]; }
     else {
@@ -87,6 +70,38 @@ export function decodePng(buf: Buffer): Image {
     }
   }
   return { width, height, data: out };
+}
+
+/** Reverses one scanline filter into `cur`. Uint8Array stores wrap modulo 256, so no explicit masking is needed. */
+function unfilterRow(f: number, raw: Uint8Array, src: number, cur: Uint8Array, up: Uint8Array, bpp: number): void {
+  const n = cur.length;
+  switch (f) {
+    case 0:
+      cur.set(raw.subarray(src, src + n));
+      return;
+    case 1:
+      for (let x = 0; x < bpp && x < n; x++) cur[x] = raw[src + x];
+      for (let x = bpp; x < n; x++) cur[x] = raw[src + x] + cur[x - bpp];
+      return;
+    case 2:
+      for (let x = 0; x < n; x++) cur[x] = raw[src + x] + up[x];
+      return;
+    case 3:
+      for (let x = 0; x < bpp && x < n; x++) cur[x] = raw[src + x] + (up[x] >> 1);
+      for (let x = bpp; x < n; x++) cur[x] = raw[src + x] + ((cur[x - bpp] + up[x]) >> 1);
+      return;
+    case 4: {
+      for (let x = 0; x < bpp && x < n; x++) cur[x] = raw[src + x] + up[x]; // a = c = 0, so Paeth picks b
+      for (let x = bpp; x < n; x++) {
+        const a = cur[x - bpp], b = up[x], c = up[x - bpp];
+        const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+        cur[x] = raw[src + x] + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
+      }
+      return;
+    }
+    default:
+      throw new PngError(`unknown PNG filter ${f}`);
+  }
 }
 
 const CRC = (() => {

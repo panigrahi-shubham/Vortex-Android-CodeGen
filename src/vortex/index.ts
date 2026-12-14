@@ -11,7 +11,7 @@ import { createProcessInspector } from '../runtime/process-inspector.ts';
 import { DeviceBusyError, DeviceLeases } from '../devices/device-lease.ts';
 import { createDeviceManager, defaultAdb, type AdbDevice, type DeviceDetails } from '../devices/device-manager.ts';
 import { decodePng } from '../visual/png.ts';
-import { findTemplate, screenChange } from '../visual/match.ts';
+import { findTemplate, screenSignature, signatureChange, type ScreenSignature } from '../visual/match.ts';
 import { findVisualTarget, validVisualTarget, type VisualTarget } from '../visual/replay.ts';
 import { refineSuggestions } from '../model/assertions.ts';
 import { journalPending, journalEnd, recorderStillAlive } from '../engines/run-journal.ts';
@@ -524,10 +524,21 @@ export async function createVortex(o: VortexOptions) {
   }
 
   /** Share of the screen that changed between two PNG screenshots (0..1), or null if they cannot be compared. */
+  // A screenshot is compared twice in its life (as the "after" of one action, then the "before" of the next),
+  // so its decoded signature is kept for as long as the buffer is alive.
+  const signatures = new WeakMap<Buffer, ScreenSignature>();
+  const signatureOf = (png: Buffer): ScreenSignature => {
+    let sig = signatures.get(png);
+    if (!sig) {
+      sig = screenSignature(decodePng(png));
+      signatures.set(png, sig);
+    }
+    return sig;
+  };
   function changeBetween(a: Buffer | null | undefined, b: Buffer | null | undefined): number | null {
     if (!a || !b) return null;
     try {
-      return screenChange(decodePng(a), decodePng(b));
+      return signatureChange(signatureOf(a), signatureOf(b));
     } catch {
       return null;
     }

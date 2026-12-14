@@ -10,7 +10,17 @@
 //    10  coordinate    nothing usable on the element -> recorded as a coordinate tap
 
 const DYN = /[₹$€£]\s?\d|\b\d{1,2}:\d{2}|(^|[\s,(])\d+([.,]\d+)*\s+[a-z%]|^\d+([.,]\d+)*$|\d+\s?%/i;
-export const isDynamic = (s) => DYN.test(s || '');
+const dynamicCache = new Map();
+export const isDynamic = (s) => {
+  const k = s || '';
+  let v = dynamicCache.get(k);
+  if (v === undefined) {
+    v = DYN.test(k);
+    if (dynamicCache.size > 5000) dynamicCache.clear();
+    dynamicCache.set(k, v);
+  }
+  return v;
+};
 
 import { isEditableControl } from './input-controls.js';
 
@@ -34,21 +44,62 @@ export function makeContext(nodes, pkg) {
   }
   // getByText / getByLabel may match by substring, so uniqueness is judged conservatively:
   // a string counts as unique only if exactly one node contains it in its text or label.
+  const find = substringIndex(nodes);
   const cache = new Map();
   const matches = (str) => {
     const k = norm(str);
     if (cache.has(k)) return cache.get(k);
-    const ids = k ? nodes.filter((n) => norm(n.text).includes(k) || norm(n.label).includes(k)).map((n) => n.id) : [];
+    const ids = find(k);
     cache.set(k, ids);
     return ids;
   };
-  return { nodes, pkg, byId, matches };
+  return { nodes, pkg, byId, matches, descendantCache: new Map() };
+}
+
+// Ids of the nodes whose normalised text or label contains `k`, in node order.
+// Normalised strings are computed once and a trigram index narrows each query to a few
+// candidates, so annotating a screen costs roughly linear time instead of O(nodes^2).
+function substringIndex(nodes) {
+  const hay = nodes.map((n) => [norm(n.text), norm(n.label)]);
+  const postings = new Map();
+  hay.forEach((pair, i) => {
+    const seen = new Set();
+    for (const s of pair) {
+      for (let j = 0; j + 3 <= s.length; j++) {
+        const g = s.substr(j, 3);
+        if (seen.has(g)) continue;
+        seen.add(g);
+        const list = postings.get(g);
+        if (list) list.push(i);
+        else postings.set(g, [i]);
+      }
+    }
+  });
+  return (k) => {
+    if (!k) return [];
+    let candidates = null;
+    for (let j = 0; k.length >= 3 && j + 3 <= k.length; j++) {
+      const list = postings.get(k.substr(j, 3));
+      if (!list) return [];
+      if (!candidates || list.length < candidates.length) candidates = list;
+    }
+    const out = [];
+    const test = (i) => {
+      if (hay[i][0].includes(k) || hay[i][1].includes(k)) out.push(nodes[i].id);
+    };
+    if (candidates) candidates.forEach(test);
+    else nodes.forEach((_, i) => test(i));
+    return out;
+  };
 }
 
 const area = (n) => Math.max(0, n.rect.w) * Math.max(0, n.rect.h);
 
+// Callers only read the result, so it is shared: every element under one repeated container asks for the same list.
 function descendants(n, ctx) {
-  const out = [];
+  let out = ctx.descendantCache.get(n.id);
+  if (out) return out;
+  out = [];
   const walk = (id) => {
     for (const c of ctx.nodes[id].childIds) {
       out.push(ctx.nodes[c]);
@@ -56,6 +107,7 @@ function descendants(n, ctx) {
     }
   };
   walk(n.id);
+  ctx.descendantCache.set(n.id, out);
   return out;
 }
 
