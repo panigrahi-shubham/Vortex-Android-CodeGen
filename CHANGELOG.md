@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Upgrade the replay runner to `@mobilewright/test@1.1.0` (Mobilecli 1.0.27). Generated headers and install hints name 1.1.0. Output projects that pinned 1.0.0 should run `npm install --save-dev --save-exact @mobilewright/test@1.1.0`.
 - Make screen capture faster on large screens: locator ranking uses an indexed text search instead of rescanning every node per element (about 26x faster on a 6,000-node screen, 1.5 s to 60 ms), and shares descendant lists between rows. Locator output is unchanged.
 - Decode PNG screenshots with per-filter loops and no RGBA copy, compare each screenshot only once when measuring screen change, and reuse downscaled search images across template scales in the visual matcher. Match results are unchanged.
 - Reuse a successful Mobilecli device-id lookup for 15 seconds, so repeated runs and benchmark iterations skip a Node process launch. Failures and mismatches are never cached.
