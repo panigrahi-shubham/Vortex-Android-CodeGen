@@ -5,10 +5,12 @@
 <title>Vortex Android Recorder</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  :root { --bg:#0f1115; --panel:#171a21; --panel2:#1d212a; --line:#2a2f3a; --txt:#e6e8ee; --mut:#8b93a7; --acc:#4f8cff; --good:#3ecf8e; --warn:#f5b84b; --bad:#ff6b6b; }
+  :root { color-scheme: dark; --bg:#12161d; --panel:#1a202a; --panel2:#232b37; --line:#323d4d; --txt:#e7ebf2; --mut:#9aa7ba; --acc:#5b8cff; --good:#46cf96; --warn:#f2b64e; --bad:#ff7b7b; --code:#0d1118; }
   * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--txt); font: 13px/1.45 system-ui, "Segoe UI", sans-serif; }
-  header { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  html, body { margin: 0; background: var(--bg); color: var(--txt); font: 13px/1.45 system-ui, "Segoe UI", sans-serif; }
+  html { height: 100%; } body { min-height: 100%; display: flex; flex-direction: column; }
+  :focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+  header { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
   header h1 { font-size: 15px; margin: 0 8px 0 0; }
   .badge { padding: 2px 8px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); color: var(--mut); font-size: 12px; }
   .badge.good { color: var(--good); } .badge.warn { color: var(--warn); } .badge.bad { color: var(--bad); }
@@ -17,37 +19,66 @@
   button { cursor: pointer; } button:hover { border-color: var(--acc); } button:disabled { opacity: .5; cursor: default; }
   button.primary { background: var(--acc); border-color: var(--acc); color: #fff; }
   input[type=text] { width: 220px; }
-  main { display: grid; grid-template-columns: minmax(300px, 380px) minmax(300px, 1fr) minmax(270px, 340px); gap: 16px; padding: 16px; height: calc(100% - 52px); }
+  main { display: grid; grid-template-columns: minmax(310px, 390px) minmax(320px, 1fr) minmax(380px, 1fr); gap: 16px; padding: 12px 16px; flex: 1; min-height: 0; }
   .col { min-height: 0; display: flex; flex-direction: column; gap: 8px; }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
   #toolbar { display: flex; gap: 4px; flex-wrap: wrap; }
   #toolbar button.on { background: var(--acc); border-color: var(--acc); color: #fff; }
-  #phone { position: relative; display: block; width: fit-content; align-self: flex-start; line-height: 0; border: 2px solid var(--line); border-radius: 10px; overflow: hidden; background: #000; }
+  /* Blue frame: a click only inspects or adds a check. Amber frame: a click acts on the phone. */
+  #phone { position: relative; display: block; width: fit-content; align-self: center; line-height: 0; border: 3px solid var(--acc); border-radius: 12px; overflow: hidden; background: #000; transition: border-color .15s; }
+  body.acting #phone { border-color: var(--warn); }
+  body.acting #toolbar button.on { background: var(--warn); border-color: var(--warn); color: #1d1503; }
+  body.busy #shot { opacity: .55; } body.busy #ov { cursor: progress; }
+  #modeHint { color: var(--acc); } body.acting #modeHint { color: var(--warn); }
+  #phoneRow { display: flex; gap: 12px; align-items: flex-start; justify-content: center; }
+  #phoneRow #phone { flex: none; align-self: flex-start; }
+  #phoneSide { flex: 1; min-width: 92px; max-width: 150px; display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
+  #phoneSide .note { padding: 8px; }
+  #deviceKeys { display: grid; gap: 6px; } #tapStyle { width: 100%; margin-top: 4px; }
   #shot { display: block; user-select: none; -webkit-user-drag: none; }
   #ov { position: absolute; inset: 0; cursor: crosshair; touch-action: none; }
   .box { position: absolute; pointer-events: none; border: 2px solid var(--acc); background: rgba(79,140,255,.18); }
   .box.sel { border-color: var(--good); background: rgba(62,207,142,.2); }
   .box.dim { border: 1px solid rgba(255,255,255,.12); background: transparent; }
-  #info { min-height: 62px; font-family: Consolas, monospace; font-size: 12px; word-break: break-all; }
+  #info { min-height: 62px; max-height: 110px; overflow: auto; flex: none; font-family: Consolas, monospace; font-size: 12px; word-break: break-all; }
   #steps { overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 8px; }
-  .step { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  .step { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
+  .step .sub { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+  .step .sub .expr { flex: 1; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .step .tools { display: flex; gap: 2px; flex: none; margin-left: auto; }
+  .step .tools button { width: 26px; height: 26px; padding: 0; background: transparent; border-color: transparent; color: var(--mut); }
+  .step .tools button:hover:not(:disabled) { color: var(--txt); border-color: var(--line); background: var(--panel); }
+  .step .tools button[data-del]:hover { color: var(--bad); }
+  .step details > summary { cursor: pointer; color: var(--mut); font-size: 12px; } .step details > summary b { color: var(--good); font-weight: 600; }
+  #recTools { display: flex; align-items: center; gap: 6px; } #recTools h3 { flex: 1; }
+  #statusBar { display: flex; align-items: center; gap: 16px; padding: 4px 16px; border-top: 1px solid var(--line); background: var(--panel); font-size: 12px; flex-wrap: wrap; } #statusBar select { padding: 1px 6px; }
+  #inspectPanel { display: flex; flex-direction: column; min-height: 0; overflow: auto; } #inspectPanel > summary { cursor: pointer; }
+  #inspectList { max-height: 200px; overflow: auto; display: flex; flex-direction: column; margin-top: 6px; border: 1px solid var(--line); border-radius: 6px; flex: none; }
+  #inspectList button { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; border: 0; border-radius: 0; background: transparent; border-left: 3px solid transparent; }
+  #inspectList button:hover { background: var(--panel2); } #inspectList button.on { background: var(--panel2); border-left-color: var(--good); }
+  #inspectDetail .row { margin-top: 8px; } #inspectDetail dl { margin: 8px 0 0; }
+  #codePreview[open] { flex: 1 1 45%; min-height: 180px; display: flex; flex-direction: column; } #codePreview > summary { cursor: pointer; }
+  #progress { position: fixed; inset: 0 0 auto; height: 3px; z-index: 30; overflow: hidden; display: none; } body.busy #progress { display: block; }
+  #progress i { display: block; width: 35%; height: 100%; background: var(--warn); animation: slide 1.1s linear infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+  @media (prefers-reduced-motion: reduce) { #progress i { animation: none; width: 100%; } * { transition: none !important; } }
   .step .hd { display: flex; align-items: center; gap: 8px; }
   .step .hd b { flex: 1; }
-  .step .x { padding: 0 7px; }
+
   .expr { font-family: Consolas, monospace; font-size: 12px; color: var(--mut); margin: 4px 0; word-break: break-all; }
   .warn { color: var(--warn); font-size: 12px; }
   .sugg { margin-top: 4px; border-top: 1px dashed var(--line); padding-top: 4px; font-size: 12px; }
   .sugg label, .pre label { display: block; color: var(--txt); }
   .sugg small { color: var(--mut); }
-  #code { flex: 1; width: 100%; min-height: 200px; resize: none; font-family: Consolas, monospace; font-size: 12px; background: #0b0d11; color: #cfe3ff; border: 1px solid var(--line); border-radius: 8px; padding: 10px; white-space: pre; }
+  #code { flex: 1; width: 100%; min-height: 200px; resize: none; font-family: Consolas, monospace; font-size: 12px; background: var(--code); color: #cfe3ff; border: 1px solid var(--line); border-radius: 8px; padding: 10px; white-space: pre; }
   #menu { position: fixed; z-index: 10; background: var(--panel); border: 1px solid var(--acc); border-radius: 8px; padding: 6px; display: none; flex-direction: column; gap: 4px; min-width: 190px; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
   #menu button { text-align: left; }
   #toast { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); padding: 8px 14px; border-radius: 8px; display: none; z-index: 20; max-width: 80vw; }
   #toast.err { border-color: var(--bad); color: var(--bad); }
-  #busy { color: var(--warn); }
+  #busy { color: var(--warn); font-size: 12px; }
   .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-  h3 { margin: 0; font-size: 12px; color: var(--mut); text-transform: uppercase; letter-spacing: .05em; }
-  @media (max-width: 1100px) { main { grid-template-columns: 1fr; height: auto; } }
+  h3 { margin: 0; font-size: 13px; font-weight: 650; }
+  @media (max-width: 1100px) { main { grid-template-columns: minmax(0, 1fr); } #steps { max-height: 60vh; } }
   .hbtn { display: inline-flex; align-items: center; gap: 6px; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mut); display: inline-block; }
   .dot.good { background: var(--good); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
@@ -62,7 +93,7 @@
   .steps-report .ok { color: var(--good); } .steps-report .no { color: var(--bad); }
   .note { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel2); }
   .note.err { border-color: var(--bad); } .note.warn { border-color: var(--warn); }
-  pre.log { margin: 0; max-height: 220px; overflow: auto; background: #0b0d11; border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: 11.5px; white-space: pre-wrap; word-break: break-all; }
+  pre.log { margin: 0; max-height: 220px; overflow: auto; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: 11.5px; white-space: pre-wrap; word-break: break-all; }
   .grid2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 14px; }
   .grid2 label { display: flex; flex-direction: column; gap: 3px; color: var(--mut); }
   .grid2 label.chk { flex-direction: row; align-items: center; gap: 8px; color: var(--txt); }
@@ -118,9 +149,9 @@
   @media (max-width: 900px) { .rep-grid { grid-template-columns: 1fr; } }
   .shots img { max-height: 320px; border: 1px solid var(--line); border-radius: 6px; margin: 6px 6px 0 0; }
 a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
-  main { height: calc(100% - 104px); }
-  #guide { display: flex; gap: 8px; padding: 8px 12px 0; flex-wrap: wrap; }
-  .gstep { flex: 1; min-width: 230px; display: flex; gap: 10px; align-items: center; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  @media (min-width: 1101px) { body { height: 100vh; overflow: hidden; } }
+  #guide { display: flex; gap: 8px; padding: 8px 16px 0; flex-wrap: wrap; }
+  .gstep { flex: 1; min-width: 230px; display: flex; gap: 10px; align-items: center; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
   .gstep .num { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; background: var(--panel2); border: 1px solid var(--line); flex: none; }
   .gstep.done .num { background: var(--good); border-color: var(--good); color: #0b1a12; }
   .gstep.now { border-color: var(--acc); } .gstep.now .num { background: var(--acc); border-color: var(--acc); color: #fff; }
@@ -138,21 +169,22 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 </style>
 </head>
 <body>
+<div id="progress" aria-hidden="true"><i></i></div>
 <header>
-  <h1>Vortex Android Recorder</h1>
+  <h1 title="Vortex 6.0 beta, MobileWright">Vortex Android Recorder</h1>
   <span id="srcBadge" class="badge">not connected</span>
   <span id="devBadge" class="badge"></span>
   <span id="wvBadge" class="badge warn" style="display:none" title="Web page content is only as detailed as the app exposes it"></span>
   <label>Package <input id="pkg" type="text" value=""></label>
   <button id="btnRefresh">Refresh screen</button>
   <button id="btnPreview" title="Screenshot only; refresh the hierarchy before selecting controls">Quick preview</button>
-  <span id="busy"></span>
+  <span id="busy" role="status"></span>
   <span style="flex:1"></span>
   <button id="btnRuns" class="hbtn" title="Saved test cases: reopen and run with MobileWright">Project &amp; runs</button>
   <button id="btnReports" class="hbtn" title="Execution reports of every run, with HTML and JSON export">Reports</button>
   <button id="btnTools" class="hbtn" title="Inspect controls, devices, benchmarks, setup check">Tools &#9662;</button>
   <button id="btnHelp" class="hbtn" title="How to use the recorder, keyboard shortcuts (?)">?</button>
-  <button id="btnInspector" class="hbtn">Inspect controls</button>
+  <button id="btnInspector" class="hbtn" style="display:none">Inspect controls</button>
   <button id="btnWebview" class="hbtn">WebView DOM</button>
   <button id="btnAdb" class="hbtn">ADB shortcuts</button>
   <button id="btnDevices" class="hbtn" style="display:none">Devices</button>
@@ -164,13 +196,23 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 </nav>
 <div id="restoreBanner" class="banner"><span id="restoreText"></span><button id="btnRestore" class="primary">Restore steps</button><button id="btnDiscard">Discard</button></div>
 <div id="discBanner" class="banner err"></div>
-<div class="row" style="padding:6px 20px"><span class="badge">Vortex 6.0 beta · MobileWright</span><label>Capture <select id="capturePolicy"><option value="fast">Fast · one fresh capture</option><option value="stable">Stable · compare consecutive trees</option></select></label><span id="captureTiming" class="mut"></span><span id="draftStatus" class="mut" role="status"></span></div>
 <dialog id="stepEditor" style="width:min(650px,95vw)"><h3>Edit recorded step</h3><form id="stepEditForm"><label>Title<input id="editTitle" style="width:100%"></label><p id="editInputRow"><label>Replacement input text<input id="editText" style="width:100%"></label></p><p id="editExpectedRow"><label>Expected assertion value<input id="editExpected" style="width:100%"></label></p><p id="editWaitRow"><label>Wait (milliseconds)<input id="editWait" type="number" min="0" max="300000"></label></p><p><label>Comment<input id="editComment" style="width:100%"></label></p><div id="editAdbRow" hidden><label>ADB arguments (JSON array)<textarea id="editAdbArgs" rows="5" style="width:100%"></textarea></label><p class="mut">Keep &lt;secret&gt; in the sensitive argument slot; its value comes from the environment.</p><label>Command timeout (seconds)<input id="editAdbTimeout" type="number" min="1" max="300"></label></div><details><summary>Advanced: recorded locator</summary><p class="mut">ID, label, text, type or scoped locator parts. These edits affect replay; they never act on the phone.</p><textarea id="editLocator" rows="5" style="width:100%;font-family:monospace"></textarea></details><p class="row"><button type="submit" class="primary">Apply changes</button><button type="button" id="editCancel">Cancel</button></p><p id="editError" class="warn" role="alert"></p></form></dialog>
 
 <main>
   <div class="col">
     <div id="toolbar" class="panel"></div>
-    <details><summary class="mut">Tap options</summary><label class="row" title="How tap steps are written in the test">Tap style
+    <div id="phoneRow">
+    <div id="phone"><img id="shot" alt="Phone screen"><div id="ov"></div></div>
+    <div id="phoneSide">
+    <div id="webGuide" class="note" role="status"><b id="modeHint"></b> <span id="webStatus">Text, ID, accessibility labels, and coordinates from the captured screen.</span></div>
+    <div id="deviceKeys">
+      <button id="btnBack" title="Phone back button (B)">Back</button>
+      <button id="btnHome" title="Phone home button (H)">Home</button>
+      <button id="btnEnter" title="Press Enter on the phone">Enter</button>
+      <button id="btnMore" title="App switch, hide keyboard, launch or close the app, deep link, screen check, screenshot checkpoint">More &#9662;</button>
+      <button id="btnDebug" style="display:none">Save debug snapshot</button>
+    </div>
+    <details><summary class="mut">Tap options</summary><label title="How tap steps are written in the test">Tap style
       <select id="tapStyle">
         <option value="both">Name, with coordinate fallback</option>
         <option value="name" selected>Name only (recommended)</option>
@@ -178,8 +220,8 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
         <option value="coord">Coordinate only</option>
       </select>
     </label></details>
-    <div id="webGuide" class="note" role="status"><span id="webStatus">Text, ID, accessibility labels, and coordinates from the captured screen.</span></div>
-    <div id="phone"><img id="shot" alt="phone screen"><div id="ov"></div></div>
+    </div>
+    </div>
   </div>
 
   <div class="col">
@@ -188,21 +230,9 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
       <summary><b>Inspect controls</b> <span id="inspectCount" class="mut"></span></summary>
       <label class="row">Copy when selected <select id="inspectAutoCopy"><option value="none">Off</option><option value="locator">Locator</option><option value="id">Resource ID</option><option value="text">Text</option><option value="adb">ADB tap command</option></select></label>
       <label class="row" style="margin-top:8px"><span class="mut">Search</span><input id="inspectSearch" type="search" placeholder="Text, label, ID or class" style="flex:1;min-width:100px"></label>
-      <div id="inspectList" style="max-height:150px;overflow:auto;display:flex;flex-direction:column;gap:4px"></div>
+      <div id="inspectList"></div>
       <div id="inspectDetail" class="note" style="margin-top:8px">Refresh, then select a control or a point on the phone.</div>
     </details>
-    <div class="row">
-      <button id="btnBack" title="Phone back button (B)">Back</button>
-      <button id="btnHome" title="Phone home button (H)">Home</button>
-      <button id="btnEnter">Enter</button>
-      <button id="btnMore" title="App switch, hide keyboard, launch or close the app, deep link, screen check, screenshot checkpoint">More &#9662;</button>
-      <button id="btnSleep">Wait 1.5 s</button>
-      <button id="btnUndo" title="Undo last step (Ctrl+Z)">Undo</button>
-      <button id="btnClear" title="Remove all recorded steps">Clear all</button>
-      <button id="btnDebug" style="display:none">Save debug snapshot</button>
-    </div>
-    <h3>Steps</h3>
-    <div id="steps"></div>
   </div>
 
   <div class="col">
@@ -235,10 +265,16 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
       <span id="saveWhere" class="mut" style="font-size:12px"></span>
     </div>
     <div id="codeIssues"></div>
+    <div id="recTools"><h3>Steps <span id="stepCount" class="mut"></span></h3>
+      <button id="btnSleep" title="Add a 1.5 second wait to the test">Wait 1.5 s</button>
+      <button id="btnUndo" title="Undo last step (Ctrl+Z)">Undo</button>
+      <button id="btnClear" title="Remove all recorded steps">Clear all</button></div>
+    <div id="steps"></div>
     <details id="codePreview"><summary>Generated code</summary><div id="fileTabs"></div>
     <textarea id="code" readonly spellcheck="false"></textarea></details>
   </div>
 </main>
+<footer id="statusBar"><label>Screen capture <select id="capturePolicy"><option value="fast">Fast, one capture</option><option value="stable">Stable, wait until the screen settles</option></select></label><span id="captureTiming" class="mut"></span><span style="flex:1"></span><span id="draftStatus" class="mut" role="status"></span></footer>
 
 <dialog id="scenarioDialog" class="wide" aria-labelledby="scenarioTitle">
   <div class="dlg">
@@ -408,7 +444,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 </dialog>
 
 <div id="menu"></div>
-<div id="toast"></div>
+<div id="toast" role="status"></div>
 
 <script type="module">
 import { setupScenarioEditor } from '/scenario-editor.js';
@@ -451,7 +487,7 @@ async function copyText(value,label='Copied'){
 }
 const disabledBeforeBusy=new WeakMap();
 function setBusy(b, msg) {
-  busy = b; $('#busy').textContent = b ? (msg || 'Working...') : '';
+  busy = b; document.body.classList.toggle('busy', b); $('#busy').textContent = b ? (msg || 'Working...') : '';
   document.querySelectorAll('header button:not(.hbtn), main button').forEach(x=>{if(b){if(!disabledBeforeBusy.has(x))disabledBeforeBusy.set(x,x.disabled);x.disabled=true;}else if(disabledBeforeBusy.has(x)){x.disabled=disabledBeforeBusy.get(x);disabledBeforeBusy.delete(x);}});
   if(!b)updateGuide();
 }
@@ -493,15 +529,18 @@ $('#toolbar').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-mode]');
   if (b) setMode(b.dataset.mode);
 });
+const ACTING = new Set(['tap', 'longpress', 'doubletap', 'swipe', 'type', 'clear', 'scroll']);
 function setMode(k) {
   mode = k; buildToolbar();
+  document.body.classList.toggle('acting', ACTING.has(k));
   const hint = {
     tap: 'Click an element to tap it. Drag to swipe.', longpress: 'Click an element to long-press it.', doubletap: 'Click an element to double-tap it.',
     swipe: 'Drag on the screen to swipe.', type: 'Click an input field, then enter the text.', scroll: 'Click the element you want to scroll to.',
     assert: 'Click an element, then choose the check to add.', wait: 'Click an element, then choose what to wait for.', inspect: 'Click an element to see all its locators.',
     clear: 'Click an input field to clear its text.',
   }[mode];
-  toast(hint);
+  $('#modeHint').textContent = hint + (ACTING.has(mode) ? ' This acts on the phone.' : '');
+  updateGuide();
 }
 
 // ---------- screen ----------
@@ -512,8 +551,6 @@ async function refresh() {
 }
 function render() {
   const img = $('#shot');
-  const h = Math.max(400, Math.min(window.innerHeight - 215, 860));
-  img.style.height = h + 'px'; img.style.width = Math.round((h * S.width) / S.height) + 'px';
   img.src = S.img;
   $('#srcBadge').textContent = 'tree: ' + S.source;
   $('#srcBadge').className = 'badge ' + (S.source === 'uiautomator' ? 'warn' : 'good');
@@ -526,9 +563,16 @@ function render() {
   if (document.activeElement !== $('#pkg')) $('#pkg').value = S.pkg;
   if (!S.appVisible && !S.previewOnly) toast('The app "' + S.pkg + '" is not on screen. Open it on the phone, or fix the Package field, then Refresh.', true);
   resetInspection();
+  layoutPhone();
   drawBoxes(null, null);
-  const available = Math.max(320, Math.min(window.innerHeight - $('#phone').getBoundingClientRect().top - 16, 860));
-  img.style.height = available + 'px'; img.style.width = Math.round(available * S.width / S.height) + 'px';
+}
+// Fits the picture between the toolbar and the phone keys, and never wider than its column.
+function layoutPhone() {
+  if (!S) return;
+  const phone = $('#phone'), img = $('#shot'), stacked = window.innerWidth <= 1100;
+  const room = stacked ? 640 : $('main').getBoundingClientRect().bottom - phone.getBoundingClientRect().top - 8;
+  const k = Math.min(Math.max(320, room) / S.height, (phone.parentElement.clientWidth - 6 - 92 - 12) / S.width);
+  img.style.height = Math.round(S.height * k) + 'px'; img.style.width = Math.round(S.width * k) + 'px';
 }
 function scale() { const r = $('#shot').getBoundingClientRect(); return { sx: r.width / S.width, sy: r.height / S.height, r }; }
 function drawBoxes(hover, sel) {
@@ -574,7 +618,7 @@ function renderInspectorList() {
   const q = $('#inspectSearch').value.trim().toLocaleLowerCase();
   const nodes = (S?.nodes || []).filter(n => !q || [n.text, n.label, n.identifier, n.type].some(x => String(x || '').toLocaleLowerCase().includes(q)));
   $('#inspectCount').textContent = `${nodes.length} / ${S?.nodes.length || 0}`;
-  $('#inspectList').innerHTML = nodes.slice(0, 300).map(n => `<button data-inspect-node="${n.id}" style="text-align:left;white-space:normal"><b>${esc(titleOf(n))}</b> <small class="mut">${esc(n.type.split('.').pop())}${n.identifier ? ' · ' + esc(tail(n.identifier)) : ''}</small></button>`).join('') || '<span class="mut">No exposed controls match.</span>';
+  $('#inspectList').innerHTML = nodes.slice(0, 300).map(n => `<button data-inspect-node="${n.id}" class="${n.id === INSPECT?.nodeId ? 'on' : ''}"><b>${esc(titleOf(n))}</b> <small class="mut">${esc(n.type.split('.').pop())}${n.identifier ? ' · ' + esc(tail(n.identifier)) : ''}</small></button>`).join('') || '<span class="mut">No exposed controls match.</span>';
   if (nodes.length > 300) $('#inspectList').insertAdjacentHTML('beforeend', '<span class="mut">Showing 300 controls. Refine the search.</span>');
 }
 function inspectorChoices(n) {
@@ -601,14 +645,20 @@ function selectInspection(n, point) {
   INSPECT = {screenId:S.screenId, nodeId:n?.id ?? null, point:point || center(n), choices:inspectorChoices(n), choice:0};
   $('#inspectPanel').open = true;
   drawBoxes(null, n); showInfo(n);
+  for (const b of $('#inspectList').children) {
+    const on = !!n && b.dataset.inspectNode === String(n.id);
+    b.classList.toggle('on', on);
+    if (on) b.scrollIntoView({ block: 'nearest' });
+  }
   const at = INSPECT.point;
   const rows = [['Source','Captured accessibility tree'], ['Text',n?.text || 'Not exposed'], ['Accessibility label',n?.label || 'Not exposed'], ['Resource ID',n?.identifier || 'Not exposed'], ['Class',n?.type || 'No exposed element'], ['Bounds',n ? `x ${n.rect.x}, y ${n.rect.y}, ${n.rect.w} × ${n.rect.h}` : 'Point only'], ['Center',n ? pointText(center(n)) : '—'], ['Selected point',pointText(at)], ['Screen percentage',percentText(at)], ['Enabled',n?.enabled === undefined ? 'Not exposed' : String(n.enabled)], ['Checked',n?.checked == null ? 'Not exposed' : String(n.checked)], ['Selected',n?.selected == null ? 'Not exposed' : String(n.selected)]];
   const options = INSPECT.choices.map((o,i) => `<option value="${i}">${esc(o.kind)} · ${esc(o.note || '')}</option>`).join('');
-  $('#inspectDetail').innerHTML = `<dl class="kv">${rows.map(([k,v]) => `<dt>${esc(k)}</dt><dd style="overflow-wrap:anywhere">${esc(v)}</dd>`).join('')}</dl>` +
-    `<div class="row"><button data-ins-copy="point">Copy pixels</button><button data-ins-copy="percent">Copy %</button>${n?.text ? '<button data-ins-copy="text">Copy text</button>' : ''}${n?.identifier?'<button data-ins-copy="id">Copy ID</button>':''}${n?'<button data-ins-copy="class">Copy class</button><button data-ins-copy="details">Copy details</button>':''}<button data-ins-copy="adb">Copy ADB tap</button><button data-ins-copy="tap">Copy tap step</button></div>` +
-    (options ? `<label class="row">Locator <select id="inspectChoice" style="max-width:100%">${options}</select></label><code id="inspectExpr" style="display:block;overflow-wrap:anywhere"></code><div class="row"><button data-ins-action="test">Highlight matches</button><button data-ins-copy="locator">Copy locator</button><button data-ins-action="use">Use for recording</button></div><p id="inspectMatch" class="mut"></p>` : '<p class="warn">No semantic locator is exposed for this target. Coordinate taps depend on the screen layout.</p>') +
+  const shown = rows.filter(([, v]) => v !== 'Not exposed'), absent = rows.filter(([, v]) => v === 'Not exposed').map(([k]) => k.toLowerCase());
+  const properties = `<dl class="kv">${shown.map(([k,v]) => `<dt>${esc(k)}</dt><dd style="overflow-wrap:anywhere">${esc(v)}</dd>`).join('')}</dl>` + (absent.length ? `<p class="mut">Not exposed by the app: ${esc(absent.join(', '))}.</p>` : '');
+  const copies = `<div class="row"><button data-ins-copy="point">Copy pixels</button><button data-ins-copy="percent">Copy %</button>${n?.text ? '<button data-ins-copy="text">Copy text</button>' : ''}${n?.identifier?'<button data-ins-copy="id">Copy ID</button>':''}${n?'<button data-ins-copy="class">Copy class</button><button data-ins-copy="details">Copy details</button>':''}<button data-ins-copy="adb">Copy ADB tap</button><button data-ins-copy="tap">Copy tap step</button></div>`;
+  $('#inspectDetail').innerHTML = (options ? `<label class="row">Locator <select id="inspectChoice" style="max-width:100%">${options}</select></label><code id="inspectExpr" style="display:block;overflow-wrap:anywhere"></code><div class="row"><button data-ins-action="test">Highlight matches</button><button data-ins-copy="locator">Copy locator</button><button data-ins-action="use">Use for recording</button></div><p id="inspectMatch" class="mut"></p>` : '<p class="warn">No semantic locator is exposed for this target. Coordinate taps depend on the screen layout.</p>') +
     `<div class="row"><button data-ins-action="tap" ${n?.target?.expr&&n.visible!==false ? '' : 'disabled'}>Record tap</button><button data-ins-action="type" ${n&&n.visible!==false&&findInput(n)?.target?.expr ? '' : 'disabled'}>Record type</button><button data-ins-action="visual">Record visual tap</button><button data-ins-action="point">Record coordinate tap</button><button data-ins-action="assert" ${n?.target?.expr ? '' : 'disabled'}>Add assertion</button></div>` +
-    '<small class="mut">WebView text is available only when the app exposes it. Match counts describe this captured tree, not a live replay check.</small>';
+    copies + properties + '<small class="mut">WebView text is available only when the app exposes it. Match counts describe this captured tree, not a live replay check.</small>';
   if (options) { $('#inspectExpr').textContent = INSPECT.choices[0].expr; $('#inspectChoice').onchange = () => { INSPECT.choice = Number($('#inspectChoice').value); $('#inspectExpr').textContent = INSPECT.choices[INSPECT.choice].expr; $('#inspectMatch').textContent = ''; }; }
   const overlaps=hitCandidates(S.nodes,at.x,at.y);
   if(overlaps.length>1){
@@ -707,12 +757,25 @@ $('#wvBadge').onclick = () => $('#btnInspector').click();
 
 // ---------- pointer handling ----------
 const ov = $('#ov');
+let hoverFrame = 0, hoverEvent = null, hovered = null;
 ov.addEventListener('pointermove', (e) => {
-  if (!S || busy) return;
-  const p = toDevice(e); const n = hit(p.x, p.y);
-  drawBoxes(n, selectedNode()); if (!INSPECT) showInfo(n);
+  hoverEvent = e;
+  hoverFrame ||= requestAnimationFrame(() => {
+    hoverFrame = 0;
+    if (!S || busy || !hoverEvent) return;
+    const p = toDevice(hoverEvent), n = hit(p.x, p.y);
+    if (n && n === hovered) return;
+    hovered = n;
+    drawBoxes(n, selectedNode()); if (!INSPECT) showInfo(n);
+  });
 });
-ov.addEventListener('pointerleave', () => drawBoxes(null, selectedNode()));
+ov.addEventListener('pointerleave', () => { hoverEvent = hovered = null; drawBoxes(null, selectedNode()); });
+// Pointing at a row in the control list shows where that control is on the phone.
+$('#inspectList').addEventListener('pointerover', (e) => {
+  const b = e.target.closest('[data-inspect-node]');
+  if (b && S && !busy) drawBoxes(S.nodes.find(n => String(n.id) === b.dataset.inspectNode), selectedNode());
+});
+$('#inspectList').addEventListener('pointerleave', () => drawBoxes(null, selectedNode()));
 ov.addEventListener('pointerdown', (e) => { if (!S || busy) return; drag = { start: toDevice(e), t: Date.now() }; ov.setPointerCapture(e.pointerId); });
 ov.addEventListener('pointerup', (e) => {
   if (!S || busy || !drag) return;
@@ -866,7 +929,11 @@ $('#menu').addEventListener('click', (e) => {
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#menu')) $('#menu').style.display = 'none'; }, true);
 
 // ---------- steps ----------
-function addStep(st) { if (!st.screen) st.screen = screenOf(S); steps.push(st); renderSteps(); regenerate(); }
+// Option panels the user opened stay open while the list is redrawn; the newest step opens when it has suggestions.
+const openOptions = new WeakSet();
+let newestStep = null;
+function showNewest(st) { newestStep = st; renderSteps(); $('#steps').scrollTop = $('#steps').scrollHeight; }
+function addStep(st) { if (!st.screen) st.screen = screenOf(S); steps.push(st); showNewest(st); regenerate(); }
 
 let screenStale = false;
 async function perform(body, step) {
@@ -876,7 +943,7 @@ async function perform(body, step) {
     step.screen ||= screenOf(S);
     const res = await api('/api/action', { ...body, screenId: S.screenId, capturePolicy:body.capturePolicy||$('#capturePolicy').value });
     if(res.preview){
-      step.timings=res.timings;steps.push(step);applyPreview(res.preview);renderSteps();regenerate();
+      step.timings=res.timings;steps.push(step);applyPreview(res.preview);showNewest(step);regenerate();
       $('#captureTiming').textContent=`Action ${res.timings.actionMs} ms · preview ${res.timings.captureMs} ms · refresh controls before the next screen action`;
       return;
     }
@@ -884,7 +951,7 @@ async function perform(body, step) {
       step.comment = 'Action completed; screen capture failed. Review the next step after refreshing.';
       steps.push(step);
       screenStale = true;
-      renderSteps(); regenerate(); autosave();
+      showNewest(step); regenerate(); autosave();
       toast(res.warning, true);
       return;
     }
@@ -895,7 +962,7 @@ async function perform(body, step) {
     step.sugg = (res.suggestions || []).map((s) => ({ ...s, on: false }));
     if(res.timings){step.timings=res.timings;$('#captureTiming').textContent=`Action ${res.timings.actionMs} ms · capture ${res.timings.captureMs} ms · total ${res.timings.totalMs} ms (${res.timings.policy})`;}
     S = res.screen; screenStale = !!S.stale; steps.push(step);
-    render(); renderSteps(); regenerate();
+    render(); showNewest(step); regenerate();
   } catch (e) { toast(e.message, true); } finally { setBusy(false); }
 }
 
@@ -910,6 +977,7 @@ function stepSummary(st) {
 function renderSteps(savedToFile = false) {
   if (!steps.length) scenarios = undefined;
   autosave(savedToFile);
+  $('#stepCount').textContent = steps.length || '';
   $('#steps').innerHTML = steps.map((st, i) => {
     const T = st.target;
     const kind = T ? `<span class="badge ${T.quality >= 85 ? 'good' : st.visualTarget || T.quality >= 55 ? 'warn' : 'bad'}">${st.visualTarget ? 'visual' : T.kind}</span>` : '';
@@ -937,9 +1005,16 @@ function renderSteps(savedToFile = false) {
     const sens = st.type === 'type_focused' || st.type === 'type' && T && T.kind !== 'coordinate'
       ? `<div class="pre"><label><input type="checkbox" data-sens="${i}" ${st.secretEnv ? 'checked' : ''}> sensitive input (password, token, OTP): never stored</label>` +
         (st.secretEnv ? `<div class="pg">read from <input class="secret-env" data-env="${i}" value="${esc(st.secretEnv)}"></div>` : '') + '</div>' : '';
-    return `<div class="step" id="step-${i}"><div class="hd"><span class="badge">${i + 1}</span><b>${esc(hd)}</b>${isWeb ? '<span class="ctx web">web</span>' : ''}${kind}<button class="x" data-del="${i}" title="Delete this step">x</button></div>` +
-      (T && T.expr ? `<div class="expr">${esc(T.expr)}${isWeb && T.parts && T.parts.frames ? ' <span class="mut">in iframe ' + esc(T.parts.frames.join(' > ')) + '</span>' : ''}</div>` : '') + warn + slow + still + vis + style + pre + sens + sugg + page + `<div class="row"><button data-edit="${i}">Edit</button><button data-move="${i}" data-offset="-1" ${i===0?'disabled':''}>Move up</button><button data-move="${i}" data-offset="1" ${i===steps.length-1?'disabled':''}>Move down</button><button data-duplicate="${i}">Duplicate</button><button data-check-at="${i}" data-side="before">Check before</button><button data-check-at="${i}" data-side="after">Check after</button></div>` + '</div>';
-  }).join('') || `<div class="empty"><b>No steps yet.</b><ol><li>Click on the phone picture to <b>tap</b> (drag to <b>swipe</b>).</li><li>To type, check or wait: pick <b>Type</b>, <b>Assert</b> or <b>Wait for</b> first, then click the element.</li><li>Press <b>Save</b>, then <b>Run</b>.</li></ol>Keys: <kbd>T</kbd> tap · <kbd>Y</kbd> type · <kbd>A</kbd> assert · <kbd>W</kbd> wait · <kbd>R</kbd> refresh · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>?</kbd> all shortcuts</div>`;
+    const suggested = (st.sugg || []).filter((x) => !x.on).length;
+    const open = openOptions.has(st) || (st === newestStep && suggested);
+    const tool = (attrs, symbol, label, off = false) => `<button ${attrs} title="${label}" aria-label="${label}, step ${i + 1}" ${off ? 'disabled' : ''}>${symbol}</button>`;
+    return `<div class="step" id="step-${i}"><div class="hd"><span class="badge">${i + 1}</span><b>${esc(hd)}</b>${isWeb ? '<span class="ctx web">web</span>' : ''}${kind}</div>` +
+      `<div class="sub"><div class="expr" title="${esc(T?.expr || '')}">${esc(T?.expr || '')}${isWeb && T?.parts?.frames ? ' <span class="mut">in iframe ' + esc(T.parts.frames.join(' > ')) + '</span>' : ''}</div><div class="tools">` +
+      tool(`data-edit="${i}"`, '&#9998;', 'Edit') + tool(`data-move="${i}" data-offset="-1"`, '&#8593;', 'Move up', i === 0) + tool(`data-move="${i}" data-offset="1"`, '&#8595;', 'Move down', i === steps.length - 1) +
+      tool(`data-duplicate="${i}"`, '&#10697;', 'Duplicate') + tool(`data-check-at="${i}" data-side="after"`, '&#10003;', 'Add a check of the selected control after this step') + tool(`data-del="${i}"`, '&#10005;', 'Delete') + '</div></div>' +
+      warn + slow + still + vis + `<details data-options="${i}" ${open ? 'open' : ''}><summary>Options${suggested ? ` <b>${suggested} suggested check${suggested === 1 ? '' : 's'}</b>` : ''}</summary>` +
+      sugg + style + pre + sens + page + `<div class="row"><button data-check-at="${i}" data-side="before">Add a check before this step</button></div></details></div>`;
+  }).join('') || `<div class="empty"><b>No steps yet.</b><ol><li>Choose <b>Tap</b>, <b>Type</b> or <b>Assert</b> above the phone.</li><li>Click the element on the phone picture. Drag to <b>swipe</b>.</li><li>Press <b>Save</b>, then <b>Run</b>.</li></ol>Keys: <kbd>T</kbd> tap · <kbd>Y</kbd> type · <kbd>A</kbd> assert · <kbd>W</kbd> wait · <kbd>R</kbd> refresh · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>?</kbd> all shortcuts</div>`;
   updateGuide();
   renderReview();
 }
@@ -948,6 +1023,11 @@ function renderReview(){
   const issues=reviewRecording(stepPayload());
   panel.innerHTML=`<summary>Recording review · ${issues.length} item(s)</summary>`+(issues.length?issues.map(x=>`<p class="mut">Step ${x.step}: ${esc(x.message)}</p>`).join(''):'<p class="mut">No structural warnings. Verify the intended app results during replay.</p>');
 }
+$('#steps').addEventListener('toggle', (e) => {
+  const st = steps[e.target.dataset?.options];
+  if (!st) return;
+  if (e.target.open) openOptions.add(st); else { openOptions.delete(st); if (st === newestStep) newestStep = null; }
+}, true);
 let editingStep=null;
 function openStepEditor(index){
   const step=steps[index];editingStep=index;$('#editTitle').value=step.title||'';$('#editComment').value=step.comment||'';
@@ -1308,7 +1388,8 @@ for (const [id, key] of [['fw', 'vortex.framework'], ['mode', 'vortex.mode'], ['
 }
 $('#tapStyle').addEventListener('change', () => {buildToolbar();toast('New tap steps will use this style. Change an existing step in its card.');});
 $('#pkg').addEventListener('change', async () => {try{await api('/api/config', { pkg: $('#pkg').value });refresh();}catch(error){toast(error.message,true);$('#pkg').value=(await api('/api/config')).pkg;}});
-window.addEventListener('resize', () => { if (S) render(); });
+// Refit when the window changes, and when a banner above the columns opens or closes.
+new ResizeObserver(() => { layoutPhone(); drawBoxes(null, selectedNode()); }).observe($('main'));
 
 // ---------- unsaved recording safety (survives a reload, a disconnected phone or a recorder restart) ----------
 const AUTOSAVE_KEY = 'vortex.recording.v1';
@@ -1844,7 +1925,7 @@ $('#bCancel').onclick = async () => { if (BENCH) await call('/api/bench/' + enco
 
 // ---------- start ----------
 (async function init() {
-  buildToolbar(); renderSteps(); regenerate();
+  setMode(mode); renderSteps(); regenerate();
   try { const c = await api('/api/config'); $('#pkg').value = c.pkg; if (c.mock) { $('#devBadge').textContent = 'mock device'; devMock = true; } } catch {}
   await offerRestore();
   $('#btnNewFile').disabled = false;

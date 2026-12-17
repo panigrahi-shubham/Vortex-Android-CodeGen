@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fit the phone, the control inspector and the recording in one window. The phone frame is blue when a click only inspects and amber when it acts on the phone.
+- Make step cards shorter: less-used settings are under **Options**, which opens by itself when a new step has suggested checks.
+- Rank locators faster on large screens, with the same results, and call the Mobilecli program directly instead of through its Node launcher.
+- Keep the inspected control selected when the window is resized, and wait for the recorder to finish starting instead of showing an error.
+
 - Pin the replay and development runner to `@mobilewright/test@1.0.0`. CI uses the same lockfile as local development.
 
 ## 6.0.0-beta.1 — 2026-12-03

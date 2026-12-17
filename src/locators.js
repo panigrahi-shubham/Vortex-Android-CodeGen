@@ -32,22 +32,55 @@ export function makeContext(nodes, pkg) {
     if (!byId.has(n.identifier)) byId.set(n.identifier, []);
     byId.get(n.identifier).push(n.id);
   }
+  const byType = new Map();
+  for (const n of nodes) {
+    const type = n.type.toLowerCase();
+    if (!byType.has(type)) byType.set(type, []);
+    byType.get(type).push(n.id);
+  }
   // getByText / getByLabel may match by substring, so uniqueness is judged conservatively:
   // a string counts as unique only if exactly one node contains it in its text or label.
+  // Each distinct string is normalized and searched once: list screens repeat the same few values many times.
+  const holders = new Map();
+  for (const n of nodes) {
+    for (const value of new Set([norm(n.text), norm(n.label)])) {
+      if (!value) continue;
+      if (!holders.has(value)) holders.set(value, []);
+      holders.get(value).push(n.id);
+    }
+  }
+  // One joined text with a separator no accessibility value contains: a single indexOf scan finds every holder.
+  const values = [...holders.keys()];
+  const starts = [];
+  let length = 0;
+  for (const value of values) { starts.push(length); length += value.length + 1; }
+  const haystack = values.join('\0');
+  const valueAt = (offset) => {
+    let lo = 0, hi = starts.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= offset) lo = mid; else hi = mid - 1; }
+    return lo;
+  };
   const cache = new Map();
   const matches = (str) => {
     const k = norm(str);
     if (cache.has(k)) return cache.get(k);
-    const ids = k ? nodes.filter((n) => norm(n.text).includes(k) || norm(n.label).includes(k)).map((n) => n.id) : [];
+    const found = new Set();
+    for (let at = k ? haystack.indexOf(k) : -1; at >= 0;) {
+      const i = valueAt(at);
+      for (const id of holders.get(values[i])) found.add(id);
+      at = haystack.indexOf(k, starts[i] + values[i].length + 1);
+    }
+    const ids = [...found].sort((a, b) => a - b);
     cache.set(k, ids);
     return ids;
   };
-  return { nodes, pkg, byId, matches };
+  return { nodes, pkg, byId, byType, matches, best: new Map(), inside: new Map() };
 }
 
 const area = (n) => Math.max(0, n.rect.w) * Math.max(0, n.rect.h);
 
 function descendants(n, ctx) {
+  if (ctx.inside.has(n.id)) return ctx.inside.get(n.id);
   const out = [];
   const walk = (id) => {
     for (const c of ctx.nodes[id].childIds) {
@@ -56,6 +89,7 @@ function descendants(n, ctx) {
     }
   };
   walk(n.id);
+  ctx.inside.set(n.id, out);
   return out;
 }
 
@@ -97,7 +131,13 @@ function scoped(c, ctx) {
   return null;
 }
 
+// The same ancestors are asked about by every element below them, so each answer is kept for the capture.
 function bestFor(c, ctx) {
+  if (!ctx.best.has(c.id)) ctx.best.set(c.id, findBest(c, ctx));
+  return ctx.best.get(c.id);
+}
+
+function findBest(c, ctx) {
   const opts = [];
   if (c.identifier && ctx.byId.get(c.identifier).length === 1) {
     opts.push({ kind: 'testId', expr: `screen.getByTestId(${idExpr(c.identifier, ctx.pkg)})`, quality: 100, warnings: [], parts: { by: 'id', value: c.identifier } });
@@ -168,8 +208,8 @@ export function bestTarget(n, ctx) {
   if (isEditableControl(n)) {
     const direct = bestFor(n, ctx);
     if (direct && direct.parts.by !== 'scoped') return { ...direct, score: direct.quality, nodeId: n.id, viaAncestor: false };
-    const same = ctx.nodes.filter(c => c.type.toLowerCase() === n.type.toLowerCase());
-    const index = same.findIndex(c => c.id === n.id);
+    const same = ctx.byType.get(n.type.toLowerCase());
+    const index = same.indexOf(n.id);
     return { kind: 'nth', expr: `screen.getByType(${q(n.type)}).nth(${index})`, quality: 30, score: 30,
       warnings: [`Position-based input: ${same.length} fields share this class. Re-record if field order changes.`],
       parts: { by: 'type', value: n.type, index }, nodeId: n.id, viaAncestor: false };
