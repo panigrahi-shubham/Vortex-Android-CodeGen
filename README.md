@@ -1,6 +1,6 @@
 # Vortex Android Recorder
 
-**V6.0.0-beta.1 · MobileWright 1.0.0**
+**V6.0.0-beta.1 · MobileWright 1.3.0**
 
 Inspect Android screens, record actions, and generate TypeScript tests in Plain or Page Object Model (POM) format. Use the recorder with a connected Android device or try the Market Insights sample in mock mode.
 
@@ -9,7 +9,7 @@ Inspect Android screens, record actions, and generate TypeScript tests in Plain 
 - **New file** starts a named recording in the current module and export format. You can recover the draft after reloading. The first save checks for name collisions.
 - **Scenarios** lets you bind inputs and expected results to named rows. Plain and POM generate one test per row from the same recorded steps. [Market Insights example](#named-test-scenarios)
 - **Run reports** show which row failed and the recorded step when available. First-attempt passes and passes on retry have separate counts in the run details and exported reports.
-- **MobileWright 1.0.0** is now a pinned development dependency. Running `npm ci` installs the runner and its TypeScript definitions for Plain and POM replay.
+- **MobileWright 1.3.0** is now a pinned development dependency. Running `npm ci` installs the runner and its TypeScript definitions for Plain and POM replay.
 
 ## What you can do
 
@@ -28,7 +28,7 @@ Inspect Android screens, record actions, and generate TypeScript tests in Plain 
 | Node.js | **22.18 or newer**; Node.js 24 recommended |
 | Android platform-tools | `adb` available on `PATH` for physical-device work |
 | Android device | USB debugging or an already-paired, reachable Wi-Fi debugging connection |
-| Replay runner | **`@mobilewright/test@1.0.0`** in the output folder or a parent project |
+| Replay runner | **`@mobilewright/test@1.3.0`** in the output folder or a parent project |
 | Mock WebView / integration tests | Playwright and Chromium; see [Verification](#verification) |
 
 Replay uses the installed runner; Vortex does not download one on demand. Real WebView inspection and live recording require an app that exposes an inspectable page and the default Mobilecli hierarchy owner. A debuggable APK label alone does not establish DOM access.
@@ -51,7 +51,7 @@ After running `npm ci` in the repository root, check the connected device. The d
 adb devices -l
 ```
 
-If you use an output project outside this checkout, or previously installed a runner directly in `generated`, run `npm install --save-dev --save-exact @mobilewright/test@1.0.0` in that project. Vortex uses the nearest installed runner.
+If you use an output project outside this checkout, or previously installed a runner directly in `generated`, run `npm install --save-dev --save-exact @mobilewright/test@1.3.0` in that project. Vortex uses the nearest installed runner.
 
 Start Vortex with your app package and a serial reported as `device` by ADB.
 
@@ -87,6 +87,8 @@ In the sample app, inspect the **Market Insights** card and choose **Record tap*
 3. Refresh after navigating outside Vortex. Prefer stable IDs and labels; positional and coordinate targets depend on layout.
 4. Edit or reorder steps, add meaningful result checks, name the test and module, then save to the project.
 5. Use **Project & runs** to reopen or replay the saved case and review its report.
+
+If a screen took more than 3 seconds while recording, Plain and POM exports wait longer for the steps that follow it (10 to 30 seconds at most). The test moves on as soon as the element appears.
 
 **Fast capture** reads one fresh hierarchy and screenshot after an action. **Stable capture** compares consecutive hierarchies. **Quick preview** reads only a screenshot and invalidates old hit targets until a full refresh.
 

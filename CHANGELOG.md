@@ -7,7 +7,9 @@
 - Rank locators faster on large screens, with the same results, and call the Mobilecli program directly instead of through its Node launcher.
 - Keep the inspected control selected when the window is resized, and wait for the recorder to finish starting instead of showing an error.
 
-- Pin the replay and development runner to `@mobilewright/test@1.0.0`. CI uses the same lockfile as local development.
+- Turn recorded screen times over 3 seconds into wait limits in Plain and POM exports: three times the recorded time, from 10 to 30 seconds, kept until the next element action. Those tests also call `test.slow()` so the longer waits fit in the test limit. Save a case again to get the limits.
+- Close the app before the first launch in every generated test. Launching an app that was already open kept its old screen, so a replay could start in the wrong place.
+- Pin the replay and development runner to `@mobilewright/test@1.3.0`, which brings Mobilecli 1.0.29. CI uses the same lockfile as local development.
 
 ## 6.0.0-beta.1 — 2026-12-03
 

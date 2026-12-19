@@ -18,7 +18,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { parseResumedActivity } from '../../src/device.js';
 import { detectMobilewright, failedStepTs, MobilewrightRunner, parseReport, wrapperConfig } from '../../src/engines/mobilewright/runner.ts';
-import { generateMobilewrightPlain, generateMobilewrightPom, mwLocator } from '../../src/engines/mobilewright/ts-codegen.ts';
+import { generateMobilewrightPlain, generateMobilewrightPom, mwLocator, slowWait } from '../../src/engines/mobilewright/ts-codegen.ts';
 import { fromUiSteps, migrateRecording, RecordingError, toUiSteps, validateRecording, type Recording, type UiStep } from '../../src/model/recording.ts';
 import { RunError } from '../../src/engines/run-types.ts';
 import { altName, buildCase, caseDir, listProject, ProjectError, readCaseRecording, saveCase } from '../../src/project/project.ts';
@@ -262,7 +262,7 @@ test('MobileWright runner helpers: wrapper config, report parsing, failed step, 
   assert.equal(failedStepTs([f], 'no frames'), null);
 
   assert.equal(detectMobilewright(d).ok, false);
-  assert.match(detectMobilewright(d).installCommand!, /@mobilewright\/test@1\.0\.0/);
+  assert.match(detectMobilewright(d).installCommand!, /@mobilewright\/test@1\.3\.0/);
   fs.mkdirSync(path.join(d, 'node_modules/@mobilewright/test'), { recursive: true });
   fs.writeFileSync(path.join(d, 'node_modules/@mobilewright/test/package.json'), '{"version":"0.0.69"}');
   fs.mkdirSync(path.join(d, 'node_modules/mobilewright/dist'), { recursive: true });
@@ -284,4 +284,47 @@ test('MobileWright runner helpers: wrapper config, report parsing, failed step, 
   assert.equal(code('../x.test.ts'), 'OUTSIDE_TESTS_DIR');
   assert.equal(code('mobilewright.config.ts'), 'NOT_A_TEST_FILE');
   assert.equal(code('y.vortex-alt.ts'), 'NOT_SAVED');
+});
+
+test('slow screens become wait limits that last until the next element action', () => {
+  assert.deepEqual([null, 3000, 3001, 6000, 60_000].map(slowWait), [0, 0, 10_000, 18_000, 30_000]);
+  const t = sampleSteps()[0].target;
+  const mk = (s: Partial<UiStep>): UiStep => ({ type: 'assert', title: 'x', target: t, screen: HOME, args: { assertion: 'visible' }, ...s });
+  const steps = [
+    { type: 'launch_app', title: 'Launch', screen: HOME, settleMs: 6000 } as UiStep,
+    mk({}),
+    { type: 'press', title: 'Enter', args: { key: 'ENTER' }, screen: HOME } as UiStep,
+    mk({ type: 'type', args: { text: 'apple' }, pre: true, settleMs: 3300 }),
+    mk({ args: { assertion: 'text', expected: 'apple' } }),
+    mk({ type: 'tap', mode: 'name', pre: false, args: {} }),
+    mk({ args: { assertion: 'enabled' } }),
+  ];
+  const rec = fromUiSteps(steps, META);
+  const { files, issues } = generateMobilewrightPlain(rec, { caseSlug: 'x', size: SIZE });
+  assert.deepEqual(issues, []);
+  const code = files[0].content;
+  assert.equal(code.split('.toBeVisible({ timeout: 18_000 })').length - 1, 2, 'the quick check does not use up the limit');
+  assert.ok(code.includes(".toHaveText('apple', { timeout: 10_000 })"), 'a new action replaces the old limit');
+  assert.ok(code.includes('.tap({ timeout: 10_000 })'), 'without a check first, the action waits');
+  assert.ok(code.includes('.toBeEnabled();'), 'a fast screen keeps the runner default');
+  assert.ok(code.includes('test.slow();'));
+  const pom = generateMobilewrightPom(rec, { caseSlug: 'x', size: SIZE }).files.find((f) => f.role === 'entry')!.content;
+  assert.match(pom, /fill\w+\([^)]*\{ timeout: 18_000 \}\)/);
+  assert.match(pom, /tap\w+\(\{ checkFirst: false, timeout: 10_000 \}\)/);
+  const fast = generateMobilewrightPlain(sampleRecording(), { caseSlug: 'x', size: SIZE }).files[0].content;
+  assert.doesNotMatch(fast, /timeout:|test\.slow/);
+});
+
+test('every generated test closes the app before its first launch, and only there', () => {
+  const launch = { type: 'launch_app', title: 'Launch', screen: HOME } as UiStep;
+  const check = sampleSteps()[1];
+  for (const steps of [[check], [launch, check], [check, launch, check]]) {
+    const rec = fromUiSteps(steps, META);
+    for (const gen of [generateMobilewrightPlain, generateMobilewrightPom]) {
+      const code = gen(rec, { caseSlug: 'x', size: SIZE }).files.find((f) => f.role === 'entry')!.content;
+      const calls = [...code.matchAll(/^\s*await device\.(\w+)\(bundleId\)/gm)].map((m) => m[1]);
+      assert.deepEqual(calls.slice(0, 2), ['terminateApp', 'launchApp']);
+      assert.equal(calls.filter((c) => c === 'terminateApp').length, 1, 'a later launch may resume the app on purpose');
+    }
+  }
 });
