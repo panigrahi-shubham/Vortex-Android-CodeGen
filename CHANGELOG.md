@@ -2,12 +2,17 @@
 
 ## Unreleased
 
-- Upgrade the replay runner to `@mobilewright/test@1.1.0` (Mobilecli 1.0.27). Generated headers and install hints name 1.1.0. Output projects that pinned 1.0.0 should run `npm install --save-dev --save-exact @mobilewright/test@1.1.0`.
-- Make screen capture faster on large screens: locator ranking uses an indexed text search instead of rescanning every node per element (about 26x faster on a 6,000-node screen, 1.5 s to 60 ms), and shares descendant lists between rows. Locator output is unchanged.
+- Fit the phone, the control inspector and the recording in one window. The phone frame is blue when a click only inspects and amber when it acts on the phone.
+- Make step cards shorter: less-used settings are under **Options**, which opens by itself when a new step has suggested checks.
+- Rank locators faster on large screens, with the same results, and call the Mobilecli program directly instead of through its Node launcher.
+- Keep the inspected control selected when the window is resized, and wait for the recorder to finish starting instead of showing an error.
+
+- Turn recorded screen times over 3 seconds into wait limits in Plain and POM exports: three times the recorded time, from 10 to 30 seconds, kept until the next element action. Those tests also call `test.slow()` so the longer waits fit in the test limit. Save a case again to get the limits.
+- Close the app before the first launch in every generated test. Launching an app that was already open kept its old screen, so a replay could start in the wrong place.
+- Pin the replay and development runner to `@mobilewright/test@1.3.0`, which brings Mobilecli 1.0.29. CI uses the same lockfile as local development.
+
 - Decode PNG screenshots with per-filter loops and no RGBA copy, compare each screenshot only once when measuring screen change, and reuse downscaled search images across template scales in the visual matcher. Match results are unchanged.
 - Reuse a successful Mobilecli device-id lookup for 15 seconds, so repeated runs and benchmark iterations skip a Node process launch. Failures and mismatches are never cached.
-
-- Pin the replay and development runner to `@mobilewright/test@1.0.0`. CI uses the same lockfile as local development.
 
 ## 6.0.0-beta.1 — 2026-12-03
 

@@ -1,7 +1,7 @@
 // MobileWright TypeScript generation from the shared recording model: Plain (one standalone spec) and
 // POM (pages, fixtures, data and a spec that reads like the recorded flow).
 //
-// Written against @mobilewright/test 1.1.0 and checked against its type definitions and runner:
+// Written against @mobilewright/test 1.3.0 and checked against its type definitions and runner:
 //  - getByText / getByLabel match EXACTLY by default, so `.nth(i)` uses the position among exact matches;
 //  - checks use the retrying matchers (toBeHidden, toBeDisabled, toHaveText, toContainText, toBeChecked,
 //    toBeSelected, toHaveCount, and `.not`), never one-shot reads;
@@ -19,7 +19,7 @@ import type { AssertionKind, LocatorParts, RecordedEvent, Recording, WebViewRef 
 import { validateAdbArgs, adbTransportArgs, adbTimeout } from '../../../public/adb-tools.js';
 
 export const MW_FORMAT = 'vortex-mobilewright v2';
-export const MW_VERIFIED_WITH = '@mobilewright/test 1.1.0';
+export const MW_VERIFIED_WITH = '@mobilewright/test 1.3.0';
 
 export const HARDWARE_BUTTONS = ['HOME', 'BACK', 'POWER', 'VOLUME_UP', 'VOLUME_DOWN', 'ENTER', 'DPAD_UP', 'DPAD_DOWN', 'DPAD_LEFT', 'DPAD_RIGHT', 'DPAD_CENTER', 'APP_SWITCH', 'LOCK'];
 const KEY_ALIASES: Record<string, string> = { RECENT: 'APP_SWITCH', RECENTS: 'APP_SWITCH' };
@@ -56,24 +56,41 @@ export function mwLocator(parts: LocatorParts | null | undefined, pkg: string, r
   return { code };
 }
 
-function matcher(kind: AssertionKind, expected: string | number | undefined, L: string, parameter?: string): { line: string } | { error: string } {
+/** Screens that took longer than this while recording get more than MobileWright's default 5 s wait. */
+const SLOW_SETTLE_MS = 3000;
+
+/**
+ * Upper limit for waits that follow a slow screen: three times the recorded time, from 10 to 30 s; 0 = runner default.
+ * Waits end as soon as the condition holds, so a generous limit costs time only when the step fails.
+ */
+export function slowWait(settleMs: number | null | undefined): number {
+  if (!settleMs || settleMs <= SLOW_SETTLE_MS) return 0;
+  return Math.min(30_000, Math.max(10_000, Math.ceil((settleMs * 3) / 1000) * 1000));
+}
+
+/** `{ timeout: 18_000 }` (after `lead`), or nothing when the runner default applies. */
+const timeoutArg = (ms: number, lead = '') => (ms ? `${lead}{ timeout: ${ms / 1000}_000 }` : '');
+
+function matcher(kind: AssertionKind, expected: string | number | undefined, L: string, parameter?: string, wait = 0): { line: string } | { error: string } {
   const exp = expected ?? '';
+  const only = timeoutArg(wait);
+  const after = timeoutArg(wait, ', ');
   switch (kind) {
-    case 'visible': return { line: `await expect(${L}).toBeVisible();` };
-    case 'hidden': return { line: `await expect(${L}).toBeHidden();` };
-    case 'enabled': return { line: `await expect(${L}).toBeEnabled();` };
-    case 'disabled': return { line: `await expect(${L}).toBeDisabled();` };
-    case 'text': return { line: `await expect(${L}).toHaveText(${parameter ?? ts(String(exp))});` };
-    case 'contains': return { line: `await expect(${L}).toContainText(${parameter ?? ts(String(exp))});` };
-    case 'checked': return { line: `await expect(${L}).toBeChecked();` };
-    case 'unchecked': return { line: `await expect(${L}).not.toBeChecked();` };
-    case 'selected': return { line: `await expect(${L}).toBeSelected();` };
-    case 'unselected': return { line: `await expect(${L}).not.toBeSelected();` };
+    case 'visible': return { line: `await expect(${L}).toBeVisible(${only});` };
+    case 'hidden': return { line: `await expect(${L}).toBeHidden(${only});` };
+    case 'enabled': return { line: `await expect(${L}).toBeEnabled(${only});` };
+    case 'disabled': return { line: `await expect(${L}).toBeDisabled(${only});` };
+    case 'text': return { line: `await expect(${L}).toHaveText(${parameter ?? ts(String(exp))}${after});` };
+    case 'contains': return { line: `await expect(${L}).toContainText(${parameter ?? ts(String(exp))}${after});` };
+    case 'checked': return { line: `await expect(${L}).toBeChecked(${only});` };
+    case 'unchecked': return { line: `await expect(${L}).not.toBeChecked(${only});` };
+    case 'selected': return { line: `await expect(${L}).toBeSelected(${only});` };
+    case 'unselected': return { line: `await expect(${L}).not.toBeSelected(${only});` };
     case 'count': {
-      if (parameter) return { line: `await expect(${L}).toHaveCount(${parameter});` };
+      if (parameter) return { line: `await expect(${L}).toHaveCount(${parameter}${after});` };
       const c = Number(exp);
       if (!Number.isInteger(c) || c < 0) return { error: `count check needs a whole number, got "${String(exp)}"` };
-      return { line: `await expect(${L}).toHaveCount(${c});` };
+      return { line: `await expect(${L}).toHaveCount(${c}${after});` };
     }
     default: return { error: `the "${String(kind)}" check is not supported` };
   }
@@ -92,13 +109,13 @@ interface Style {
   /** Locator expression for WebView checks. */
   webLoc(screen: string, parts: LocatorParts | null | undefined, title: string): { code: string } | { error: string };
   /** Statement for a WebView action. */
-  webAct(kind: 'tap' | 'fill' | 'scroll_to', screen: string, parts: LocatorParts, title: string, o: { checkFirst: boolean; value: string | null; mask?: boolean }): string;
+  webAct(kind: 'tap' | 'fill' | 'scroll_to', screen: string, parts: LocatorParts, title: string, o: { checkFirst: boolean; value: string | null; mask?: boolean; wait?: number }): string;
   /** Lines at the start of a WebView block (after `const web = ...`). */
   webOpen(blockLines: string[]): string[];
   /** Locator expression for checks. */
   loc(screen: string, parts: LocatorParts | null | undefined, title: string): { code: string } | { error: string };
   /** Statement for a locator-based action. */
-  act(kind: MethodKind, screen: string, parts: LocatorParts, title: string, o: { checkFirst: boolean; fallback: { x: number; y: number } | null; value: string | null; mask?: boolean }): string;
+  act(kind: MethodKind, screen: string, parts: LocatorParts, title: string, o: { checkFirst: boolean; fallback: { x: number; y: number } | null; value: string | null; mask?: boolean; wait?: number }): string;
   /** Expression for the typed value of an event. */
   value(e: RecordedEvent, screen: string, parts: LocatorParts, title: string): string;
 }
@@ -109,8 +126,24 @@ interface Ctx {
   issues: GenerationIssue[];
   variant: 'plain' | 'pom';
   uses: Set<'tapOrAt' | 'secret' | 'sleep' | 'webLocator' | 'coordinateGuard' | 'adbCommand' | 'visualTap'>;
+  /** Wait limit (ms) carried over from a slow screen until the next element action; 0 = runner default. */
+  wait: number;
   /** The spec uses `id(...)` outside page objects (WebView selection by resource-id). */
   usesId?: boolean;
+}
+
+/** Actions that wait for their element before acting, so a slow screen is behind them once they ran. */
+const ELEMENT_ACTIONS = new Set(['tap', 'longpress', 'doubletap', 'type', 'clear']);
+
+/**
+ * The wait limit for the next step. Checks, key presses and swipes do not prove that the whole screen is ready (a native
+ * bar can appear long before a WebView next to it), so the limit stays until an element action has run.
+ */
+function nextWait(e: RecordedEvent, wait: number): number {
+  const own = slowWait(e.observations.settleMs);
+  const waited = ELEMENT_ACTIONS.has(e.action.type) && !e.visualTarget && !isCoordinateEvent(e)
+    && !(e.action.type === 'tap' && e.tapStyle === 'both'); // a tap with a fallback position does not wait
+  return waited ? own : Math.max(wait, own);
 }
 
 function webEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
@@ -127,11 +160,11 @@ function webEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
   const a = e.action;
   switch (a.type) {
     case 'tap':
-      out.push(S.webAct('tap', scr, parts!, e.title, { checkFirst: e.preCheck, value: null }));
+      out.push(S.webAct('tap', scr, parts!, e.title, { checkFirst: e.preCheck, value: null, wait: ctx.wait }));
       break;
     case 'type':
       if (e.input?.secretEnv) ctx.uses.add('secret');
-      out.push(S.webAct('fill', scr, parts!, e.title, { checkFirst: e.preCheck, value: scenarioValue(e) ?? S.value(e, scr, parts!, e.title), mask: Boolean(e.input?.secretEnv) }));
+      out.push(S.webAct('fill', scr, parts!, e.title, { checkFirst: e.preCheck, value: scenarioValue(e) ?? S.value(e, scr, parts!, e.title), mask: Boolean(e.input?.secretEnv), wait: ctx.wait }));
       break;
     case 'scroll_to':
       out.push(S.webAct('scroll_to', scr, parts!, e.title, { checkFirst: false, value: null }));
@@ -140,11 +173,11 @@ function webEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
       out.push(`await ${L.code}.fill('');`);
       break;
     case 'wait_enabled':
-      out.push(`await expect(${L.code}).toBeEnabled();`);
+      out.push(`await expect(${L.code}).toBeEnabled(${timeoutArg(ctx.wait)});`);
       break;
     case 'wait_visible':
     case 'wait_hidden':
-      out.push(`await expect(${L.code}).${a.type === 'wait_visible' ? 'toBeVisible' : 'toBeHidden'}();`);
+      out.push(`await expect(${L.code}).${a.type === 'wait_visible' ? 'toBeVisible' : 'toBeHidden'}(${timeoutArg(ctx.wait)});`);
       break;
     case 'assert': {
       if (!e.check) break;
@@ -152,7 +185,7 @@ function webEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
         issue('MobileWright WebView locators have no selected check; use checked/unchecked or a text check');
         break;
       }
-      const m = matcher(e.check.kind, e.check.expected, L.code, scenarioValue(e));
+      const m = matcher(e.check.kind, e.check.expected, L.code, scenarioValue(e), ctx.wait);
       if ('error' in m) issue(m.error);
       else out.push(m.line);
       break;
@@ -162,7 +195,7 @@ function webEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
   }
   for (const pa of e.post) {
     const pl = S.webLoc(scr, pa.target.parts, pa.title);
-    const m = 'error' in pl ? pl : matcher(pa.kind, pa.expected, pl.code);
+    const m = 'error' in pl ? pl : matcher(pa.kind, pa.expected, pl.code, undefined, slowWait(e.observations.settleMs));
     if ('error' in m) issue(`suggested check on "${pa.title || 'element'}": ${m.error}`);
     else out.push(m.line);
   }
@@ -170,7 +203,12 @@ function webEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
 }
 
 function eventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
-  if (e.context === 'WEBVIEW') return webEventLines(e, ctx, S);
+  const lines = e.context === 'WEBVIEW' ? webEventLines(e, ctx, S) : nativeEventLines(e, ctx, S);
+  ctx.wait = nextWait(e, ctx.wait);
+  return lines;
+}
+
+function nativeEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
   const n = e.seq;
   const out = [`// ${n}. ${oneLine(describeEvent(e))}`];
   const issue = (message: string) => ctx.issues.push({ framework: 'mobilewright', variant: ctx.variant, step: n, message });
@@ -227,7 +265,7 @@ function eventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
       }
       if (T!.warnings.length) out.push(`// note: ${oneLine(T!.warnings[0])}`);
       if (both) {ctx.uses.add('tapOrAt');ctx.uses.add('coordinateGuard');}
-      out.push(S.act(kind, scr, parts!, e.title, { checkFirst: e.preCheck, fallback: both ? p : null, value: null }));
+      out.push(S.act(kind, scr, parts!, e.title, { checkFirst: e.preCheck, fallback: both ? p : null, value: null, wait: ctx.wait }));
       break;
     }
     case 'type': {
@@ -238,7 +276,7 @@ function eventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
       if (!need()) break;
       if (e.input?.secretEnv) ctx.uses.add('secret');
       if (T!.warnings.length) out.push(`// note: ${oneLine(T!.warnings[0])}`);
-      out.push(S.act('fill', scr, parts!, e.title, { checkFirst: e.preCheck, fallback: null, value: scenarioValue(e) ?? S.value(e, scr, parts!, e.title), mask: Boolean(e.input?.secretEnv) }));
+      out.push(S.act('fill', scr, parts!, e.title, { checkFirst: e.preCheck, fallback: null, value: scenarioValue(e) ?? S.value(e, scr, parts!, e.title), mask: Boolean(e.input?.secretEnv), wait: ctx.wait }));
       break;
     }
     case 'adb_command': {
@@ -288,17 +326,17 @@ function eventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
     case 'wait_visible':
     case 'wait_hidden': {
       const c = need();
-      if (c) out.push(`await expect(${c}).${a.type === 'wait_visible' ? 'toBeVisible' : 'toBeHidden'}();`);
+      if (c) out.push(`await expect(${c}).${a.type === 'wait_visible' ? 'toBeVisible' : 'toBeHidden'}(${timeoutArg(ctx.wait)});`);
       break;
     }
     case 'clear': {
       const c = need();
-      if (c) out.push(...(e.preCheck ? [`await expect(${c}).toBeVisible();`] : []), `await ${c}.clear();`);
+      if (c) out.push(...(e.preCheck ? [`await expect(${c}).toBeVisible(${timeoutArg(ctx.wait)});`] : []), `await ${c}.clear(${e.preCheck ? '' : timeoutArg(ctx.wait)});`);
       break;
     }
     case 'wait_enabled': {
       const c = need();
-      if (c) out.push(`await expect(${c}).toBeEnabled();`);
+      if (c) out.push(`await expect(${c}).toBeEnabled(${timeoutArg(ctx.wait)});`);
       break;
     }
     case 'hide_keyboard':
@@ -333,7 +371,7 @@ function eventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
         if (c) issue('the check has no kind');
         break;
       }
-      const m = matcher(e.check.kind, e.check.expected, c, scenarioValue(e));
+      const m = matcher(e.check.kind, e.check.expected, c, scenarioValue(e), ctx.wait);
       if ('error' in m) issue(m.error);
       else out.push(m.line);
       break;
@@ -348,7 +386,7 @@ function eventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
         issue(`suggested check on "${pa.title || 'element'}": ${pl.error}`);
         continue;
       }
-      const m = matcher(pa.kind, pa.expected, pl.code);
+      const m = matcher(pa.kind, pa.expected, pl.code, undefined, slowWait(e.observations.settleMs));
       if ('error' in m) issue(`suggested check on "${pa.title || 'element'}": ${m.error}`);
       else out.push(m.line);
     }
@@ -523,6 +561,9 @@ function testDefinition(rec: Recording, fixtures: string, steps: string[]): stri
     title += " + ' / ' + scenario.name";
   }
   const test = [`test(${title}, async ({ ${fixtures} }) => {`];
+  if (rec.events.some((e) => slowWait(e.observations.settleMs))) test.push('  test.slow(); // slow screens while recording: allow three times the usual test time');
+  // launchApp only brings an open app forward, on whatever screen it was left
+  test.push('  await device.terminateApp(bundleId); // start from a freshly opened app');
   if (rec.events[0]?.action.type !== 'launch_app') test.push('  await device.launchApp(bundleId);');
   test.push('  let appClosed = false;', '  try {');
   if (!steps.length) test.push('    // no steps recorded yet');
@@ -536,14 +577,16 @@ function testDefinition(rec: Recording, fixtures: string, steps: string[]): stri
 
 export function generateMobilewrightPlain(rec: Recording, o: MwOptions): { files: GeneratedFile[]; issues: GenerationIssue[] } {
   const pkg = rec.app.package;
-  const ctx: Ctx = { pkg, size: o.size, issues: [], variant: 'plain', uses: new Set() };
+  const ctx: Ctx = { pkg, size: o.size, issues: [], variant: 'plain', uses: new Set(), wait: 0 };
   const S: Style = {
     loc: (_s, parts) => mwLocator(parts, pkg, 'screen'),
     act: (kind, _s, parts, _t, opt) => {
       const L = (mwLocator(parts, pkg, 'screen') as { code: string }).code;
       if (opt.fallback) return `await tapOrAt(screen, ${L}, ${opt.fallback.x}, ${opt.fallback.y}); // by name; falls back to the recorded position`;
-      const pre = opt.checkFirst && kind !== 'scroll_to' ? `await expect(${L}).toBeVisible();\n` : '';
-      const call = { tap: 'tap()', longpress: 'longPress()', doubletap: 'doubleTap()', fill: `fill(${opt.value}${opt.mask ? ', { mask: true }' : ''})`, scroll_to: 'scrollIntoViewIfNeeded()' }[kind];
+      const wait = opt.wait ?? 0;
+      const pre = opt.checkFirst && kind !== 'scroll_to' ? `await expect(${L}).toBeVisible(${timeoutArg(wait)});\n` : '';
+      const own = pre ? 0 : wait; // without a check first, the action itself waits
+      const call = { tap: `tap(${timeoutArg(own)})`, longpress: `longPress(${timeoutArg(own)})`, doubletap: `doubleTap(${timeoutArg(own)})`, fill: `fill(${opt.value}${opt.mask ? `, { mask: true${own ? `, timeout: ${own / 1000}_000` : ''} }` : timeoutArg(own, ', ')})`, scroll_to: 'scrollIntoViewIfNeeded()' }[kind];
       return `${pre}await ${L}.${call};`;
     },
     value: (e) => (e.input?.secretEnv ? `secret(${ts(e.input.secretEnv)})` : ts(e.input?.text ?? '')),
@@ -553,7 +596,7 @@ export function generateMobilewrightPlain(rec: Recording, o: MwOptions): { files
     },
     webAct: (kind, _s, parts, _t, opt) => {
       const L = (mwLocator(parts, pkg, 'web') as { code: string }).code;
-      const pre = opt.checkFirst && kind !== 'scroll_to' ? `await expect(${L}).toBeVisible();\n` : '';
+      const pre = opt.checkFirst && kind !== 'scroll_to' ? `await expect(${L}).toBeVisible(${timeoutArg(opt.wait ?? 0)});\n` : '';
       return `${pre}await ${L}.${{ tap: 'click()', fill: `fill(${opt.value}${opt.mask ? ', { mask: true }' : ''})`, scroll_to: 'scrollIntoViewIfNeeded()' }[kind]};`;
     },
     webOpen: () => [],
@@ -591,7 +634,7 @@ const webVar = (p: PagePlan) => camel([...p.words, 'web', 'page']);
 export function generateMobilewrightPom(rec: Recording, o: MwOptions): { files: GeneratedFile[]; issues: GenerationIssue[] } {
   const pkg = rec.app.package;
   const reg = new PageRegistry();
-  const ctx: Ctx = { pkg, size: o.size, issues: [], variant: 'pom', uses: new Set() };
+  const ctx: Ctx = { pkg, size: o.size, issues: [], variant: 'pom', uses: new Set(), wait: 0 };
   const usedPages = new Set<PagePlan>();
   const webReg = new PageRegistry();
   const data = new Map<string, string>(); // key -> event id
@@ -614,6 +657,7 @@ export function generateMobilewrightPom(rec: Recording, o: MwOptions): { files: 
       if (opt.mask) flags.push('mask: true');
       if (opt.fallback) flags.push(`fallback: { x: ${opt.fallback.x}, y: ${opt.fallback.y} }`);
       if (!opt.checkFirst && kind !== 'scroll_to') flags.push('checkFirst: false');
+      if (opt.wait && !opt.fallback && kind !== 'scroll_to') flags.push(`timeout: ${opt.wait / 1000}_000`);
       if (flags.length) args.push(`{ ${flags.join(', ')} }`);
       return `await ${pageVar(page)}.${m}(${args.join(', ')});`;
     },
@@ -636,6 +680,7 @@ export function generateMobilewrightPom(rec: Recording, o: MwOptions): { files: 
       const flags: string[] = [];
       if (opt.mask) flags.push('mask: true');
       if (!opt.checkFirst && kind !== 'scroll_to') flags.push('checkFirst: false');
+      else if (opt.wait && kind !== 'scroll_to') flags.push(`timeout: ${opt.wait / 1000}_000`);
       if (flags.length) args.push(`{ ${flags.join(', ')} }`);
       return `await ${webVar(page)}.${m}(${args.join(', ')});`;
     },
@@ -671,6 +716,8 @@ export function generateMobilewrightPom(rec: Recording, o: MwOptions): { files: 
     '  checkFirst?: boolean;',
     '  /** Tap this position only if the locator is absent; delivered tap errors propagate. */',
     '  fallback?: { x: number; y: number };',
+    '  /** How long to wait for the element, in ms (default: the runner setting). */',
+    '  timeout?: number;',
     '}',
     '',
     'export abstract class BasePage {',
@@ -686,12 +733,12 @@ export function generateMobilewrightPom(rec: Recording, o: MwOptions): { files: 
     '      await this.screen.tap(o.fallback.x, o.fallback.y);',
     '      return;',
     '    }',
-    '    if (o.checkFirst !== false) await expect(target).toBeVisible();',
-    '    await target.tap();',
+    '    if (o.checkFirst !== false) await expect(target).toBeVisible({ timeout: o.timeout });',
+    '    await target.tap({ timeout: o.timeout });',
     '  }',
     '',
     '  protected async ready(target: Locator, o: ActionOptions = {}): Promise<Locator> {',
-    '    if (o.checkFirst !== false) await expect(target).toBeVisible();',
+    '    if (o.checkFirst !== false) await expect(target).toBeVisible({ timeout: o.timeout });',
     '    return target;',
     '  }',
     '}',
@@ -714,9 +761,9 @@ export function generateMobilewrightPom(rec: Recording, o: MwOptions): { files: 
       const name = camel([...{ tap: ['tap'], longpress: ['long', 'press'], doubletap: ['double', 'tap'], fill: ['fill'], scroll_to: ['scroll', 'to'] }[m.kind], ...m.loc.words]);
       const L = `this.${locName(m.loc)}`;
       if (m.kind === 'tap') lines.push(`  async ${name}(o: ActionOptions = {}): Promise<void> {`, `    await this.tapTarget(${L}, o);`, '  }', '');
-      else if (m.kind === 'longpress') lines.push(`  async ${name}(o: ActionOptions = {}): Promise<void> {`, `    await (await this.ready(${L}, o)).longPress();`, '  }', '');
-      else if (m.kind === 'doubletap') lines.push(`  async ${name}(o: ActionOptions = {}): Promise<void> {`, `    await (await this.ready(${L}, o)).doubleTap();`, '  }', '');
-      else if (m.kind === 'fill') lines.push(`  async ${name}(value: string, o: ActionOptions & { mask?: boolean } = {}): Promise<void> {`, `    await (await this.ready(${L}, o)).fill(value, { mask: o.mask });`, '  }', '');
+      else if (m.kind === 'longpress') lines.push(`  async ${name}(o: ActionOptions = {}): Promise<void> {`, `    await (await this.ready(${L}, o)).longPress({ timeout: o.timeout });`, '  }', '');
+      else if (m.kind === 'doubletap') lines.push(`  async ${name}(o: ActionOptions = {}): Promise<void> {`, `    await (await this.ready(${L}, o)).doubleTap({ timeout: o.timeout });`, '  }', '');
+      else if (m.kind === 'fill') lines.push(`  async ${name}(value: string, o: ActionOptions & { mask?: boolean } = {}): Promise<void> {`, `    await (await this.ready(${L}, o)).fill(value, { mask: o.mask, timeout: o.timeout });`, '  }', '');
       else lines.push(`  async ${name}(): Promise<void> {`, `    await ${L}.scrollIntoViewIfNeeded();`, '  }', '');
     }
     if (lines[lines.length - 1] === '') lines.pop();
@@ -742,9 +789,9 @@ export function generateMobilewrightPom(rec: Recording, o: MwOptions): { files: 
     for (const m of p.methods) {
       const name = camel([...{ tap: ['tap'], longpress: ['long', 'press'], doubletap: ['double', 'tap'], fill: ['fill'], scroll_to: ['scroll', 'to'] }[m.kind], ...m.loc.words]);
       const L = `this.${locName(m.loc)}`;
-      const pre = `    if (o.checkFirst !== false) await expect(${L}).toBeVisible();`;
-      if (m.kind === 'tap') lines.push(`  async ${name}(o: { checkFirst?: boolean } = {}): Promise<void> {`, pre, `    await ${L}.click();`, '  }', '');
-      else if (m.kind === 'fill') lines.push(`  async ${name}(value: string, o: { checkFirst?: boolean; mask?: boolean } = {}): Promise<void> {`, pre, `    await ${L}.fill(value, { mask: o.mask });`, '  }', '');
+      const pre = `    if (o.checkFirst !== false) await expect(${L}).toBeVisible({ timeout: o.timeout });`;
+      if (m.kind === 'tap') lines.push(`  async ${name}(o: { checkFirst?: boolean; timeout?: number } = {}): Promise<void> {`, pre, `    await ${L}.click();`, '  }', '');
+      else if (m.kind === 'fill') lines.push(`  async ${name}(value: string, o: { checkFirst?: boolean; mask?: boolean; timeout?: number } = {}): Promise<void> {`, pre, `    await ${L}.fill(value, { mask: o.mask });`, '  }', '');
       else lines.push(`  async ${name}(): Promise<void> {`, `    await ${L}.scrollIntoViewIfNeeded();`, '  }', '');
     }
     if (lines[lines.length - 1] === '') lines.pop();

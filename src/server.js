@@ -372,7 +372,14 @@ const json = (res, code, obj) => {
 const safeName = (s) => String(s || 'recorded-flow').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'recorded-flow';
 
 const server = http.createServer(async (req, res) => {
-  if (!ready) return json(res, 503, { error: 'Recorder is starting. Retry shortly.' });
+  if (!ready) {
+    // A browser opened during start-up waits here and loads the recorder by itself.
+    if (req.method === 'GET' && req.url === '/') {
+      res.writeHead(503, { 'Content-Type': MIME['.html'], 'Retry-After': '1', 'Cache-Control': 'no-store' });
+      return res.end('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="1"><title>Starting Vortex</title><body style="background:#12161d;color:#e7ebf2;font:16px system-ui;padding:40px">Starting the recorder. This page opens it when it is ready.');
+    }
+    return json(res, 503, { error: 'Recorder is starting. Retry shortly.' });
+  }
   const url = new URL(req.url, 'http://localhost');
   const blocked = checkLocalRequest(req, opts.port);
   if (blocked) {
