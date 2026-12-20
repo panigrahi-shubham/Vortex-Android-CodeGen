@@ -1,5 +1,6 @@
 // Shared, side-effect-free recording edits and review rules. No device commands live here.
 import { validateAdbArgs, adbTimeout } from './adb-tools.js';
+import { blockProblems, CONDITIONAL, controlPatch } from './logic-tools.js';
 const copy = value => structuredClone(value);
 const TYPES = new Set(['id','label','text','type','scoped','css','xpath']);
 export function locatorExpression(parts,base='screen') {
@@ -38,8 +39,10 @@ export function editStep(list, index, patch) {
     if (!['type','type_focused'].includes(step.type) || step.secretEnv) throw Error('Sensitive input uses its environment variable. Clear text cannot be stored here.');
     step.args={...step.args,text:String(patch.text)};
   }
+  const control=controlPatch(step,patch);
+  if(Object.keys(control).length)step.args={...step.args,...control};
   if (patch.expected !== undefined) {
-    if (step.type !== 'assert') throw Error('Only assertion steps have an expected value.');
+    if (step.type !== 'assert' && !CONDITIONAL.has(step.type)) throw Error('Only assertion and condition steps have an expected value.');
     const expected=step.args?.assertion==='count'?Number(patch.expected):String(patch.expected);
     if (step.args?.assertion==='count' && (!Number.isInteger(expected) || expected<0)) throw Error('Expected count must be a nonnegative integer.');
     step.args={...step.args,expected};
@@ -92,8 +95,10 @@ export function reviewRecording(steps) {
     if(s.target?.parts?.index!==undefined)issues.push({step:i+1,code:'POSITIONAL_LOCATOR',message:'This locator depends on row/field order. Prefer a product-specific scope when possible.'});
     if(s.mode==='both')issues.push({step:i+1,code:'COORDINATE_FALLBACK',message:'The coordinate fallback is used only when the locator is absent. A failed delivered tap is never repeated.'});
     if(s.type==='launch_app'&&i===0)issues.push({step:1,code:'EXPLICIT_LAUNCH',message:'The generator uses this launch step without adding a duplicate startup launch.'});
+    if(['repeat','repeat_while'].includes(s.type)&&steps[i+1]?.type==='end')issues.push({step:i+1,code:'EMPTY_LOOP',message:s.type==='repeat_while'?'This loop has no steps inside, so its condition can never change.':'This Repeat has no steps inside.'});
   });
-  return issues;
+  issues.push(...blockProblems(steps));
+  return issues.sort((a,b)=>a.step-b.step);
 }
 export function safeDraft(data) {
   const draft=copy(data);

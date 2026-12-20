@@ -174,6 +174,29 @@ Saving preserves hand-edited output and writes proposed replacements beside it a
 
 The legacy single `.spec.ts` format remains available for supported older actions. Appium/Python execution is retired; old generated files remain user data.
 
+### Logic: If / Else and loops
+
+Use **Logic ▾** above the step list to add decisions and loops without writing code. Logic steps have a purple edge, and the steps inside a block are indented.
+
+1. Choose **Inspect** and click the control the decision depends on, for example the Search box.
+2. Choose **Logic ▾ → If... (selected control)** and pick what to check: visible, not visible, enabled, disabled, checked, selected, has text, contains text, or count. Enter how many seconds to wait for it (0 checks once). A missing control counts as "no"; it does not fail the test.
+3. Record the steps for the "yes" path. Add **Else if...** or **Else** for the other paths, record their steps, and finish with **End**.
+
+| Logic step | What the test does |
+| --- | --- |
+| **If** / **Else if** / **Else** / **End** | Runs only the first branch whose check is true. |
+| **Repeat N times** | Runs the steps inside N times (1–500). |
+| **Repeat while...** | Repeats while the check is true. It stops with a clear error after the pass limit (default 20). |
+| **Repeat until...** | Repeats until the check is true, with the same pass limit. |
+| **Exit loop** | Leaves the nearest Repeat. Use it inside an If. |
+| **Fail with message** | Fails the test at this step with your message, for example in an Else that must not happen. |
+
+To wrap steps you already recorded, enter their numbers when asked (for example `3-5`); End is added for you. Leave it empty to start a new block at the end of the recording.
+
+Edit a logic step with ✎ to change its repeat count, pass limit, wait time, while/until or message. **Recording review** reports blocks without an End, an Else outside an If, an Exit loop outside a Repeat, and empty loops before you save.
+
+Logic is exported in Plain and POM. Checks work on app controls, not on WebView page elements. The legacy single-file format does not support logic steps.
+
 ### Named test scenarios
 
 1. Record the Market Insights flow. Open the page, fill the email field, tap **Subscribe**, and record a text assertion on the status message.

@@ -24,7 +24,7 @@ import { fromUiSteps } from '../../src/model/recording.ts';
 import { buildCase, listProject, saveCase, type Mode } from '../../src/project/project.ts';
 import type { Recording } from '../../src/model/recording.ts';
 import type { Variant } from '../../src/model/output.ts';
-import { HOME, PKG, SAMPLES, sampleRecording, load, byId } from '../support/sample-flow.ts';
+import { HOME, PKG, SAMPLES, sampleRecording, controlSampleRecording, load, byId } from '../support/sample-flow.ts';
 import { crop, decodePng, encodePng } from '../../src/visual/png.ts';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -102,6 +102,7 @@ test('generated TypeScript type-checks against the real @mobilewright/test types
   ],{id:'adb-typecheck',name:'ADB typecheck',module:'adb',appPackage:PKG,serial:'mock-device',screen:SIZE,version:'test',
     scenarios: [{ name: 'One match', values: { searchTerm: { env: 'VORTEX_SECRET_SEARCH' }, matches: 1 } }] });
   save(adbRecording,'adb-types','both','pom','adb');
+  save(controlSampleRecording(), 'control-types', 'both', 'pom', 'logic');
   fs.writeFileSync(path.join(out, 'tsconfig.json'), JSON.stringify({
     compilerOptions: { strict: true, noEmit: true, target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', skipLibCheck: true, noUnusedLocals: true, types: ['node'], typeRoots: [path.join(ROOT, 'node_modules', '@types')] },
     include: ['**/*.ts'],

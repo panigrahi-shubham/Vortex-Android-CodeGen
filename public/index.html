@@ -63,6 +63,9 @@
   @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
   @media (prefers-reduced-motion: reduce) { #progress i { animation: none; width: 100%; } * { transition: none !important; } }
   .step .hd { display: flex; align-items: center; gap: 8px; }
+  .step.logic { border-left: 3px solid #a78bfa; background: color-mix(in srgb, var(--panel2) 85%, #a78bfa 15%); }
+  .step.logic .hd b { font-family: ui-monospace, monospace; font-size: 12px; letter-spacing: .02em; }
+  .step.nested { border-left-width: 3px; }
   .step .hd b { flex: 1; }
 
   .expr { font-family: Consolas, monospace; font-size: 12px; color: var(--mut); margin: 4px 0; word-break: break-all; }
@@ -196,7 +199,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 </nav>
 <div id="restoreBanner" class="banner"><span id="restoreText"></span><button id="btnRestore" class="primary">Restore steps</button><button id="btnDiscard">Discard</button></div>
 <div id="discBanner" class="banner err"></div>
-<dialog id="stepEditor" style="width:min(650px,95vw)"><h3>Edit recorded step</h3><form id="stepEditForm"><label>Title<input id="editTitle" style="width:100%"></label><p id="editInputRow"><label>Replacement input text<input id="editText" style="width:100%"></label></p><p id="editExpectedRow"><label>Expected assertion value<input id="editExpected" style="width:100%"></label></p><p id="editWaitRow"><label>Wait (milliseconds)<input id="editWait" type="number" min="0" max="300000"></label></p><p><label>Comment<input id="editComment" style="width:100%"></label></p><div id="editAdbRow" hidden><label>ADB arguments (JSON array)<textarea id="editAdbArgs" rows="5" style="width:100%"></textarea></label><p class="mut">Keep &lt;secret&gt; in the sensitive argument slot; its value comes from the environment.</p><label>Command timeout (seconds)<input id="editAdbTimeout" type="number" min="1" max="300"></label></div><details><summary>Advanced: recorded locator</summary><p class="mut">ID, label, text, type or scoped locator parts. These edits affect replay; they never act on the phone.</p><textarea id="editLocator" rows="5" style="width:100%;font-family:monospace"></textarea></details><p class="row"><button type="submit" class="primary">Apply changes</button><button type="button" id="editCancel">Cancel</button></p><p id="editError" class="warn" role="alert"></p></form></dialog>
+<dialog id="stepEditor" style="width:min(650px,95vw)"><h3>Edit recorded step</h3><form id="stepEditForm"><label>Title<input id="editTitle" style="width:100%"></label><p id="editInputRow"><label>Replacement input text<input id="editText" style="width:100%"></label></p><p id="editExpectedRow"><label>Expected assertion value<input id="editExpected" style="width:100%"></label></p><p id="editWaitRow"><label>Wait (milliseconds)<input id="editWait" type="number" min="0" max="300000"></label></p><div id="editLogicRow" hidden><p id="editTimesRow"><label>Repeat how many times<input id="editTimes" type="number" min="1" max="500"></label></p><p id="editLoopRow"><label>Mode <select id="editUntil"><option value="false">Repeat WHILE the condition is true</option><option value="true">Repeat UNTIL the condition is true</option></select></label> <label>Fail after how many passes<input id="editMaxLoops" type="number" min="1" max="500"></label></p><p id="editCondWaitRow"><label>Wait for the condition up to (seconds)<input id="editCondWait" type="number" min="0" max="60" step="0.5"></label></p><p id="editMessageRow"><label>Failure message<input id="editMessage" maxlength="500" style="width:100%"></label></p></div><p><label>Comment<input id="editComment" style="width:100%"></label></p><div id="editAdbRow" hidden><label>ADB arguments (JSON array)<textarea id="editAdbArgs" rows="5" style="width:100%"></textarea></label><p class="mut">Keep &lt;secret&gt; in the sensitive argument slot; its value comes from the environment.</p><label>Command timeout (seconds)<input id="editAdbTimeout" type="number" min="1" max="300"></label></div><details><summary>Advanced: recorded locator</summary><p class="mut">ID, label, text, type or scoped locator parts. These edits affect replay; they never act on the phone.</p><textarea id="editLocator" rows="5" style="width:100%;font-family:monospace"></textarea></details><p class="row"><button type="submit" class="primary">Apply changes</button><button type="button" id="editCancel">Cancel</button></p><p id="editError" class="warn" role="alert"></p></form></dialog>
 
 <main>
   <div class="col">
@@ -266,6 +269,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
     </div>
     <div id="codeIssues"></div>
     <div id="recTools"><h3>Steps <span id="stepCount" class="mut"></span></h3>
+      <button id="btnLogic" title="If / Else, Repeat, Exit loop, Fail: build test logic without writing code">Logic &#9662;</button>
       <button id="btnSleep" title="Add a 1.5 second wait to the test">Wait 1.5 s</button>
       <button id="btnUndo" title="Undo last step (Ctrl+Z)">Undo</button>
       <button id="btnClear" title="Remove all recorded steps">Clear all</button></div>
@@ -438,6 +442,14 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
       <li><b>Record</b>: click on the phone picture to tap; drag to swipe. Pick another action (Type, Assert, Wait for...) in the toolbar first. Each step suggests checks: tick the ones the test should prove.</li>
       <li><b>Save &amp; run</b>: give the test a name, choose Plain or POM, press <i>Save</i>, then <i>Run</i>. Results, screenshots and the likely cause of a failure are in <i>Reports</i>.</li>
     </ol>
+    <h3>Logic: If / Else and loops</h3>
+    <p class="mut">Use <i>Logic</i> above the step list. Steps between an <b>If</b> (or <b>Repeat</b>) and its <b>End</b> run only when the condition holds (or once per pass). To check a control, select it with <i>Inspect</i> first.</p>
+    <ul style="margin:0 0 0 18px;padding:0;line-height:1.7">
+      <li><b>If</b> &rarr; record steps &rarr; optional <b>Else if</b> / <b>Else</b> &rarr; record steps &rarr; <b>End</b>. Example: if the "Rate us" popup is visible, tap "Later".</li>
+      <li><b>Repeat N times</b> runs the steps inside a fixed number of times. <b>Repeat while / until</b> runs them while a condition holds (or until it does) and fails the test after the pass limit, so it can never hang.</li>
+      <li><b>Exit loop</b> leaves the nearest Repeat; <b>Fail</b> stops the test with your message (useful in an Else branch).</li>
+      <li>To put steps you already recorded inside a block, enter their numbers (for example <code>3-5</code>) when asked.</li>
+    </ul>
     <h3>Keyboard shortcuts</h3>
     <table class="chk" id="keysTable"></table>
   </div>
@@ -449,6 +461,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 <script type="module">
 import { setupScenarioEditor } from '/scenario-editor.js';
 import { editStep, moveStep, duplicateStep, hitCandidates, ambiguousHit, reviewRecording, safeDraft } from '/recording-tools.js';
+import { isControl, logicSummary, blockDepths, parseRange, insertBlock, conditionChoices, CONDITIONAL } from '/logic-tools.js';
 import { findEditableInput } from '/input-controls.js';
 import { setupWebviewPanel } from '/webview-panel.js';
 import { ADB_PRESETS, parseAdbCommand, formatAdbCommand } from '/adb-tools.js';
@@ -978,8 +991,17 @@ function renderSteps(savedToFile = false) {
   if (!steps.length) scenarios = undefined;
   autosave(savedToFile);
   $('#stepCount').textContent = steps.length || '';
+  const depths = blockDepths(steps);
   $('#steps').innerHTML = steps.map((st, i) => {
     const T = st.target;
+    const indent = depths[i] ? ` style="margin-left:${Math.min(depths[i], 6) * 18}px"` : '';
+    if (isControl(st)) {
+      const ltool = (attrs, symbol, label, off = false) => `<button ${attrs} title="${label}" aria-label="${label}, step ${i + 1}" ${off ? 'disabled' : ''}>${symbol}</button>`;
+      return `<div class="step logic" id="step-${i}"${indent}><div class="hd"><span class="badge">${i + 1}</span><b>${esc(logicSummary(st))}</b>${T ? `<span class="badge ${T.quality >= 85 ? 'good' : T.quality >= 55 ? 'warn' : 'bad'}">${esc(T.kind)}</span>` : ''}</div>` +
+        `<div class="sub"><div class="expr" title="${esc(T?.expr || '')}">${esc(T?.expr || (st.comment || ''))}</div><div class="tools">` +
+        ltool(`data-edit="${i}"`, '&#9998;', 'Edit') + ltool(`data-move="${i}" data-offset="-1"`, '&#8593;', 'Move up', i === 0) + ltool(`data-move="${i}" data-offset="1"`, '&#8595;', 'Move down', i === steps.length - 1) +
+        ltool(`data-del="${i}"`, '&#10005;', 'Delete') + '</div></div></div>';
+    }
     const kind = T ? `<span class="badge ${T.quality >= 85 ? 'good' : st.visualTarget || T.quality >= 55 ? 'warn' : 'bad'}">${st.visualTarget ? 'visual' : T.kind}</span>` : '';
     let hd = st.type === 'swipe' ? 'Swipe ' + st.args.direction + ' (' + st.args.distance + ' px)' : st.type === 'press' ? 'Press ' + st.args.key : st.type === 'sleep' ? 'Wait ' + st.args.ms + ' ms' : stepSummary(st);
     if (st.type === 'assert') hd = 'Check "' + (st.title || '') + '": ' + st.args.assertion + (st.args.expected !== undefined ? ' ' + st.args.expected : '');
@@ -1008,7 +1030,7 @@ function renderSteps(savedToFile = false) {
     const suggested = (st.sugg || []).filter((x) => !x.on).length;
     const open = openOptions.has(st) || (st === newestStep && suggested);
     const tool = (attrs, symbol, label, off = false) => `<button ${attrs} title="${label}" aria-label="${label}, step ${i + 1}" ${off ? 'disabled' : ''}>${symbol}</button>`;
-    return `<div class="step" id="step-${i}"><div class="hd"><span class="badge">${i + 1}</span><b>${esc(hd)}</b>${isWeb ? '<span class="ctx web">web</span>' : ''}${kind}</div>` +
+    return `<div class="step${depths[i] ? ' nested' : ''}" id="step-${i}"${indent}><div class="hd"><span class="badge">${i + 1}</span><b>${esc(hd)}</b>${isWeb ? '<span class="ctx web">web</span>' : ''}${kind}</div>` +
       `<div class="sub"><div class="expr" title="${esc(T?.expr || '')}">${esc(T?.expr || '')}${isWeb && T?.parts?.frames ? ' <span class="mut">in iframe ' + esc(T.parts.frames.join(' > ')) + '</span>' : ''}</div><div class="tools">` +
       tool(`data-edit="${i}"`, '&#9998;', 'Edit') + tool(`data-move="${i}" data-offset="-1"`, '&#8593;', 'Move up', i === 0) + tool(`data-move="${i}" data-offset="1"`, '&#8595;', 'Move down', i === steps.length - 1) +
       tool(`data-duplicate="${i}"`, '&#10697;', 'Duplicate') + tool(`data-check-at="${i}" data-side="after"`, '&#10003;', 'Add a check of the selected control after this step') + tool(`data-del="${i}"`, '&#10005;', 'Delete') + '</div></div>' +
@@ -1032,7 +1054,13 @@ let editingStep=null;
 function openStepEditor(index){
   const step=steps[index];editingStep=index;$('#editTitle').value=step.title||'';$('#editComment').value=step.comment||'';
   $('#editInputRow').hidden=!['type','type_focused'].includes(step.type)||!!step.secretEnv;$('#editText').value=step.secretEnv?'':step.args?.text||'';
-  $('#editExpectedRow').hidden=step.type!=='assert'||!['text','contains','count'].includes(step.args?.assertion);$('#editExpected').value=step.args?.expected??'';
+  $('#editExpectedRow').hidden=!(step.type==='assert'||CONDITIONAL.has(step.type))||!['text','contains','count'].includes(step.args?.assertion);$('#editExpected').value=step.args?.expected??'';
+  const control=isControl(step);$('#editLogicRow').hidden=!['repeat','repeat_while','if','else_if','fail'].includes(step.type);
+  $('#editTimesRow').hidden=step.type!=='repeat';$('#editTimes').value=step.args?.times??2;
+  $('#editLoopRow').hidden=step.type!=='repeat_while';$('#editUntil').value=String(!!step.args?.until);$('#editMaxLoops').value=step.args?.maxLoops??20;
+  $('#editCondWaitRow').hidden=!CONDITIONAL.has(step.type);$('#editCondWait').value=(step.args?.waitMs??1000)/1000;
+  $('#editMessageRow').hidden=step.type!=='fail';$('#editMessage').value=step.args?.message??'';
+  $('#editLocator').closest('details').hidden=control&&!CONDITIONAL.has(step.type);
   $('#editWaitRow').hidden=step.type!=='sleep';$('#editWait').value=step.args?.ms||0;
   $('#editAdbRow').hidden=step.type!=='adb_command';$('#editAdbArgs').value=step.type==='adb_command'?JSON.stringify(step.args?.commandArgs||[],null,2):'';$('#editAdbTimeout').value=(step.args?.timeoutMs??15000)/1000;
   $('#editLocator').value=step.target?.parts?JSON.stringify(step.target.parts,null,2):'';$('#editError').textContent='';$('#stepEditor').showModal();
@@ -1045,6 +1073,12 @@ $('#stepEditForm').onsubmit=e=>{
     if(!$('#editInputRow').hidden)patch.text=$('#editText').value;
     if(!$('#editExpectedRow').hidden)patch.expected=$('#editExpected').value;
     if(!$('#editWaitRow').hidden)patch.ms=Number($('#editWait').value);
+    if(!$('#editLogicRow').hidden){
+      if(!$('#editTimesRow').hidden)patch.times=$('#editTimes').value;
+      if(!$('#editLoopRow').hidden){patch.until=$('#editUntil').value==='true';patch.maxLoops=$('#editMaxLoops').value;}
+      if(!$('#editCondWaitRow').hidden)patch.waitMs=Math.round(Number($('#editCondWait').value)*1000);
+      if(!$('#editMessageRow').hidden)patch.message=$('#editMessage').value;
+    }
     if(!$('#editAdbRow').hidden){patch.commandArgs=JSON.parse($('#editAdbArgs').value);patch.timeoutMs=Number($('#editAdbTimeout').value)*1000;}
     if($('#editLocator').value.trim())patch.parts=JSON.parse($('#editLocator').value);
     steps=editStep(steps,editingStep,patch);$('#stepEditor').close();$('#editText').value='';renderSteps();regenerate();
@@ -1224,6 +1258,53 @@ $('#btnMore').onclick = (ev) => {
 };
 $('#btnDebug').onclick = async () => { try { const r = await api('/api/debug', {}); toast('Saved: ' + r.file); } catch (e) { toast(e.message, true); } };
 $('#btnSleep').onclick = () => addStep({ type: 'sleep', title: '', args: { ms: 1500 } });
+
+// ---------- logic: If / Else, Repeat, Exit loop, Fail ----------
+// The control selected with Inspect, as a condition target. null (with a message) when there is none.
+function conditionTarget() {
+  const n = selectedNode();
+  if (!n?.target?.parts || n.target.kind === 'coordinate' || n._web) { toast('Select a control on the phone with Inspect first: the condition checks that control. Controls without an id, label or text cannot be checked.', true); return null; }
+  return n;
+}
+// Asks for the condition of a step, then calls done(args, target, title).
+function chooseCondition(n, x, y, done) {
+  const count = n.identifier ? S.nodes.filter((o) => o.identifier === n.identifier).length : 0;
+  popMenu({ clientX: x - 8, clientY: y - 8 }, 'When "' + titleOf(n) + '"...', conditionChoices(n, count).map(([label, c]) => [label, () => {
+    const args = { assertion: c.assertion };
+    if (c.ask) { const v = prompt(c.ask); if (!v) return; args.expected = v; } else if (c.expected !== undefined) args.expected = c.expected;
+    const target = c.byId ? { ...structuredClone(n.target), expr: 'screen.getByTestId(' + JSON.stringify(n.identifier) + ')', parts: { by: 'id', value: n.identifier } } : structuredClone(n.target);
+    done(args, target, titleOf(n));
+  }]));
+}
+// Puts a new If / Repeat block either around existing steps or at the end (then record the steps that go inside).
+function addBlock(start) {
+  let range = null;
+  if (steps.length) {
+    const answer = prompt('Put steps you already recorded inside this block? Enter their numbers, for example 3-5.\nLeave empty to record the steps next, then add End.', '');
+    if (answer === null) return;
+    try { range = parseRange(answer, steps); } catch (error) { return toast(error.message, true); }
+  }
+  start.screen ||= screenOf(S);
+  steps = insertBlock(steps, start, range, start.screen);
+  if (!range) steps.pop(); // recording continues inside the block; End is added from the Logic menu
+  showNewest(start); regenerate();
+  toast(range ? `Steps ${range.from}-${range.to} are now inside the block.` : 'Now record the steps that go inside, then choose Logic > End.');
+}
+$('#btnLogic').onclick = (ev) => {
+  const r = ev.currentTarget.getBoundingClientRect(), x = r.left, y = r.bottom + 4;
+  const withCondition = (fn) => () => { const n = conditionTarget(); if (n) chooseCondition(n, x, y, fn); };
+  popMenu({ clientX: x - 8, clientY: y - 8 }, 'Add logic', [
+    ['If... (selected control)', withCondition((args, target, title) => { const wait = prompt('Wait for the condition up to how many seconds? (0 = check once)', '1'); if (wait === null) return; addBlock({ type: 'if', title, target, args: { ...args, waitMs: Math.round(Math.max(0, Number(wait) || 0) * 1000) } }); })],
+    ['Else if... (selected control)', withCondition((args, target, title) => addStep({ type: 'else_if', title, target, args: { ...args, waitMs: 0 } }))],
+    ['Else', () => addStep({ type: 'else', title: '', args: {} })],
+    ['Repeat N times...', () => { const t = prompt('Repeat how many times? (1-500)', '2'); if (t === null) return; const times = Number(t); if (!Number.isInteger(times) || times < 1 || times > 500) return toast('Enter a whole number from 1 to 500.', true); addBlock({ type: 'repeat', title: '', args: { times } }); }],
+    ['Repeat while... (selected control)', withCondition((args, target, title) => { const m = prompt('Fail the test after how many passes? (1-500)', '20'); if (m === null) return; addBlock({ type: 'repeat_while', title, target, args: { ...args, until: false, maxLoops: Math.min(500, Math.max(1, Math.round(Number(m)) || 20)), waitMs: 1000 } }); })],
+    ['Repeat until... (selected control)', withCondition((args, target, title) => { const m = prompt('Fail the test after how many passes? (1-500)', '20'); if (m === null) return; addBlock({ type: 'repeat_while', title, target, args: { ...args, until: true, maxLoops: Math.min(500, Math.max(1, Math.round(Number(m)) || 20)), waitMs: 1000 } }); })],
+    ['Exit loop', () => addStep({ type: 'break', title: '', args: {} })],
+    ['Fail with message...', () => { const msg = prompt('The test fails with this message', 'Unexpected screen'); if (msg && msg.trim()) addStep({ type: 'fail', title: '', args: { message: msg.trim().slice(0, 500) } }); }],
+    ['End (closes the open If / Repeat)', () => addStep({ type: 'end', title: '', args: {} })],
+  ]);
+};
 $('#btnUndo').onclick = () => { steps.pop(); renderSteps(); regenerate(); };
 $('#btnClear').onclick = () => { if (!steps.length || confirm('Remove all recorded steps?')) { steps = []; assets = []; scenarios = undefined; renderSteps(); regenerate(); } };
 $('#btnNewFile').onclick = () => {

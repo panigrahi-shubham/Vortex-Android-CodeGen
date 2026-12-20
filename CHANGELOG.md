@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add **Logic ▾** to the recorder: If / Else if / Else / End, Repeat N times, Repeat while / until with a pass limit, Exit loop, and Fail with message. Conditions check a recorded control (visible, enabled, checked, selected, text, contains, count) and wait up to the chosen time. A missing control counts as false.
+- Indent steps inside blocks, wrap existing steps in a block by number range, and edit counts, limits, waits and messages in the step editor. Recording review and saving reject unclosed blocks, an Else outside an If, and an Exit loop outside a Repeat.
+- Export logic as nested `if` / `for` blocks in Plain and POM. A loop that reaches its pass limit fails with the step number and the condition. Step comments stay inside branches, so benchmark timing still works.
+
 - Fit the phone, the control inspector and the recording in one window. The phone frame is blue when a click only inspects and amber when it acts on the phone.
 - Make step cards shorter: less-used settings are under **Options**, which opens by itself when a new step has suggested checks.
 - Rank locators faster on large screens, with the same results, and call the Mobilecli program directly instead of through its Node launcher.

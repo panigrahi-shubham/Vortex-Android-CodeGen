@@ -13,8 +13,8 @@
 
 import { readFileSync } from 'node:fs';
 import { afterScreen, camel, dataKey, PageRegistry, pascal, type MethodKind, type PagePlan, type PageLocator } from '../../model/pages.ts';
-import { describeEvent, isCoordinateEvent, swipeGeometry, type GeneratedFile, type GenerationIssue } from '../../model/output.ts';
-import { validateScenarios } from '../../model/recording.ts';
+import { describeCondition, describeEvent, isCoordinateEvent, swipeGeometry, type GeneratedFile, type GenerationIssue } from '../../model/output.ts';
+import { DEFAULT_CONDITION_WAIT_MS, DEFAULT_LOOP_LIMIT, isControl, validateBlocks, validateScenarios } from '../../model/recording.ts';
 import type { AssertionKind, LocatorParts, RecordedEvent, Recording, WebViewRef } from '../../model/recording.ts';
 import { validateAdbArgs, adbTransportArgs, adbTimeout } from '../../../public/adb-tools.js';
 
@@ -125,7 +125,7 @@ interface Ctx {
   size: { width: number; height: number } | null;
   issues: GenerationIssue[];
   variant: 'plain' | 'pom';
-  uses: Set<'tapOrAt' | 'secret' | 'sleep' | 'webLocator' | 'coordinateGuard' | 'adbCommand' | 'visualTap'>;
+  uses: Set<'tapOrAt' | 'secret' | 'sleep' | 'webLocator' | 'coordinateGuard' | 'adbCommand' | 'visualTap' | 'condition'>;
   /** Wait limit (ms) carried over from a slow screen until the next element action; 0 = runner default. */
   wait: number;
   /** The spec uses `id(...)` outside page objects (WebView selection by resource-id). */
@@ -397,15 +397,118 @@ function nativeEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
 
 const webKey = (e: RecordedEvent) => (e.context === 'WEBVIEW' ? JSON.stringify([e.webview?.testId ?? null, e.webview?.index ?? 0, e.webview?.url ?? null]) : null);
 
+// ---- control flow ---------------------------------------------------------------------------
+
+/** A condition is true when its check passes within `waitMs`; a missing element counts as false, never as a failure. */
+const CONDITION_HELPER = [
+  '// Control flow: true when the check passes within waitMs. A missing element counts as false.',
+  'async function vortexCondition(check: () => Promise<boolean>, waitMs: number): Promise<boolean> {',
+  '  const end = Date.now() + waitMs;',
+  '  for (;;) {',
+  '    try {',
+  '      if (await check()) return true;',
+  '    } catch {',
+  '      // the element is not on screen (yet)',
+  '    }',
+  '    if (Date.now() >= end) return false;',
+  '    await new Promise((resolve) => setTimeout(resolve, 250));',
+  '  }',
+  '}',
+];
+
+/** `vortexCondition(...)` call for a condition step, or `false` (with an issue) when it cannot be generated. */
+function conditionExpr(e: RecordedEvent, ctx: Ctx, S: Style): string {
+  const issue = (message: string) => ctx.issues.push({ framework: 'mobilewright', variant: ctx.variant, step: e.seq, message });
+  const L = S.loc(e.screen.name, e.target?.parts ?? null, e.title);
+  if (!('code' in L)) {
+    issue(`condition: ${'error' in L ? L.error : 'this condition needs an element locator'}`);
+    return 'false';
+  }
+  const l = L.code;
+  const x = e.check?.expected;
+  const visible = `(await ${l}.isVisible())`;
+  let check: string;
+  switch (e.check?.kind) {
+    case 'visible': check = `${l}.isVisible()`; break;
+    case 'hidden': check = `!${visible}`; break;
+    case 'enabled': check = `${visible} && (await ${l}.isEnabled())`; break;
+    case 'disabled': check = `${visible} && !(await ${l}.isEnabled())`; break;
+    case 'checked': check = `${visible} && (await ${l}.isChecked())`; break;
+    case 'unchecked': check = `${visible} && !(await ${l}.isChecked())`; break;
+    case 'selected': check = `${visible} && (await ${l}.isSelected())`; break;
+    case 'unselected': check = `${visible} && !(await ${l}.isSelected())`; break;
+    case 'text': check = `${visible} && (await ${l}.getText()) === ${ts(String(x ?? ''))}`; break;
+    case 'contains': check = `${visible} && (await ${l}.getText()).includes(${ts(String(x ?? ''))})`; break;
+    case 'count': check = `(await ${l}.count()) === ${Number(x)}`; break;
+    default:
+      issue('condition: choose what to check');
+      return 'false';
+  }
+  ctx.uses.add('condition');
+  const wait = e.action.waitMs ?? DEFAULT_CONDITION_WAIT_MS;
+  const fn = check.startsWith(`${l}.`) ? `() => ${check}` : `async () => ${check}`;
+  return `await vortexCondition(${fn}, ${wait})`;
+}
+
+/** Statements for one control step. `open` lines raise the indent after them; `close` lines lower it before them. */
+function controlLines(e: RecordedEvent, ctx: Ctx, S: Style, loopDepth: number): { close: boolean; lines: string[]; open: boolean; inner?: string[] } {
+  const n = e.seq;
+  const note = `// ${n}. ${oneLine(describeEvent(e))}`;
+  const a = e.action;
+  const pass = `pass${loopDepth + 1}`;
+  switch (a.type) {
+    case 'if':
+      return { close: false, lines: [note, `if (${conditionExpr(e, ctx, S)}) {`], open: true };
+    // Step comments of Else / Else if go inside the new branch: benchmark copies insert a timing mark before each step comment.
+    case 'else_if':
+      return { close: true, lines: [`} else if (${conditionExpr(e, ctx, S)}) {`], open: true, inner: [note] };
+    case 'else':
+      return { close: true, lines: ['} else {'], open: true, inner: [note] };
+    case 'end':
+      return { close: true, lines: ['}'], open: false };
+    case 'repeat':
+      return { close: false, lines: [note, `for (let ${pass} = 1; ${pass} <= ${a.times ?? 2}; ${pass}++) {`], open: true };
+    case 'repeat_while': {
+      const max = a.maxLoops ?? DEFAULT_LOOP_LIMIT;
+      const cond = conditionExpr(e, ctx, S);
+      const stop = a.until ? `if (${cond}) break;` : `if (!(${cond})) break;`;
+      const what = `${e.title ? `"${oneLine(e.title)}" ` : ''}${describeCondition(e)}`;
+      const msg = `Step ${n}: stopped after ${max} passes because ${what} ${a.until ? 'never became true' : 'stayed true'}.`;
+      return { close: false, lines: [note, `for (let ${pass} = 0; ; ${pass}++) {`], open: true,
+        inner: [stop, `if (${pass} === ${max}) throw new Error(${ts(msg)});`] };
+    }
+    case 'break':
+      return { close: false, lines: [note, 'break;'], open: false };
+    case 'fail':
+      return { close: false, lines: [note, `throw new Error(${ts(`Step ${n}: ${a.message ?? 'failed'}`)});`], open: false };
+    default:
+      return { close: false, lines: [], open: false };
+  }
+}
+
 function body(rec: Recording, ctx: Ctx, S: Style): string[] {
+  validateBlocks(rec.events);
   const lines: string[] = [];
+  let depth = 0;
+  const loops: boolean[] = []; // per open block: true for a loop
+  const pad = () => '  '.repeat(depth);
+  const push = (l: string) => lines.push(l ? pad() + l : '');
   const evs = rec.events;
   for (let k = 0; k < evs.length; ) {
+    if (isControl(evs[k].action.type)) {
+      const c = controlLines(evs[k], ctx, S, loops.filter(Boolean).length);
+      if (c.close) { depth--; loops.pop(); }
+      c.lines.forEach(push);
+      if (c.open) { depth++; loops.push(evs[k].action.type === 'repeat' || evs[k].action.type === 'repeat_while'); }
+      (c.inner ?? []).forEach(push);
+      k++;
+      continue;
+    }
     const key = webKey(evs[k]);
     if (!key) {
       for (const l of eventLines(evs[k], ctx, S).flatMap((x) => x.split('\n'))) {
-        if (lines[lines.length - 1] === l && l.startsWith('await expect(')) continue; // identical consecutive checks only
-        lines.push(l);
+        if (lines[lines.length - 1] === pad() + l && l.startsWith('await expect(')) continue; // identical consecutive checks only
+        push(l);
       }
       k++;
       continue;
@@ -413,7 +516,7 @@ function body(rec: Recording, ctx: Ctx, S: Style): string[] {
     // a run of steps in the same WebView: one page attach, in its own block
     const first = evs[k];
     const block: string[] = [];
-    while (k < evs.length && webKey(evs[k]) === key) {
+    while (k < evs.length && !isControl(evs[k].action.type) && webKey(evs[k]) === key) {
       for (const l of eventLines(evs[k], ctx, S).flatMap((x) => x.split('\n'))) {
         if (block[block.length - 1] === l && !l.startsWith('//')) continue;
         block.push(l);
@@ -430,7 +533,7 @@ function body(rec: Recording, ctx: Ctx, S: Style): string[] {
           `if (inspectedPageUrl.protocol !== ${ts(expected.protocol)} || inspectedPageUrl.origin !== ${ts(expected.origin)} || inspectedPageUrl.pathname !== ${ts(expected.pathname)}) throw new Error('WebView page differs from the recorded page. Inspect and record the intended context again.');`);
       } catch { ctx.issues.push({ framework: 'mobilewright', variant: ctx.variant, step: first.seq, message: 'Recorded WebView URL is invalid. Inspect the page again.' }); }
     }
-    lines.push(`// WebView${w?.title ? `: ${oneLine(w.title)}` : ''}${w?.url ? ` (${oneLine(w.url)})` : ''}`, '{', `  const web = await ${webViewExpr(w, ctx.pkg)}.page();`, ...identityGuard.map(l => '  ' + l), ...S.webOpen(block).map((l) => '  ' + l), ...block.map((l) => (l ? '  ' + l : '')), '}');
+    [`// WebView${w?.title ? `: ${oneLine(w.title)}` : ''}${w?.url ? ` (${oneLine(w.url)})` : ''}`, '{', `  const web = await ${webViewExpr(w, ctx.pkg)}.page();`, ...identityGuard.map(l => '  ' + l), ...S.webOpen(block).map((l) => '  ' + l), ...block.map((l) => (l ? '  ' + l : '')), '}'].forEach(push);
   }
   return lines;
 }
@@ -615,6 +718,7 @@ export function generateMobilewrightPlain(rec: Recording, o: MwOptions): { files
   if (ctx.uses.has('secret')) out.push(...SECRET, '');
   if (ctx.uses.has('webLocator')) out.push(...WEB_LOCATOR, '');
   if (ctx.uses.has('adbCommand')) out.push(...ADB_HELPER, '');
+  if (ctx.uses.has('condition')) out.push(...CONDITION_HELPER, '');
   out.push(testDefinition(rec, 'device, screen', b), '');
   return {
     files: [{ path: `mobilewright/plain/${o.caseSlug}.test.ts`, content: out.join('\n'), framework: 'mobilewright', variant: 'plain', role: 'entry' },
@@ -843,6 +947,7 @@ export function generateMobilewrightPom(rec: Recording, o: MwOptions): { files: 
   if (dataNames.length) imports.push(`import { ${dataNames.join(', ')} } from '../${dataFile}';`);
   const spec = [...header(rec, 'POM', o.size), ...imports, '', 'test.use({ autoAppLaunch: false });', ''];
   if(ctx.uses.has('adbCommand'))spec.push(...ADB_HELPER,'');
+  if (ctx.uses.has('condition')) spec.push(...CONDITION_HELPER, '');
   const fixtures = ['device', ...(usesScreen ? ['screen'] : []), ...used.map(pageVar)];
   if (rec.scenarios && ctx.uses.has('secret')) spec.push(...SECRET, '');
   spec.push(testDefinition(rec, fixtures.join(', '), b), '');

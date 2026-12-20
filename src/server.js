@@ -499,7 +499,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': MIME['.html'] });
       return res.end(fs.readFileSync(path.join(ROOT, 'public', 'index.html')));
     }
-    if (req.method === 'GET' && ['/webview-panel.js', '/scenario-editor.js'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/webview-panel.js', '/scenario-editor.js', '/logic-tools.js'].includes(url.pathname)) {
       res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' });
       return res.end(fs.readFileSync(path.join(ROOT, 'public', path.basename(url.pathname))));
     }
