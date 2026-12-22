@@ -190,6 +190,7 @@ export function generate(steps, { name = 'recorded flow', bundleId = 'com.yourna
     out.push('  };');
     out.push('');
   }
+  out.push('  await device.terminateApp(bundleId); // start from a freshly opened app');
   out.push('  await device.launchApp(bundleId);');
   out.push('  try {');
   if (!body.length) out.push('    // no steps recorded yet');

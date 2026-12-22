@@ -128,3 +128,51 @@ export function actionSampleSteps(o: { appiumOnly?: boolean; activityExpected?: 
 export function actionSampleRecording(o: { appiumOnly?: boolean; activityExpected?: string; name?: string } = {}): Recording {
   return fromUiSteps(actionSampleSteps(o), { id: 'rec-actions-0001', name: o.name ?? 'more actions', module: 'actions', appPackage: PKG, serial: 'mock-device', screen: { width: 1080, height: 2400 }, createdAt: '2026-10-31T10:00:00.000Z', version: 'test' });
 }
+
+/**
+ * A flow with control steps on the sample screens: If / Else if / Else, Repeat N times,
+ * Repeat while (left through Exit loop) and Fail. The sample's role badge reads 'Role: SELLER', so by default the If branch runs.
+ */
+export function controlSampleSteps(o: { roleCheck?: string } = {}): UiStep[] {
+  const home = load('home.json');
+  const prod = load('products.json');
+  const role = byId(home, 'home_role_badge_text').target;
+  const search = byId(home, 'home_search_input').target;
+  const products = byId(home, 'home_my_products_button').target;
+  const rows = prod.filter((n) => n.identifier === `${PKG}:id/myproduct_row_card`).length;
+  return [
+    { type: 'if', title: 'Role', target: role, args: { assertion: 'contains', expected: o.roleCheck ?? 'SELLER', waitMs: 500 }, screen: HOME },
+    { type: 'tap', title: 'My Products', target: products, mode: 'name', pre: true, x: 285, y: 233, screen: HOME, screenAfter: PRODUCTS },
+    { type: 'assert', title: 'rows', target: { kind: 'testId', parts: { by: 'id', value: `${PKG}:id/myproduct_row_card` } }, args: { assertion: 'count', expected: rows }, screen: PRODUCTS },
+    { type: 'press', title: 'Back', args: { key: 'BACK' }, screen: PRODUCTS, screenAfter: HOME },
+    { type: 'else_if', title: 'Search', target: search, args: { assertion: 'visible', waitMs: 0 }, screen: HOME },
+    { type: 'fail', title: '', args: { message: 'Home opened without the seller role' }, screen: HOME },
+    { type: 'else', title: '', args: {}, screen: HOME },
+    { type: 'fail', title: '', args: { message: 'Home screen did not open' }, screen: HOME },
+    { type: 'end', title: '', args: {}, screen: HOME },
+    { type: 'repeat', title: '', args: { times: 2 }, screen: HOME },
+    { type: 'assert', title: 'Search', target: search, args: { assertion: 'visible' }, screen: HOME },
+    { type: 'end', title: '', args: {}, screen: HOME },
+    { type: 'repeat_while', title: 'Search', target: search, args: { assertion: 'visible', until: false, maxLoops: 3, waitMs: 0 }, screen: HOME },
+    { type: 'tap', title: 'My Products', target: products, mode: 'name', pre: true, x: 285, y: 233, screen: HOME, screenAfter: PRODUCTS },
+    { type: 'if', title: 'rows', target: { kind: 'testId', parts: { by: 'id', value: `${PKG}:id/myproduct_row_card` } }, args: { assertion: 'count', expected: rows, waitMs: 500 }, screen: PRODUCTS },
+    { type: 'press', title: 'Back', args: { key: 'BACK' }, screen: PRODUCTS, screenAfter: HOME },
+    { type: 'break', title: '', args: {}, screen: HOME },
+    { type: 'end', title: '', args: {}, screen: HOME },
+    { type: 'end', title: '', args: {}, screen: HOME },
+    { type: 'assert', title: 'Role', target: role, args: { assertion: 'visible' }, screen: HOME },
+  ];
+}
+
+export function controlSampleRecording(o: { roleCheck?: string; name?: string } = {}): Recording {
+  return fromUiSteps(controlSampleSteps(o), {
+    id: 'rec-control-0001',
+    name: o.name ?? 'control flow',
+    module: 'catalog',
+    appPackage: PKG,
+    serial: 'mock-device',
+    screen: { width: 1080, height: 2400 },
+    createdAt: '2026-12-20T10:00:00.000Z',
+    version: 'test',
+  });
+}

@@ -58,7 +58,34 @@ export function describeEvent(e: RecordedEvent): string {
     case 'wait_enabled': return `Wait until${t} is enabled`;
     case 'check_activity': return `Check the screen is ${a.activity ?? ''}`.trim();
     case 'checkpoint': return `Screenshot checkpoint "${a.name ?? 'checkpoint'}"`;
+    case 'if': return `If${t} ${describeCondition(e)}`;
+    case 'else_if': return `Else if${t} ${describeCondition(e)}`;
+    case 'else': return 'Else';
+    case 'end': return 'End';
+    case 'repeat': return `Repeat ${a.times ?? 2} times`;
+    case 'repeat_while': return `Repeat ${a.until ? 'until' : 'while'}${t} ${describeCondition(e)} (at most ${a.maxLoops ?? 20} times)`;
+    case 'break': return 'Exit loop';
+    case 'fail': return `Fail: ${a.message ?? ''}`.trim();
     default: return a.type;
+  }
+}
+
+/** "is visible", "has text \"Paid\"", "count is 3" ... */
+export function describeCondition(e: RecordedEvent): string {
+  const x = e.check?.expected;
+  switch (e.check?.kind) {
+    case 'visible': return 'is visible';
+    case 'hidden': return 'is not visible';
+    case 'enabled': return 'is enabled';
+    case 'disabled': return 'is disabled';
+    case 'text': return `has text "${x ?? ''}"`;
+    case 'contains': return `contains "${x ?? ''}"`;
+    case 'checked': return 'is checked';
+    case 'unchecked': return 'is not checked';
+    case 'selected': return 'is selected';
+    case 'unselected': return 'is not selected';
+    case 'count': return `count is ${x ?? ''}`;
+    default: return '';
   }
 }
 

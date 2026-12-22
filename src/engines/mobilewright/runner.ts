@@ -23,7 +23,7 @@ import { journalBegin, journalEnd } from '../run-journal.ts';
 import { diagnoseFailure, type FailureDiagnosis } from '../../reports/diagnosis.ts';
 import { maskSecrets } from '../../reports/secrets.ts';
 
-export const MW_PINNED = '1.0.0';
+export const MW_PINNED = '1.3.0';
 
 export interface MobilewrightEnv {
   ok: boolean;
@@ -128,9 +128,22 @@ interface MobilecliDevice {
 
 /** Map ADB's transport serial to Mobilecli's device ID (which may be an AVD/device alias). */
 const execFileAsync = promisify(execFile);
+// Resolving the id spawns a Node process (~0.3-1 s). Back-to-back runs of the same device (benchmark
+// iterations, one run per scenario row) reuse a successful answer for a short time. Failures, mismatches
+// and unreachable-Mobilecli fallbacks are never cached, so they are always re-checked.
+const DEVICE_ID_TTL_MS = 15_000;
+const deviceIdCache = new Map<string, { id: string; at: number }>();
 async function mobilewrightDeviceId(projectDir: string, serial: string, expected: { model?: string | null; androidVersion?: string | null; type?: string | null }): Promise<string> {
+  const key = [projectDir, serial, expected.model ?? '', expected.androidVersion ?? '', expected.type ?? ''].join('\u0000');
+  const hit = deviceIdCache.get(key);
+  if (hit && Date.now() - hit.at < DEVICE_ID_TTL_MS) return hit.id;
+  const id = await resolveMobilewrightDeviceId(projectDir, serial, expected);
+  if (id.cached) deviceIdCache.set(key, { id: id.value, at: Date.now() });
+  return id.value;
+}
+async function resolveMobilewrightDeviceId(projectDir: string, serial: string, expected: { model?: string | null; androidVersion?: string | null; type?: string | null }): Promise<{ value: string; cached: boolean }> {
   const cli = path.join(projectDir, 'node_modules', 'mobilecli', 'index.js');
-  if (!fs.existsSync(cli)) return serial;
+  if (!fs.existsSync(cli)) return { value: serial, cached: false };
   let devices: MobilecliDevice[];
   try {
     const { stdout } = await execFileAsync(process.execPath, [cli, 'devices', '--platform', 'android'], {
@@ -141,17 +154,17 @@ async function mobilewrightDeviceId(projectDir: string, serial: string, expected
   } catch {
     // Preserve the previous behavior if Mobilecli cannot be queried; its normal
     // allocation error will then explain that the requested serial is absent.
-    return serial;
+    return { value: serial, cached: false };
   }
   const direct = devices.find((d) => d.id === serial && d.platform === 'android' && d.state === 'online');
-  if (direct) return direct.id;
+  if (direct) return { value: direct.id, cached: true };
   // An unrelated sole online device is not evidence that it is the selected ADB device.
   // Alias mapping needs at least the selected device's model; an exact serial match above does not.
   const candidates = devices.filter((d) => !!expected.model && d.platform === 'android' && d.state === 'online'
     && (!expected.model || d.model === expected.model)
     && (!expected.androidVersion || d.version === expected.androidVersion)
     && (!expected.type || d.type === expected.type));
-  if (candidates.length === 1) return candidates[0].id;
+  if (candidates.length === 1) return { value: candidates[0].id, cached: true };
   if (candidates.length === 0) {
     throw new RunError('MOBILEWRIGHT_DEVICE_MISMATCH', 409,
       `MobileWright cannot identify the selected ADB device ${serial}${expected.model ? ` (${expected.model})` : ''}. Connect it to Mobilecli or select a matching online Android device.`,

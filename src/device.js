@@ -1,6 +1,7 @@
 import { execFile, exec } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { parseTree, appNodes } from './tree.js';
 import { validateAdbArgs, adbTransportArgs, adbTimeout } from '../public/adb-tools.js';
 
@@ -15,6 +16,22 @@ function run(file, args, opts = {}) {
       } else resolve(stdout);
     });
   });
+}
+
+// Mobilecli ships as a Node launcher around a native binary. Calling the binary directly saves one Node
+// start-up per screen read; the launcher stays the fallback when the binary cannot be located.
+export function mobilecliCommand(entry) {
+  const platform = { linux: 'linux', darwin: 'darwin', win32: 'windows' }[process.platform];
+  const arch = { x64: 'amd64', arm64: 'arm64' }[process.arch];
+  if (platform && arch) {
+    const name = `mobilecli-${platform}-${arch}`;
+    try {
+      const pkg = createRequire(entry).resolve(`@mobilenext/${name}/package.json`);
+      const binary = path.join(path.dirname(pkg), platform === 'windows' ? `${name}.exe` : name);
+      if (fs.existsSync(binary)) return { file: binary, prefix: [] };
+    } catch { /* not installed next to this launcher */ }
+  }
+  return { file: process.execPath, prefix: [entry] };
 }
 
 function sh(cmd) {
@@ -63,6 +80,7 @@ export async function createRealDevice({ serial, mobilecliDevice = '', treeCmd =
   }
   const adb = (args, options) => run('adb', ['-s', serial, ...args], options);
   const exclusive = makeLock();
+  const cli = mobilecli && treeCmd === 'mobilecli dump ui' ? mobilecliCommand(mobilecli) : null;
   let useMobilecli = treeSource !== 'uiautomator';
   let source = useMobilecli ? 'mobilecli' : 'uiautomator';
 
@@ -83,8 +101,8 @@ export async function createRealDevice({ serial, mobilecliDevice = '', treeCmd =
       exclusive(async () => {
         if (useMobilecli) {
           try {
-            const raw = mobilecli && treeCmd === 'mobilecli dump ui'
-              ? await run(process.execPath, [mobilecli, 'dump', 'ui', '--device', mobilecliDevice||serial])
+            const raw = cli
+              ? await run(cli.file, [...cli.prefix, 'dump', 'ui', '--device', mobilecliDevice||serial])
               : await sh(treeCmd);
             const nodes = parseTree(raw);
             if (nodes.length) {

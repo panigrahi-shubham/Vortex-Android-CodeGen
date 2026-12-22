@@ -15,10 +15,22 @@ export const RECORDING_VERSION = 2;
 export type ActionType =
   | 'tap' | 'longpress' | 'doubletap' | 'swipe' | 'type' | 'type_focused' | 'adb_command' | 'scroll_to' | 'press' | 'wait_visible' | 'wait_hidden' | 'sleep' | 'assert'
   // Milestone 5
-  | 'clear' | 'hide_keyboard' | 'launch_app' | 'close_app' | 'deep_link' | 'wait_enabled' | 'check_activity' | 'checkpoint';
-export const ACTION_TYPES: ActionType[] = ['tap', 'longpress', 'doubletap', 'swipe', 'type', 'type_focused', 'adb_command', 'scroll_to', 'press', 'wait_visible', 'wait_hidden', 'sleep', 'assert', 'clear', 'hide_keyboard', 'launch_app', 'close_app', 'deep_link', 'wait_enabled', 'check_activity', 'checkpoint'];
+  | 'clear' | 'hide_keyboard' | 'launch_app' | 'close_app' | 'deep_link' | 'wait_enabled' | 'check_activity' | 'checkpoint'
+  // Control flow: flat block markers (like Selenium IDE), nested by validateBlocks and the generators.
+  | ControlType;
+export type ControlType = 'if' | 'else_if' | 'else' | 'end' | 'repeat' | 'repeat_while' | 'break' | 'fail';
+export const CONTROL_TYPES: ControlType[] = ['if', 'else_if', 'else', 'end', 'repeat', 'repeat_while', 'break', 'fail'];
+/** Control steps whose condition reads an element. */
+export const CONDITION_TYPES: ControlType[] = ['if', 'else_if', 'repeat_while'];
+export const isControl = (type: string): type is ControlType => (CONTROL_TYPES as string[]).includes(type);
+export const ACTION_TYPES: ActionType[] = ['tap', 'longpress', 'doubletap', 'swipe', 'type', 'type_focused', 'adb_command', 'scroll_to', 'press', 'wait_visible', 'wait_hidden', 'sleep', 'assert', 'clear', 'hide_keyboard', 'launch_app', 'close_app', 'deep_link', 'wait_enabled', 'check_activity', 'checkpoint', ...CONTROL_TYPES];
 /** Steps that act on an element and therefore need a locator. */
-export const NEEDS_TARGET: ActionType[] = ['tap', 'longpress', 'doubletap', 'type', 'scroll_to', 'wait_visible', 'wait_hidden', 'assert', 'clear', 'wait_enabled'];
+export const NEEDS_TARGET: ActionType[] = ['tap', 'longpress', 'doubletap', 'type', 'scroll_to', 'wait_visible', 'wait_hidden', 'assert', 'clear', 'wait_enabled', 'if', 'else_if', 'repeat_while'];
+/** Limits that keep a recorded loop from running for ever. */
+export const MAX_LOOPS = 500;
+export const DEFAULT_LOOP_LIMIT = 20;
+export const DEFAULT_CONDITION_WAIT_MS = 1000;
+export const MAX_CONDITION_WAIT_MS = 60_000;
 export type AssertionKind = 'visible' | 'hidden' | 'enabled' | 'disabled' | 'text' | 'contains' | 'checked' | 'unchecked' | 'selected' | 'unselected' | 'count';
 
 /**
@@ -111,6 +123,16 @@ export interface RecordedEvent {
     commandArgs?: string[];
     secretIndex?: number;
     timeoutMs?: number;
+    /** repeat: how many times the block runs. */
+    times?: number;
+    /** repeat_while: the most passes before the test fails instead of looping on. */
+    maxLoops?: number;
+    /** repeat_while: true = repeat UNTIL the condition holds, false = WHILE it holds. */
+    until?: boolean;
+    /** if / else_if / repeat_while: how long the condition may take to become true. */
+    waitMs?: number;
+    /** fail: the message the test fails with. */
+    message?: string;
   };
   target: EventTarget | null;
   /** Where the user clicked; used by coordinate fallback. */
@@ -267,6 +289,7 @@ export function fromUiSteps(steps: UiStep[], meta: RecordingMeta): Recording {
         ...(a.url !== undefined ? { url: String(a.url) } : {}),
         ...(a.activity !== undefined ? { activity: String(a.activity) } : {}),
         ...(a.name !== undefined ? { name: String(a.name) } : {}),
+        ...controlFields(st.type, a, i),
       },
       target: t
         ? {
@@ -283,7 +306,7 @@ export function fromUiSteps(steps: UiStep[], meta: RecordingMeta): Recording {
       tapStyle: st.context === 'WEBVIEW' ? 'name' : st.mode ?? (t?.kind === 'coordinate' ? 'coord' : 'both'),
       preCheck: st.pre !== false,
       input: ['type','type_focused'].includes(st.type)||st.type==='adb_command'&&secretEnv ? (secretEnv ? { secretEnv, ...(st.dataKey ? { dataKey: st.dataKey } : {}) } : { text: String(a.text ?? ''), ...(st.dataKey ? { dataKey: st.dataKey } : {}) }) : null,
-      check: st.type === 'assert' ? { kind: String(a.assertion) as AssertionKind, ...(a.expected !== undefined ? { expected: a.expected as string | number } : {}) } : null,
+      check: st.type === 'assert' || (CONDITION_TYPES as string[]).includes(st.type) ? { kind: String(a.assertion) as AssertionKind, ...(a.expected !== undefined ? { expected: a.expected as string | number } : {}) } : null,
       post: accepted.map((s) => toAssertion(s, 'suggested')),
       suggestions: rejected.map((s) => toAssertion(s, 'suggested')),
       observations: { settleMs: Number.isFinite(st.settleMs) ? st.settleMs! : null },
@@ -309,8 +332,81 @@ export function fromUiSteps(steps: UiStep[], meta: RecordingMeta): Recording {
     events,
     migratedFrom: null,
   };
+  validateBlocks(recording.events);
   validateScenarios(recording);
   return recording;
+}
+
+const CONDITION_KINDS: AssertionKind[] = ['visible', 'hidden', 'enabled', 'disabled', 'text', 'contains', 'checked', 'unchecked', 'selected', 'unselected', 'count'];
+const wholeNumber = (v: unknown, min: number, max: number, what: string, step: number): number => {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < min || n > max) throw new RecordingError(`Step ${step}: ${what} must be a whole number from ${min} to ${max}.`);
+  return n;
+};
+
+/** Validated extra fields of a control step, read from the UI step's args. */
+function controlFields(type: string, a: Record<string, unknown>, i: number): Partial<RecordedEvent['action']> {
+  const step = i + 1;
+  switch (type) {
+    case 'repeat':
+      return { times: wholeNumber(a.times ?? 2, 1, MAX_LOOPS, 'Repeat count', step) };
+    case 'repeat_while':
+      return { until: a.until === true, maxLoops: wholeNumber(a.maxLoops ?? DEFAULT_LOOP_LIMIT, 1, MAX_LOOPS, 'Maximum passes', step),
+        waitMs: wholeNumber(a.waitMs ?? DEFAULT_CONDITION_WAIT_MS, 0, MAX_CONDITION_WAIT_MS, 'Condition wait (ms)', step) };
+    case 'if':
+    case 'else_if':
+      return { waitMs: wholeNumber(a.waitMs ?? DEFAULT_CONDITION_WAIT_MS, 0, MAX_CONDITION_WAIT_MS, 'Condition wait (ms)', step) };
+    case 'fail': {
+      const message = String(a.message ?? '').trim();
+      if (!message || message.length > 500) throw new RecordingError(`Step ${step}: a Fail step needs a message of up to 500 characters.`);
+      return { message };
+    }
+    default:
+      return {};
+  }
+}
+
+/**
+ * Checks that control steps form proper blocks, with messages a tester can act on:
+ * every If and Repeat has an End, Else / Else if follow an If, Break is inside a Repeat,
+ * and every condition names an element and a supported check.
+ */
+export function validateBlocks(events: RecordedEvent[]): void {
+  const open: { type: 'if' | 'loop'; seq: number; sawElse: boolean }[] = [];
+  const label: Record<string, string> = { if: 'If', else_if: 'Else if', else: 'Else', end: 'End', repeat: 'Repeat', repeat_while: 'Repeat while/until', break: 'Exit loop', fail: 'Fail' };
+  for (const e of events) {
+    const t = e.action.type;
+    if (!isControl(t)) continue;
+    const n = e.seq;
+    if ((CONDITION_TYPES as string[]).includes(t)) {
+      if (!e.target?.parts) throw new RecordingError(`Step ${n}: ${label[t]} needs an element to check. Select a control on the screen, then add the step again.`);
+      if (e.context === 'WEBVIEW') throw new RecordingError(`Step ${n}: ${label[t]} conditions work on app controls. Pick the control from the phone screen, not the WebView DOM inspector.`);
+      const kind = e.check?.kind;
+      if (!kind || !CONDITION_KINDS.includes(kind)) throw new RecordingError(`Step ${n}: choose what ${label[t]} checks (visible, hidden, text, count...).`);
+      if (kind === 'count' && (!Number.isInteger(Number(e.check?.expected)) || Number(e.check?.expected) < 0)) throw new RecordingError(`Step ${n}: a count condition needs a whole number.`);
+      if ((kind === 'text' || kind === 'contains') && typeof e.check?.expected !== 'string') throw new RecordingError(`Step ${n}: a text condition needs the expected text.`);
+    }
+    const top = open[open.length - 1];
+    switch (t) {
+      case 'if': open.push({ type: 'if', seq: n, sawElse: false }); break;
+      case 'repeat': case 'repeat_while': open.push({ type: 'loop', seq: n, sawElse: false }); break;
+      case 'else_if': case 'else':
+        if (!top || top.type !== 'if') throw new RecordingError(`Step ${n}: ${label[t]} must come after an If (and before its End).`);
+        if (top.sawElse) throw new RecordingError(`Step ${n}: ${label[t]} cannot follow the Else of the If at step ${top.seq}. Put Else last.`);
+        if (t === 'else') top.sawElse = true;
+        break;
+      case 'end':
+        if (!top) throw new RecordingError(`Step ${n}: this End has no If or Repeat to close. Remove it or add the If/Repeat above.`);
+        open.pop();
+        break;
+      case 'break':
+        if (!open.some((b) => b.type === 'loop')) throw new RecordingError(`Step ${n}: Exit loop only works inside a Repeat block.`);
+        break;
+      default: break;
+    }
+  }
+  const unclosed = open[open.length - 1];
+  if (unclosed) throw new RecordingError(`Step ${unclosed.seq}: this ${unclosed.type === 'if' ? 'If' : 'Repeat'} has no End. Add an End step after the steps it should contain.`);
 }
 
 /** Back to the UI's step objects, so a saved recording can be reopened, edited and regenerated. */
@@ -331,6 +427,11 @@ export function toUiSteps(rec: Recording): UiStep[] {
     if (a.url !== undefined) args.url = a.url;
     if (a.activity !== undefined) args.activity = a.activity;
     if (a.name !== undefined) args.name = a.name;
+    if (a.times !== undefined) args.times = a.times;
+    if (a.maxLoops !== undefined) args.maxLoops = a.maxLoops;
+    if (a.until !== undefined) args.until = a.until;
+    if (a.waitMs !== undefined) args.waitMs = a.waitMs;
+    if (a.message !== undefined) args.message = a.message;
     if (e.input?.text !== undefined) args.text = e.input.text;
     if (e.check) {
       args.assertion = e.check.kind;
@@ -415,6 +516,7 @@ export function validateRecording(r: Recording): Recording {
     if (e && e.webview === undefined) (e as RecordedEvent).webview = null;
   });
   if (problems.length) throw new RecordingError(`invalid recording: ${problems.join(', ')}`);
+  validateBlocks(r.events);
   validateScenarios(r);
   return r;
 }

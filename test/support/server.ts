@@ -15,7 +15,7 @@ export async function freePort(): Promise<number> {
   });
 }
 
-export async function startServer(stateDir: string, outDir: string, env: Record<string, string> = {}, extraArgs: string[] = ['--mock']) {
+export async function startServer(stateDir: string, outDir: string, env: Record<string, string> = {}, extraArgs: string[] = ['--mock', '--no-open']) {
   const port = await freePort();
   const child = spawn(process.execPath, [path.join(ROOT, 'src', 'server.js'), ...extraArgs, '--port', String(port), '--state-dir', stateDir, '--out', outDir], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
