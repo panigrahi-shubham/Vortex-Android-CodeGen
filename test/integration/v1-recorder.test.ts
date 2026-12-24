@@ -56,8 +56,8 @@ test('Quick type submits the entire value once, captures once, and stores only a
     });
     await page.goto(srv.base);await page.locator('#inspectList button').first().waitFor();
     const initialScreens=extraScreens;
-    await page.locator('#capturePolicy').selectOption('stable');
-    await page.locator('#modeQuickType').click();
+    await page.locator('#testSettings > summary').click();await page.locator('#capturePolicy').selectOption('stable');
+    await page.locator('#btnMore').click();await page.locator('#modeQuickType').click();
     await page.locator('#textInputValue').fill('1234');
     await page.locator('#textInputDlg button[value="submit"]').click();
     await page.waitForFunction("document.querySelectorAll('#steps .step').length===1");
@@ -86,7 +86,7 @@ test('keypad taps use the clicked point even when app controls overlap behind th
     });
     await page.goto(srv.base);
     await page.locator('#inspectList button').first().waitFor();
-    await page.locator('#modeKeypad').click();
+    await page.locator('#btnMore').click();await page.locator('#modeKeypad').click();
     assert.equal(await page.locator('#tapStyle').inputValue(),'coord');
     const box=await page.locator('#ov').boundingBox();assert.ok(box);
     await page.locator('#ov').click({position:{x:box.width/2,y:box.height*0.79}});
@@ -97,6 +97,8 @@ test('keypad taps use the clicked point even when app controls overlap behind th
     for(let n=0;n<30&&!data?.steps?.length;n++){await page.waitForTimeout(100);data=(await srv.api('/api/draft')).body.data;}
     assert.equal(data.steps[0].target.kind,'coordinate');assert.equal(data.steps[0].mode,'coord');
     assert.equal(data.steps[0].x,tapped.x);assert.equal(data.steps[0].y,tapped.y);
+    // choosing another mode goes back to recording taps by name
+    await page.locator('[data-mode="inspect"]').click();assert.equal(await page.locator('#tapStyle').inputValue(),'name');
     const generated=await srv.api('/api/project/preview',{steps:data.steps,name:'keypad',module:'regression',pkg:'com.yourname.tradehub',frameworks:['mobilewright'],mode:'plain'});
     assert.equal(generated.status,200);assert.ok(JSON.stringify(generated.body).includes(`screen.tap(${tapped.x}, ${tapped.y})`));
   }finally{await browser.close();await stopServer(srv.child);fs.rmSync(tmp,{recursive:true,force:true});}
@@ -150,14 +152,14 @@ test('v1 browser: record, edit, reorder, restore server draft, save and replay',
     await page.locator('#textInputValue').fill('steel');
     await page.locator('#textInputDlg button[value="submit"]').click();
     await page.waitForFunction("document.querySelectorAll('#steps .step').length===1");
-    await page.locator('[data-edit="0"]').click();await page.locator('#editText').fill('brass');
+    await page.locator('[data-more="0"]').click();await page.locator('[data-edit="0"]').click();await page.locator('#editText').fill('brass');
     await page.locator('#stepEditForm button[type="submit"]').click();
     assert.match(await page.locator('#steps').innerText(),/brass/);
     await page.locator('[data-duplicate="0"]').click();
-    await page.locator('[data-move="1"][data-offset="-1"]').click();
+    await page.locator('[data-more="1"]').click();await page.locator('[data-move="1"][data-offset="-1"]').click();
     await page.locator('[data-del="1"]').click();
     await page.locator('#inspectSearch').fill('home_search_input');await page.locator('#inspectList button').first().click();
-    await page.locator('[data-check-at="0"][data-side="after"]').click();
+    await page.locator('#step-0 .line [data-at]').click();await page.locator('[data-ins-check="0"]').click();
     await page.waitForFunction("document.querySelectorAll('#steps .step').length===2");
     for(let n=0;n<40;n++){const draft=await srv.api('/api/draft');if(draft.body.data?.steps?.length===2)break;await page.waitForTimeout(100);}
     assert.equal((await srv.api('/api/draft')).body.data.steps.length,2);
@@ -165,12 +167,42 @@ test('v1 browser: record, edit, reorder, restore server draft, save and replay',
     await page.locator('#btnRestore').click();
     await page.waitForFunction("document.querySelectorAll('#steps .step').length===2");
     await page.locator('#tname').fill('v1 browser edits');await page.locator('#tmodule').fill('v1');
-    await page.locator('#mode').selectOption('both');await page.locator('#btnSave').click();
+    await page.locator('#testSettings > summary').click();await page.locator('#mode').selectOption('both');await page.locator('#btnSave').click();
     await page.locator('[data-runnow="mobilewright"]').click();
     await page.waitForFunction("document.querySelector('#rResult')?.textContent?.includes('PASSED')",{},{timeout:45_000});
     assert.deepEqual(errors,[]);
     await page.locator('#runDlg button[data-close]').click();
     if(await page.locator('#saveDlg').evaluate((node:{open:boolean})=>node.open))await page.locator('#saveDlg button[data-close]').click();
     await page.screenshot({path:path.join(os.tmpdir(),'vortex-mobilewright-v1-ui.png'),fullPage:true});
+  }finally{await browser.close();await stopServer(srv.child);fs.rmSync(tmp,{recursive:true,force:true});fs.rmSync(out,{recursive:true,force:true});}
+});
+test('Run test saves the recording first, runs it, and does not save again when nothing changed', {timeout:90_000,skip:!pw||!project?'Requires VORTEX_PLAYWRIGHT and VORTEX_MOBILEWRIGHT_DIR; skipped, not passed':false},async()=>{
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'vortex-run-now-'));
+  const out=fs.mkdtempSync(path.join(project!,'.vortex-run-now-'));
+  const srv=await startServer(path.join(tmp,'state'),out);
+  const browser=await pw.chromium.launch();
+  try{
+    const page=await browser.newPage({viewport:{width:1400,height:900}});
+    const errors:string[]=[];page.on('pageerror',(e:Error)=>errors.push(e.message));
+    let saves=0;page.on('request',(r:any)=>{if(r.url().endsWith('/api/project/save'))saves++;});
+    await page.goto(srv.base);
+    assert.ok(await page.locator('#g3run').isDisabled());
+    await page.locator('#inspectSearch').fill('home_search_input');await page.locator('#inspectList button').first().click();
+    await page.locator('[data-ins-check="0"]').click();
+    assert.equal(await page.locator('#saveState').innerText(),'Not saved yet');
+    await page.locator('#g3run').click();
+    const passed=()=>page.waitForFunction("document.querySelector('#rResult')?.textContent?.includes('PASSED')",{},{timeout:40_000});
+    await passed();
+    assert.equal(saves,1);assert.ok(await page.locator('#saveDlg').isHidden(),'no extra dialog between the click and the run');
+    await page.locator('#runDlg button[data-close]').click();
+    assert.equal(await page.locator('#saveState').innerText(),'Saved');
+    // looking at a saved test is not a change: a reload offers nothing to restore
+    await page.locator('[data-at="0"], [data-more="0"]').first().click();await page.waitForTimeout(700);
+    assert.equal((await srv.api('/api/draft')).body.data.savedToFile,true);
+    await page.locator('#btnSleep').click();
+    assert.equal(await page.locator('#saveState').innerText(),'Not saved yet');
+    await page.locator('#btnUndo').click();
+    assert.equal(await page.locator('#saveState').innerText(),'Saved');
+    assert.deepEqual(errors,[]);
   }finally{await browser.close();await stopServer(srv.child);fs.rmSync(tmp,{recursive:true,force:true});fs.rmSync(out,{recursive:true,force:true});}
 });

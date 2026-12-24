@@ -72,7 +72,7 @@ test('Windows package: self-contained, nothing of the user, CRLF launchers, star
       assert.ok(setup.checks.some((c: { id: string }) => c.id === 'node'));
       assert.equal((await fetch(`http://localhost:${port}/api/bench`).then((x) => x.json()) as { active: string | null }).active, null);
       const page = await fetch(`http://localhost:${port}/`).then((x) => x.text());
-      for (const s of ['id="guide"', 'id="btnTools"', 'id="benchDlg"', 'id="setupDlg"']) assert.ok(page.includes(s), s);
+      for (const s of ['id="stage"', 'id="btnTools"', 'id="benchDlg"', 'id="setupDlg"']) assert.ok(page.includes(s), s);
     } finally {
       child.kill();
     }

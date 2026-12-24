@@ -1,7 +1,7 @@
 /**
  * Feature: building If / Else / Repeat logic in the recorder UI without writing code
  * Layer: Integration — node:test, real server in mock mode, headless Chromium via Playwright
- * Real: recorder page, Logic menu, step editor, draft persistence, project preview (Plain)
+ * Real: recorder page, chosen-control panel, step list, insertion marker, Undo, draft persistence, project preview (Plain)
  * Mocked: the phone (sample screens)
  * Guards: logic steps that cannot be added from the UI, blocks wrapped around the wrong steps, lost edits,
  *         previews that do not contain the logic, page errors
@@ -18,7 +18,7 @@ import { startServer, stopServer } from '../support/server.ts';
 
 const pw = loadPlaywright() as any;
 
-test('a tester builds If / Else / Fail / End and wraps a recorded step in Repeat from the Logic menu', { timeout: 90_000, skip: !pw ? 'Playwright is unavailable; skipped, not passed' : false }, async () => {
+test('a tester builds If / Otherwise / Repeat with forms, and every edit keeps the blocks closed', { timeout: 90_000, skip: !pw ? 'Playwright is unavailable; skipped, not passed' : false }, async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vortex-logic-ui-'));
   const srv = await startServer(path.join(tmp, 'state'), path.join(tmp, 'out'));
   const browser = await pw.chromium.launch();
@@ -26,69 +26,111 @@ test('a tester builds If / Else / Fail / End and wraps a recorded step in Repeat
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
     const errors: string[] = [];
     page.on('pageerror', (e: Error) => errors.push(e.message));
-    const answers: (string | null)[] = [];
-    page.on('dialog', async (d: { type(): string; accept(v?: string): Promise<void>; dismiss(): Promise<void> }) => {
-      const a = answers.shift();
-      if (a === null || a === undefined) await d.dismiss(); else await d.accept(a);
-    });
-    // menu items are matched from their start, so "Else" never picks "Else if..."
-    const item = (label: string) => page.locator('#menu button').filter({ hasText: new RegExp('^' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\.\\.\\.| \\(|$)') }).first();
-    const logic = async (label: string, ...replies: (string | null)[]) => {
-      answers.push(...replies);
-      await page.locator('#btnLogic').click();
-      await item(label).click();
-    };
-    const cards = () => page.locator('#steps .step');
+    const rows = (n: number) => page.waitForFunction(`document.querySelectorAll('#steps .step').length===${n}`);
+    const text = async () => (await page.locator('#steps > *').allInnerTexts()).map((t: string) => t.split('\n').filter((x) => !/^\d+$/.test(x)).join(' ').replace(/ The screen did not change.*/, '').trim());
+    const choose = async () => { await page.locator('#inspectSearch').fill('home_search_input'); await page.locator('#inspectList button').first().click(); };
+    const actions: string[] = [];
+    page.on('request', (r: { url(): string }) => { if (r.url().endsWith('/api/action')) actions.push(r.url()); });
+    const name = 'Home Search Query Input';
 
     await page.goto(srv.base);
-    await page.locator('#inspectSearch').fill('home_search_input');
-    await page.locator('#inspectList button').first().click();
+    assert.match(await page.locator('#marker').innerText(), /add the first step/);
+    await choose();
 
-    // If "Search" is visible (wait 1 s) -> tap Search -> Else -> Fail -> End
-    await logic('If');
-    answers.push('1');
-    await item('is visible').click();
-    await page.waitForFunction("document.querySelectorAll('#steps .step').length===1");
+    // The If form adds a closed block, and the next step goes inside it. Nothing is tapped yet.
+    await page.locator('[data-ins-form="if"]').click();
+    await page.locator('#inspectDetail [name=wait]').fill('1');
+    await page.locator('#inspectDetail button[type=submit]').click();
+    await rows(3);
+    assert.deepEqual(await text(), [`If ${name} is visible, waiting up to 1 s`, 'New steps go here', 'Otherwise', 'End of If']);
+    await page.locator('[data-ins-check="0"]').click();
+    await rows(4);
+    assert.equal(actions.length, 0, 'choosing a control and adding checks never touches the phone');
     await page.locator('[data-ins-action="tap"]').click();
-    await page.waitForFunction("document.querySelectorAll('#steps .step').length===2");
-    await logic('Else');
-    await logic('Fail with message', 'Search box is missing');
-    await logic('End');
-    await page.waitForFunction("document.querySelectorAll('#steps .step').length===5");
+    await rows(5);
+    assert.equal(actions.length, 1);
 
-    // wrap the recorded tap (step 2) in Repeat 3 times
-    await logic('Repeat N times', '3', '2');
-    await page.waitForFunction("document.querySelectorAll('#steps .step').length===7");
-    const heads = await cards().locator('.hd b').allInnerTexts();
-    assert.deepEqual(heads.map((h: string) => h.split(' (')[0]), ['IF "Home Search Query Input" is visible', 'REPEAT 3 times', heads[2].split(' (')[0], 'END', 'ELSE', 'FAIL: Search box is missing', 'END']);
-    assert.match(heads[2], /^Tap/);
-    // indentation follows the blocks
-    const margins = await cards().evaluateAll((els: { style: { marginLeft: string } }[]) => els.map((e) => e.style.marginLeft || '0px'));
-    assert.deepEqual(margins, ['0px', '18px', '36px', '18px', '0px', '18px', '0px']);
-    assert.match(await page.locator('#recordingReview summary').innerText(), /Recording review/);
-    assert.doesNotMatch(await page.locator('#recordingReview').evaluate((e: { textContent: string | null }) => e.textContent ?? ''), /has no End|must come after|only works inside/);
+    // + on Otherwise moves the marker there; the message is typed in the row
+    await page.locator('#step-3 .line [data-at]').click();
+    await page.locator('#btnFail').click();
+    await rows(6);
+    await page.locator('[data-fail="4"]').fill('Search box is missing');
+    await page.locator('[data-fail="4"]').press('Tab');
 
-    // edit the repeat count in the step editor
-    await cards().nth(1).locator('[data-edit]').click();
-    await page.locator('#editTimes').fill('4');
-    await page.locator('#stepEditForm button[type="submit"]').click();
-    await page.waitForFunction("document.querySelector('#step-1 .hd b').textContent==='REPEAT 4 times'");
+    // wrap the recorded tap (step 3) in a Repeat, then use the count buttons
+    await page.locator('#btnRepeat').click();
+    await page.locator('#blockForm [name=wrap]').check();
+    await page.locator('#blockForm [name=from]').fill('3');
+    await page.locator('#blockForm [name=to]').fill('4');
+    await page.locator('#blockForm button[type=submit]').click();
+    await page.waitForFunction("/cut through/.test(document.querySelector('#toast').textContent)");
+    await page.locator('#blockForm [name=to]').fill('3');
+    await page.locator('#blockForm button[type=submit]').click();
+    await rows(8);
+    await page.locator('[data-times="2"][data-by="1"]').click();
+    const expected = [`If ${name} is visible, waiting up to 1 s`, `Check ${name} is visible`, 'Repeat −4+ times', `Tap ${name}`, 'End of repeat', 'New steps go here', 'Otherwise', 'Fail with', 'End of If'];
+    assert.deepEqual(await text(), expected);
+    const margins = await page.locator('#steps .step').evaluateAll((els: { style: { marginLeft: string } }[]) => els.map((e) => parseInt(e.style.marginLeft) || 0));
+    assert.deepEqual(margins, [0, 28, 28, 56, 28, 0, 28, 0]);
+    assert.ok(await page.locator('#recordingReview').isHidden(), 'nothing to check: every block is closed');
+
+    // delete takes the whole block; Undo brings it back exactly
+    await page.locator('#step-2 [data-del]').click(); await rows(5);
+    await page.locator('#btnUndo').click(); await rows(8);
+    assert.deepEqual(await text(), expected);
+    await page.locator('#step-0 [data-del]').click(); await rows(0);
+    await page.keyboard.press('Control+z'); await rows(8);
+
+    // move and unwrap keep blocks whole
+    await page.locator('[data-more="2"]').click();
+    await page.locator('[data-move="2"][data-offset="-1"]').click();
+    assert.equal((await text())[1].slice(0, 6), 'Repeat');
+    await page.locator('#btnUndo').click();
+    assert.deepEqual(await text(), expected);
 
     // the draft and the generated test contain the logic
     let data = (await srv.api('/api/draft')).body.data;
-    for (let n = 0; n < 30 && data?.steps?.length !== 7; n++) { await page.waitForTimeout(100); data = (await srv.api('/api/draft')).body.data; }
-    assert.deepEqual(data.steps.map((s: { type: string }) => s.type), ['if', 'repeat', 'tap', 'end', 'else', 'fail', 'end']);
+    for (let n = 0; n < 30 && !(data?.steps?.length === 8 && data.steps[2].type === 'repeat'); n++) { await page.waitForTimeout(100); data = (await srv.api('/api/draft')).body.data; }
+    assert.deepEqual(data.steps.map((s: { type: string }) => s.type), ['if', 'assert', 'repeat', 'tap', 'end', 'else', 'fail', 'end']);
     const preview = await srv.api('/api/project/preview', { steps: data.steps, name: 'logic ui', module: 'logic', pkg: 'com.yourname.tradehub', frameworks: ['mobilewright'], mode: 'plain' });
     assert.equal(preview.status, 200, JSON.stringify(preview.body));
     assert.deepEqual(preview.body.issues, []);
     const code = preview.body.files.find((f: { role: string }) => f.role === 'entry').content as string;
     assert.match(code, /if \(await vortexCondition\(\(\) => screen\.getByTestId\(id\('home_search_input'\)\)\.isVisible\(\), 1000\)\) \{/);
     assert.match(code, /for \(let pass1 = 1; pass1 <= 4; pass1\+\+\) \{/);
-    assert.match(code, /throw new Error\('Step 6: Search box is missing'\);/);
+    assert.match(code, /throw new Error\('Step 7: Search box is missing'\);/);
 
-    // an unclosed block is explained in the review panel and by the preview
-    await logic('Repeat N times', '2', '');
-    await page.waitForFunction("/Step 8: This Repeat has no End yet/.test(document.querySelector('#recordingReview').textContent)");
+    // a second condition for the same If, and Repeat until with its limit and text
+    await choose();
+    await page.locator('[data-more="0"]').click();
+    await page.locator('[data-else-if="0"]').click();
+    await page.locator('#inspectDetail [name=check]').selectOption({ label: 'contains the text' });
+    await page.locator('#inspectDetail [name=text]').fill('steel');
+    await page.locator('#inspectDetail button[type=submit]').click();
+    await rows(9);
+    await page.locator('#step-8 [data-at]').click();
+    await page.locator('[data-ins-form="while"]').click();
+    await page.locator('#inspectDetail [name=until]').selectOption('1');
+    await page.locator('#inspectDetail [name=check]').selectOption({ label: 'is enabled' });
+    await page.locator('#inspectDetail [name=max]').fill('7');
+    await page.locator('#inspectDetail button[type=submit]').click();
+    await rows(11);
+    const after = await text();
+    assert.equal(after[5], `Otherwise, if ${name} contains “steel”`);
+    assert.deepEqual(after.slice(-3), [`Repeat until ${name} is enabled, at most 7 times`, 'New steps go here', 'End of repeat']);
+    assert.match(await page.locator('#recordingReview').innerText(), /Things to check/, 'an empty repeat is pointed out');
+    await page.locator('#btnBreak').click();
+    await rows(12);
+
+    // text marked as secret cannot come back with Undo
+    await page.locator('[data-ins-action="type"]').click();
+    await page.locator('#textInputValue').fill('not-for-history');
+    await page.locator('#textInputDlg button[value="submit"]').click();
+    await rows(13);
+    await page.locator('[data-more="11"]').click();
+    await page.locator('[data-sens="11"]').check();
+    await page.waitForFunction("document.querySelector('#btnUndo').disabled");
+    assert.doesNotMatch(await page.locator('#steps').innerText(), /not-for-history/);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

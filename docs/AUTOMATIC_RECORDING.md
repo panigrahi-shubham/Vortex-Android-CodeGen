@@ -1,8 +1,8 @@
 # Recording and inspection
 
-Inspect is the default interaction mode. Selecting a screenshot point or hierarchy result highlights a control and shows its text, label, ID, class, state, bounds, center and available locator expressions. It does not touch the device. Search filters the captured hierarchy; match highlights and counts refer to that snapshot.
+Choose is the default interaction mode. Selecting a screenshot point or hierarchy result highlights a control and shows its text, label, ID, class, state, bounds, center and available locator expressions. It does not touch the device. Search filters the captured hierarchy; match highlights and counts refer to that snapshot.
 
-Choose an alternate locator when the preferred one is unsuitable. Use Record tap/type or Add assertion explicitly. Record coordinate tap is an explicit fallback for content without a semantic locator. Coordinate warnings remain attached to the step.
+Choose an alternate locator when the preferred one is unsuitable. Use the Do and Check actions explicitly. Tap this exact spot, under More ways, is an explicit fallback for content without a semantic locator. Coordinate warnings remain attached to the step.
 
 After a device action, the recorder reads the tree until consecutive captures match or the settle budget is reached, then takes the screenshot and computes suggestions. Tree acquisition can itself dominate elapsed time; the budget is not a hard timeout for an individual device command. Settled snapshots do not guarantee every network request has finished. Use a meaningful wait/assertion for the destination screen.
 

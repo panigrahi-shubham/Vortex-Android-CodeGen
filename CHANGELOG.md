@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Redesign the Record screen: the phone on the left, what the chosen control offers in the middle, and the test on the right. The page is now light. **Choose** (blue) never touches the phone; **Tap live** (yellow) taps and records every click. Less-used tools moved to the two **More** menus and **Test settings**.
+- Show steps as plain sentences, with **Steps** and **Code** views. New steps go to a dashed line that **+** moves anywhere in the test.
+- Build If and Repeat with small forms instead of prompts. Blocks are always closed, and deleting, moving, duplicating or unwrapping one keeps it whole. This replaces the **Logic ▾** menu described below; saved tests and generated code are unchanged.
+- Undo up to 100 changes to the steps, including edits, moves, deletes and **Remove all steps**. Marking text as secret clears that history.
+- **Run test** saves the test when it has changed, then runs it.
+- Return to the chosen tap style after **Tap keyboard keys by position**. It used to keep recording every later tap by position.
+
 - Add **Logic ▾** to the recorder: If / Else if / Else / End, Repeat N times, Repeat while / until with a pass limit, Exit loop, and Fail with message. Conditions check a recorded control (visible, enabled, checked, selected, text, contains, count) and wait up to the chosen time. A missing control counts as false.
 - Indent steps inside blocks, wrap existing steps in a block by number range, and edit counts, limits, waits and messages in the step editor. Recording review and saving reject unclosed blocks, an Else outside an If, and an Exit loop outside a Repeat.
 - Export logic as nested `if` / `for` blocks in Plain and POM. A loop that reaches its pass limit fails with the step number and the condition. Step comments stay inside branches, so benchmark timing still works.

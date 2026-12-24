@@ -11,7 +11,7 @@
     "start": "node src/server.js",
     "mock": "node src/server.js --mock",
     "smoke:stockpilot": "node scripts/stockpilot-smoke.mjs",
-    "test": "node test/run-tests.js && node --test test/recorder-safety.test.mjs test/recorder-v1.test.mjs test/adb-shortcuts.test.mjs \"test/unit/*.test.ts\"",
+    "test": "node test/run-tests.js && node --test test/recorder-safety.test.mjs test/recorder-v1.test.mjs test/adb-shortcuts.test.mjs test/record-steps.test.mjs \"test/unit/*.test.ts\"",
     "test:legacy": "node test/run-tests.js",
     "test:unit": "node --test \"test/unit/*.test.ts\"",
     "test:integration": "node --test \"test/integration/*.test.ts\"",

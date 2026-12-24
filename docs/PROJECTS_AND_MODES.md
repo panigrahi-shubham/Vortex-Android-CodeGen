@@ -10,4 +10,4 @@ Save compares existing content with its manifest checksum. Unchanged generated f
 
 Switching modes removes stale unchanged files of the active exporter, preserves hand edits and preserves historical foreign-engine output. Legacy names remain readable in manifests, but those entries are not MobileWright run targets.
 
-Project & runs lists saved cases and supports opening a recording, replaying a case/module/all entries, choosing a variant, cancellation, history and reports. Replay uses the installed MobileWright project above the output directory. Vortex writes a per-run wrapper without changing that project's config. Retries are opt-in and require confirming the flow is safe to repeat.
+Tests lists saved cases and supports opening a recording, replaying a case/module/all entries, choosing a variant, cancellation, history and reports. Replay uses the installed MobileWright project above the output directory. Vortex writes a per-run wrapper without changing that project's config. Retries are opt-in and require confirming the flow is safe to repeat.

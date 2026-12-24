@@ -1,6 +1,6 @@
 // Shared, side-effect-free recording edits and review rules. No device commands live here.
 import { validateAdbArgs, adbTimeout } from './adb-tools.js';
-import { blockProblems, CONDITIONAL, controlPatch } from './logic-tools.js';
+import { blockEnd, blockProblems, CONDITIONAL, controlPatch, OPENS } from './logic-tools.js';
 const copy = value => structuredClone(value);
 const TYPES = new Set(['id','label','text','type','scoped','css','xpath']);
 export function locatorExpression(parts,base='screen') {
@@ -25,7 +25,7 @@ export function validateParts(parts) {
 }
 export function editStep(list, index, patch) {
   if (!list[index]) throw Error('This step no longer exists.');
-  const next=copy(list), step=next[index];
+  const next=[...list], step=next[index]=copy(list[index]);
   if (patch.title !== undefined) step.title=String(patch.title);
   if (patch.comment !== undefined) step.comment=String(patch.comment);
   if(patch.commandArgs!==undefined||patch.timeoutMs!==undefined){
@@ -60,15 +60,13 @@ export function editStep(list, index, patch) {
   }
   return next;
 }
-export function moveStep(list,index,offset) {
-  const next=copy(list), to=index+offset;
-  if(!next[index]||to<0||to>=next.length)return next;
-  const [step]=next.splice(index,1);next.splice(to,0,step);return next;
-}
+/** Copies a step below itself. An If / Repeat is copied with everything inside it. */
 export function duplicateStep(list,index) {
   if(!list[index])throw Error('This step no longer exists.');
-  const next=copy(list), step=copy(list[index]);step.id=crypto.randomUUID();delete step.at;
-  next.splice(index+1,0,step);return next;
+  const end=OPENS.has(list[index].type)?blockEnd(list,index):index, last=end<0?index:end;
+  const added=copy(list.slice(index,last+1));
+  for(const step of added){step.id=crypto.randomUUID();delete step.at;}
+  const next=[...list];next.splice(last+1,0,...added);return next;
 }
 export function hitCandidates(nodes,x,y) {
   return nodes.filter(n=>n.visible!==false&&n.rect.w>0&&n.rect.h>0&&x>=n.rect.x&&x<n.rect.x+n.rect.w&&y>=n.rect.y&&y<n.rect.y+n.rect.h)

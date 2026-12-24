@@ -5,88 +5,130 @@
 <title>Vortex Android Recorder</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  :root { color-scheme: dark; --bg:#12161d; --panel:#1a202a; --panel2:#232b37; --line:#323d4d; --txt:#e7ebf2; --mut:#9aa7ba; --acc:#5b8cff; --good:#46cf96; --warn:#f2b64e; --bad:#ff7b7b; --code:#0d1118; }
+  :root { color-scheme: light; --bg:#ffffff; --panel:#ffffff; --panel2:#f0f2f6; --line:#d5d8df; --line2:#8d93a1; --txt:#15171c; --mut:#565c69; --acc:#2450d6; --good:#17633f; --warn:#8a5a00; --bad:#a3261c; --code:#f0f2f6; --logic:#4a2fa3; --amber:#f5b335; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: var(--bg); color: var(--txt); font: 13px/1.45 system-ui, "Segoe UI", sans-serif; }
+  html, body { margin: 0; background: var(--bg); color: var(--txt); font: 15px/1.45 "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; }
   html { height: 100%; } body { min-height: 100%; display: flex; flex-direction: column; }
-  :focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
-  header { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
-  header h1 { font-size: 15px; margin: 0 8px 0 0; }
+  :focus-visible { outline: 3px solid var(--txt); outline-offset: 2px; }
+  [hidden] { display: none !important; }
   .badge { padding: 2px 8px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); color: var(--mut); font-size: 12px; }
   .badge.good { color: var(--good); } .badge.warn { color: var(--warn); } .badge.bad { color: var(--bad); }
-  #srcBadge, #wvBadge { display: none !important; }
-  button, input, select { font: inherit; color: var(--txt); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
-  button { cursor: pointer; } button:hover { border-color: var(--acc); } button:disabled { opacity: .5; cursor: default; }
-  button.primary { background: var(--acc); border-color: var(--acc); color: #fff; }
+  button, input, select { font: inherit; color: var(--txt); background: var(--panel2); border: 1px solid #c3c8d2; border-radius: 8px; padding: 7px 12px; }
+  input, select, textarea { background: #fff; border: 1px solid var(--line2); border-radius: 8px; padding: 7px 10px; color: var(--txt); }
+  input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--txt); vertical-align: -3px; }
+  button { background: #fff; font-weight: 500; cursor: pointer; } button:hover:not(:disabled) { background: #eef2ff; } button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--txt); border-color: var(--txt); color: #fff; font-weight: 600; } button.primary:hover:not(:disabled) { background: #33363f; }
   input[type=text] { width: 220px; }
-  main { display: grid; grid-template-columns: minmax(310px, 390px) minmax(320px, 1fr) minmax(380px, 1fr); gap: 16px; padding: 12px 16px; flex: 1; min-height: 0; }
-  .col { min-height: 0; display: flex; flex-direction: column; gap: 8px; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
-  #toolbar { display: flex; gap: 4px; flex-wrap: wrap; }
-  #toolbar button.on { background: var(--acc); border-color: var(--acc); color: #fff; }
-  /* Blue frame: a click only inspects or adds a check. Amber frame: a click acts on the phone. */
-  #phone { position: relative; display: block; width: fit-content; align-self: center; line-height: 0; border: 3px solid var(--acc); border-radius: 12px; overflow: hidden; background: #000; transition: border-color .15s; }
-  body.acting #phone { border-color: var(--warn); }
-  body.acting #toolbar button.on { background: var(--warn); border-color: var(--warn); color: #1d1503; }
+  /* ---- header ---- */
+  header { display: flex; align-items: center; gap: 6px 20px; padding: 10px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 20px; line-height: 1.2; margin: 0; }
+  header nav { display: flex; flex-wrap: wrap; gap: 2px; }
+  header nav button { min-height: 40px; border-color: transparent; }
+  header nav button[aria-current] { background: var(--txt); color: #fff; font-weight: 600; }
+  #topRight { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+  #topRight > button { min-height: 44px; padding: 0 18px; font-weight: 600; }
+  #topRight > #phoneStatus { display: inline-flex; align-items: center; gap: 8px; padding: 0 10px; border-color: transparent; font-weight: 500; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--mut); flex: none; }
+  .dot.good { background: #1a7f4b; } .dot.warn { background: var(--amber); } .dot.bad { background: #c9382c; }
+  /* ---- record screen: phone | chosen control | the test ---- */
+  main { display: grid; grid-template-columns: 384px 344px minmax(0, 1fr); flex: 1; min-height: 0; font-size: 16px; }
+  .col { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  main button, main select, main input:not([type=checkbox]) { min-height: 44px; }
+  /* Blue stage: a click only chooses a control. Amber stage: a click acts on the phone. */
+  #stage { --ring: #fff; padding: 16px 18px; gap: 12px; align-items: center; background: var(--acc); color: #fff; transition: background-color .15s; }
+  body.acting #stage { --ring: var(--txt); background: var(--amber); color: var(--txt); }
+  #stage :focus-visible { outline-color: var(--ring); }
+  #stage button { border: 0; color: var(--txt); }
+  #toolbar { display: flex; width: 100%; padding: 4px; border-radius: 10px; background: #fff; color: var(--txt); flex: none; }
+  #toolbar button { flex: 1; border-radius: 7px; font-weight: 600; }
+  #toolbar button.on { background: var(--acc); color: #fff; } body.acting #toolbar button.on { background: var(--amber); color: var(--txt); }
+  #webGuide { width: 100%; min-height: 44px; text-align: center; font-size: 15px; font-weight: 500; flex: none; }
+  #webGuide b { font-weight: 500; } #webStatus { display: block; font-weight: 600; } #webStatus:empty { display: none; }
+  #webGuide button { margin-top: 6px; }
+  #phoneRow { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; flex: 1; min-height: 0; }
+  #phone { position: relative; width: fit-content; flex: none; line-height: 0; border: 7px solid var(--txt); border-radius: 22px; overflow: hidden; background: #000; }
   body.busy #shot { opacity: .55; } body.busy #ov { cursor: progress; }
-  #modeHint { color: var(--acc); } body.acting #modeHint { color: var(--warn); }
-  #phoneRow { display: flex; gap: 12px; align-items: flex-start; justify-content: center; }
-  #phoneRow #phone { flex: none; align-self: flex-start; }
-  #phoneSide { flex: 1; min-width: 92px; max-width: 150px; display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
-  #phoneSide .note { padding: 8px; }
-  #deviceKeys { display: grid; gap: 6px; } #tapStyle { width: 100%; margin-top: 4px; }
+  #deviceKeys { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; } #deviceKeys button { padding: 0 9px; font-size: 15px; }
   #shot { display: block; user-select: none; -webkit-user-drag: none; }
   #ov { position: absolute; inset: 0; cursor: crosshair; touch-action: none; }
-  .box { position: absolute; pointer-events: none; border: 2px solid var(--acc); background: rgba(79,140,255,.18); }
-  .box.sel { border-color: var(--good); background: rgba(62,207,142,.2); }
-  .box.dim { border: 1px solid rgba(255,255,255,.12); background: transparent; }
-  #info { min-height: 62px; max-height: 110px; overflow: auto; flex: none; font-family: Consolas, monospace; font-size: 12px; word-break: break-all; }
-  #steps { overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 8px; }
-  .step { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
-  .step .sub { display: flex; align-items: center; gap: 8px; min-height: 26px; }
-  .step .sub .expr { flex: 1; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .step .tools { display: flex; gap: 2px; flex: none; margin-left: auto; }
-  .step .tools button { width: 26px; height: 26px; padding: 0; background: transparent; border-color: transparent; color: var(--mut); }
-  .step .tools button:hover:not(:disabled) { color: var(--txt); border-color: var(--line); background: var(--panel); }
-  .step .tools button[data-del]:hover { color: var(--bad); }
-  .step details > summary { cursor: pointer; color: var(--mut); font-size: 12px; } .step details > summary b { color: var(--good); font-weight: 600; }
-  #recTools { display: flex; align-items: center; gap: 6px; } #recTools h3 { flex: 1; }
-  #statusBar { display: flex; align-items: center; gap: 16px; padding: 4px 16px; border-top: 1px solid var(--line); background: var(--panel); font-size: 12px; flex-wrap: wrap; } #statusBar select { padding: 1px 6px; }
-  #inspectPanel { display: flex; flex-direction: column; min-height: 0; overflow: auto; } #inspectPanel > summary { cursor: pointer; }
-  #inspectList { max-height: 200px; overflow: auto; display: flex; flex-direction: column; margin-top: 6px; border: 1px solid var(--line); border-radius: 6px; flex: none; }
-  #inspectList button { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; border: 0; border-radius: 0; background: transparent; border-left: 3px solid transparent; }
-  #inspectList button:hover { background: var(--panel2); } #inspectList button.on { background: var(--panel2); border-left-color: var(--good); }
-  #inspectDetail .row { margin-top: 8px; } #inspectDetail dl { margin: 8px 0 0; }
-  #codePreview[open] { flex: 1 1 45%; min-height: 180px; display: flex; flex-direction: column; } #codePreview > summary { cursor: pointer; }
-  #progress { position: fixed; inset: 0 0 auto; height: 3px; z-index: 30; overflow: hidden; display: none; } body.busy #progress { display: block; }
-  #progress i { display: block; width: 35%; height: 100%; background: var(--warn); animation: slide 1.1s linear infinite; }
+  .box { position: absolute; pointer-events: none; border: 2px solid var(--acc); background: rgba(36,80,214,.14); border-radius: 3px; }
+  .box.sel { border-width: 3px; background: rgba(36,80,214,.2); box-shadow: 0 0 0 2px #fff; }
+  .box span { position: absolute; left: -2px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 7px; border-radius: 4px; background: var(--txt); color: #fff; font-size: 13px; line-height: 1.4; }
+  .aim { position: absolute; transform: translate(-50%,-50%); width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--txt); box-shadow: 0 0 0 2px #fff; pointer-events: none; }
+  /* chosen control */
+  #controlCol { border-right: 1px solid var(--line); overflow: auto; padding: 16px 18px; gap: 12px; }
+  #findRow { display: flex; flex-direction: column; gap: 6px; font-weight: 500; }
+  #inspectList { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; }
+  #inspectList button { text-align: left; border-color: transparent; padding: 6px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
+  #inspectList small { display: block; font-weight: 400; color: var(--mut); font-size: 14px; }
+  #inspectDetail { display: flex; flex-direction: column; gap: 16px; }
+  .who { display: flex; gap: 8px; align-items: flex-start; } .who div { flex: 1; min-width: 0; }
+  .who h2 { margin: 0; font-size: 22px; line-height: 1.2; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } .who p { margin: 3px 0 0; font-size: 15px; color: var(--mut); }
+  .icon { width: 44px; padding: 0 !important; border-color: transparent !important; background: transparent; display: inline-grid; place-items: center; flex: none; }
+  .acts { display: flex; flex-direction: column; gap: 6px; } .acts h3 { font-size: 15px; font-weight: 600; margin-bottom: 1px; }
+  .acts.check h3 { color: var(--good); } .acts.decide h3 { color: var(--logic); }
+  .acts button { text-align: left; padding: 6px 14px; overflow-wrap: anywhere; } .acts details { display: contents; }
+  .acts summary, #inspectDetail > details > summary { cursor: pointer; color: var(--mut); padding: 6px 0; font-size: 15px; }
+  .acts details[open] { display: flex; flex-direction: column; gap: 6px; }
+  .form { display: flex; flex-direction: column; gap: 14px; } .form h3 { font-size: 18px; font-weight: 600; margin: 0; }
+  .form > label:not(.tick) { display: flex; flex-direction: column; gap: 6px; font-weight: 500; } .form input:not([type=checkbox]), .form select { width: 100%; } .form input[type=number] { width: 110px !important; }
+  .tick { display: flex; gap: 10px; align-items: flex-start; font-weight: 500; } .tick input { margin-top: 2px; flex: none; }
+  .range { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding-left: 28px; } .range input[type=number] { width: 76px !important; }
+  /* the test */
+  #testCol { padding: 16px 28px 10px; gap: 12px; overflow: auto; }
+  #nameRow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; }
+  #names { flex: 1 1 200px; min-width: 0; } #names label { display: block; font-size: 15px; color: var(--mut); }
+  main #tname, main #tmodule { border-color: transparent; background: transparent; padding: 0 6px; margin-left: -6px; } main #tname:hover, main #tmodule:hover { border-color: var(--line2); } main #tname:focus, main #tmodule:focus { border-color: var(--line2); background: #fff; }
+  main #tname { width: 100%; min-height: 48px; font-size: 28px; font-weight: 600; color: var(--txt); } main #tmodule { min-height: 32px; width: 180px; margin-left: 2px; }
+  .views { display: flex; gap: 4px; } .views button { font-weight: 600; } .views button[aria-pressed=true] { background: #e3e6ed; }
+  #stepsView { display: flex; flex-direction: column; gap: 10px; flex: 1 0 auto; } #codeView { display: flex; flex-direction: column; gap: 10px; flex: 1 0 auto; }
+  #steps { display: flex; flex-direction: column; gap: 6px; }
+  .step { border: 1px solid var(--line); border-radius: 8px; background: #fff; } .step:hover { border-color: var(--line2); }
+  .step .line { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 2px 4px 2px 14px; }
+  .step .no { flex: none; min-width: 18px; font-size: 14px; font-weight: 400; color: var(--mut); font-variant-numeric: tabular-nums; }
+  .step .say { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; padding: 5px 0; overflow-wrap: anywhere; } .step .say b { font-weight: 600; }
+  .step .chip { padding: 1px 8px; border-radius: 5px; background: #fff; box-shadow: inset 0 0 0 1px #a9afbb; font-weight: 500; }
+  .step .say input { flex: 1 1 160px; min-width: 0; min-height: 36px !important; border-color: #a9afbb; } .step .say input[type=number] { flex: none; width: 84px; }
+  .step .say button { min-height: 32px; width: 32px; padding: 0; } .step .say button + b { display: inline-block; min-width: 30px; text-align: center; }
+  .step .tools { flex: none; display: flex; } .step .tools button { width: 40px; border-color: transparent; background: transparent; padding: 0; display: grid; place-items: center; color: var(--mut); } .step .tools button:hover:not(:disabled) { background: #e8ebf1; color: var(--txt); }
+  .step.check b { color: var(--good); }
+  .step.logic { background: #efeafd; border-color: #cdc2ef; } .step.logic b { color: var(--logic); }
+  .step.fail { background: #fdeceb; border-color: #efc3bf; } .step.fail b { color: var(--bad); }
+  .step.end { border: 0; background: transparent; } .step.end .line { min-height: 30px; gap: 10px; padding-left: 14px; font-size: 14px; color: var(--logic); } .step.end .say { flex: none; } .step.end .line i { flex: 1; height: 1px; background: #cdc2ef; } .step.end .tools button { min-height: 32px; } .step.end .tools { padding-right: 80px; }
+  .step .notes { padding: 0 14px 8px 44px; font-size: 14px; } .step .notes:empty { display: none; }
+  .step .more { border-top: 1px solid var(--line); padding: 12px 14px 14px 44px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; } .step.logic .more { border-color: #cdc2ef; }
+  .step .more button, .step .more select, .step .more input:not([type=checkbox]) { min-height: 38px; }
+  #marker { display: flex; align-items: center; min-height: 38px; padding: 0 14px; border: 2px dashed var(--acc); border-radius: 8px; color: #1d42b3; font-size: 15px; font-weight: 600; }
+  #addRow { display: flex; flex-wrap: wrap; gap: 8px; } #btnUndo { margin-left: auto; border-color: transparent; font-weight: 600; }
+  #blockForm { border: 1px solid #cdc2ef; background: #efeafd; border-radius: 8px; padding: 14px; }
+  #recordingReview { font-size: 15px; border-radius: 8px; background: #fff4dc; padding: 8px 14px; } #recordingReview summary { cursor: pointer; font-weight: 600; } #recordingReview p { margin: 6px 0; }
+  #testSettings { border-top: 1px solid var(--line); margin-top: auto; font-size: 15px; } #testSettings > summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
+  #testSettings .grid2 { padding: 4px 0 12px; } #testSettings .grid2 label { color: var(--txt); font-weight: 500; gap: 5px; }
+  /* menus made of real buttons */
+  [popover] { inset: auto; margin: 0; padding: 10px; border: 1px solid var(--line2); border-radius: 10px; background: #fff; color: var(--txt); box-shadow: 0 10px 30px rgba(21,23,28,.18); max-height: calc(100vh - 24px); overflow: auto; }
+  [popover] h3 { padding: 8px 10px 4px; color: var(--mut); font-size: 14px; } #modeList, #deviceList { display: grid; grid-template-columns: 1fr 1fr; } #phoneMenu { width: 460px; } [popover] button { display: block; width: 100%; min-height: 40px !important; text-align: left; border-color: transparent; }
+  #progress { position: fixed; inset: 0 0 auto; height: 4px; z-index: 30; overflow: hidden; display: none; } body.busy #progress { display: block; }
+  #progress i { display: block; width: 35%; height: 100%; background: var(--txt); animation: slide 1.1s linear infinite; }
   @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
   @media (prefers-reduced-motion: reduce) { #progress i { animation: none; width: 100%; } * { transition: none !important; } }
-  .step .hd { display: flex; align-items: center; gap: 8px; }
-  .step.logic { border-left: 3px solid #a78bfa; background: color-mix(in srgb, var(--panel2) 85%, #a78bfa 15%); }
-  .step.logic .hd b { font-family: ui-monospace, monospace; font-size: 12px; letter-spacing: .02em; }
-  .step.nested { border-left-width: 3px; }
-  .step .hd b { flex: 1; }
-
-  .expr { font-family: Consolas, monospace; font-size: 12px; color: var(--mut); margin: 4px 0; word-break: break-all; }
-  .warn { color: var(--warn); font-size: 12px; }
-  .sugg { margin-top: 4px; border-top: 1px dashed var(--line); padding-top: 4px; font-size: 12px; }
-  .sugg label, .pre label { display: block; color: var(--txt); }
+  .expr { font-family: Consolas, monospace; font-size: 13px; color: var(--mut); overflow-wrap: anywhere; }
+  .warn { color: var(--warn); font-size: 14px; }
+  .sugg { padding: 0 14px 10px 44px; font-size: 15px; } .sugg label, .pre label { display: block; padding: 3px 0; }
   .sugg small { color: var(--mut); }
-  #code { flex: 1; width: 100%; min-height: 200px; resize: none; font-family: Consolas, monospace; font-size: 12px; background: var(--code); color: #cfe3ff; border: 1px solid var(--line); border-radius: 8px; padding: 10px; white-space: pre; }
-  #menu { position: fixed; z-index: 10; background: var(--panel); border: 1px solid var(--acc); border-radius: 8px; padding: 6px; display: none; flex-direction: column; gap: 4px; min-width: 190px; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
-  #menu button { text-align: left; }
-  #toast { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); padding: 8px 14px; border-radius: 8px; display: none; z-index: 20; max-width: 80vw; }
-  #toast.err { border-color: var(--bad); color: var(--bad); }
-  #busy { color: var(--warn); font-size: 12px; }
+  #code { flex: 1; width: 100%; min-height: 320px; resize: vertical; font: 14px/1.6 Consolas, monospace; background: var(--code); color: var(--txt); border: 0; border-radius: 8px; padding: 18px; white-space: pre; }
+  #menu { position: fixed; z-index: 10; background: var(--panel); border: 1px solid var(--line2); border-radius: 10px; padding: 8px; display: none; flex-direction: column; gap: 2px; min-width: 210px; box-shadow: 0 10px 30px rgba(21,23,28,.18); }
+  #menu b { padding: 4px 10px; } #menu button { text-align: left; border-color: transparent; }
+  #toast { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); background: var(--txt); color: #fff; padding: 12px 18px; border-radius: 8px; display: none; z-index: 40; max-width: 80vw; }
+  #toast.err { background: var(--bad); }
+  #busy { color: var(--mut); }
   .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-  h3 { margin: 0; font-size: 13px; font-weight: 650; }
-  @media (max-width: 1100px) { main { grid-template-columns: minmax(0, 1fr); } #steps { max-height: 60vh; } }
-  .hbtn { display: inline-flex; align-items: center; gap: 6px; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mut); display: inline-block; }
-  .dot.good { background: var(--good); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  h3 { margin: 0; font-size: 15px; font-weight: 600; }
+  @media (max-width: 1240px) { main { grid-template-columns: 340px 300px minmax(0, 1fr); } #testCol { padding-inline: 18px; } }
+  @media (max-width: 1100px) { main { grid-template-columns: minmax(0, 1fr); } #controlCol { border-right: 0; max-height: 80vh; } }
+  @media (min-width: 1101px) { #controlCol, #testCol, #stage { overscroll-behavior: contain; } }
+  @media (min-width: 1101px) and (max-height: 840px) { #phoneRow { flex-direction: row; align-items: flex-start; justify-content: center; } #deviceKeys { flex-direction: column; } #webGuide { min-height: 0; } }
   dialog { background: var(--panel); color: var(--txt); border: 1px solid var(--line); border-radius: 10px; padding: 0; width: min(860px, 94vw); max-height: 88vh; }
-  dialog::backdrop { background: rgba(0,0,0,.55); }
+  dialog::backdrop { background: rgba(21,23,28,.45); }
   .dlg { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; overflow: auto; max-height: 86vh; }
   .dlg-hd { display: flex; align-items: center; gap: 10px; } .dlg-hd h2 { flex: 1; margin: 0; font-size: 16px; }
   .mut { color: var(--mut); }
@@ -103,32 +145,21 @@
   table.devs { width: 100%; border-collapse: collapse; font-size: 12.5px; }
   table.devs th, table.devs td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   table.devs th { color: var(--mut); font-weight: 600; }
-  .banner { margin: 8px 12px 0; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--warn); background: #2a2414; display: none; gap: 10px; align-items: center; flex-wrap: wrap; }
-  .banner.err { border-color: var(--bad); background: #2a1616; }
-  #codeIssues { display: none; border: 1px solid var(--bad); border-radius: 8px; padding: 8px 10px; background: #2a1616; font-size: 12.5px; }
+  .banner { margin: 8px 12px 0; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--warn); background: #fff4dc; display: none; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .banner.err { border-color: var(--bad); background: #fdeceb; }
+  #codeIssues { display: none; border: 1px solid var(--bad); border-radius: 8px; padding: 8px 10px; background: #fdeceb; font-size: 15px; }
   #codeIssues li { margin: 2px 0; }
   .wide { width: min(1240px, 96vw); }
-  .ins-grid { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: start; }
-  #iPhone { position: relative; line-height: 0; border: 2px solid var(--line); border-radius: 10px; overflow: hidden; background: #000; width: fit-content; }
-  #iShot { display: block; height: 560px; }
-  #iOv { position: absolute; inset: 0; cursor: crosshair; }
-  table.cands { width: 100%; border-collapse: collapse; font-size: 12px; }
-  table.cands td, table.cands th { border-bottom: 1px solid var(--line); padding: 5px 6px; text-align: left; vertical-align: top; }
-  table.cands code { font-family: Consolas, monospace; word-break: break-all; }
-  .st-verified-unique { color: var(--good); } .st-ambiguous, .st-wrong-target { color: var(--warn); } .st-not-found, .st-error { color: var(--bad); } .st-not-verifiable { color: var(--mut); }
-  #iTree { max-height: 220px; overflow: auto; font-family: Consolas, monospace; font-size: 11.5px; border: 1px solid var(--line); border-radius: 8px; padding: 4px; }
-  #iTree div { cursor: pointer; padding: 1px 4px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #iTree div:hover, #iTree div.on { background: var(--panel2); }
   .runrow { display: flex; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
   .runrow .f { flex: 1; font-family: Consolas, monospace; font-size: 12px; }
   .stat { font-weight: 700; } .stat.passed { color: var(--good); } .stat.failed, .stat.error, .stat.timeout { color: var(--bad); } .stat.no-tests, .stat.cancelled { color: var(--warn); } .stat.running, .stat.starting { color: var(--acc); }
   #fileTabs { display: flex; gap: 4px; flex-wrap: wrap; }
-  #fileTabs button { font-family: Consolas, monospace; font-size: 11.5px; padding: 3px 8px; }
-  #fileTabs button.on { background: var(--acc); border-color: var(--acc); color: #fff; }
+  #fileTabs button { font-family: Consolas, monospace; font-size: 13px; padding: 3px 10px; min-height: 36px; }
+  #fileTabs button.on { background: var(--txt); border-color: var(--txt); color: #fff; }
   #fileTabs .grp { color: var(--mut); font-size: 11px; align-self: center; margin-left: 6px; }
-  .pg { font-size: 11.5px; color: var(--mut); display: flex; gap: 6px; align-items: center; margin-top: 4px; }
-  .pg input { width: 150px; padding: 2px 6px; font-size: 12px; }
-  .secret-env { width: 210px; padding: 2px 6px; font-size: 12px; font-family: Consolas, monospace; }
+  .pg { font-size: 14px; color: var(--mut); display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+  .pg input { width: 180px; }
+  .secret-env { width: 280px !important; font-family: Consolas, monospace; }
   .stat.skipped { color: var(--warn); }
   .case { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0; background: var(--panel2); }
   .case .hd { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -136,32 +167,22 @@
   .entry { display: flex; gap: 8px; align-items: center; font-family: Consolas, monospace; font-size: 12px; padding: 3px 0; flex-wrap: wrap; }
   .entry .f { flex: 1; min-width: 200px; word-break: break-all; }
   .mod-hd { display: flex; gap: 8px; align-items: center; margin-top: 10px; } .mod-hd h3 { flex: 1; }
-  .box.web { border-color: #c77dff; background: rgba(199,125,255,.16); }
-  .box.hit { border-color: var(--warn); background: rgba(245,184,75,.18); }
-  #iWebBar, #wSearchBar { gap: 6px; }
+  .box.hit { border-color: var(--amber); background: rgba(245,179,53,.2); }
   #iWebBar select, #wSearchBar select { max-width: 260px; }
   .ctx { font-family: Consolas, monospace; font-size: 12px; padding: 1px 6px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--line); }
-  .ctx.web { border-color: #c77dff; color: #e0c3ff; }
+  .ctx.web { border-color: #8b4bc4; color: #6b2fa0; }
   table.evid td { padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 12.5px; }
   .ok { color: var(--good); } .no { color: var(--bad); }
   .rep-grid { display: grid; grid-template-columns: minmax(300px, 0.9fr) 1.4fr; gap: 12px; align-items: start; }
   #repList { max-height: 62vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
   #repList .rr { padding: 7px 10px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 12.5px; }
   #repList .rr:hover, #repList .rr.on { background: var(--panel2); }
-  .diagbox { background: #2a2414; border: 1px solid var(--warn); border-radius: 8px; padding: 6px 10px; margin-top: 4px; font-size: 12.5px; }
+  .diagbox { background: #fff4dc; border: 1px solid var(--warn); border-radius: 8px; padding: 6px 10px; margin-top: 4px; font-size: 12.5px; }
   @media (max-width: 900px) { .rep-grid { grid-template-columns: 1fr; } }
   .shots img { max-height: 320px; border: 1px solid var(--line); border-radius: 6px; margin: 6px 6px 0 0; }
 a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
   @media (min-width: 1101px) { body { height: 100vh; overflow: hidden; } }
-  #guide { display: flex; gap: 8px; padding: 8px 16px 0; flex-wrap: wrap; }
-  .gstep { flex: 1; min-width: 230px; display: flex; gap: 10px; align-items: center; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
-  .gstep .num { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; background: var(--panel2); border: 1px solid var(--line); flex: none; }
-  .gstep.done .num { background: var(--good); border-color: var(--good); color: #0b1a12; }
-  .gstep.now { border-color: var(--acc); } .gstep.now .num { background: var(--acc); border-color: var(--acc); color: #fff; }
-  .gstep.bad { border-color: var(--bad); } .gstep.bad .num { background: var(--bad); border-color: var(--bad); color: #fff; }
-  .gstep .gt { flex: 1; min-width: 0; } .gstep .gt b { display: block; } .gstep .gt span { color: var(--mut); font-size: 12px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .empty { border: 1px dashed var(--line); border-radius: 10px; padding: 14px 16px; color: var(--mut); line-height: 1.6; }
-  .empty b { color: var(--txt); } .empty ol { margin: 6px 0 6px 18px; padding: 0; }
+  .empty { color: var(--mut); line-height: 1.6; }
   kbd { font: 11px Consolas, monospace; padding: 1px 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--panel2); color: var(--txt); }
   table.chk { width: 100%; border-collapse: collapse; } table.chk td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   .st { font-weight: 700; font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid currentColor; white-space: nowrap; }
@@ -174,111 +195,126 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 <body>
 <div id="progress" aria-hidden="true"><i></i></div>
 <header>
-  <h1 title="Vortex 6.0 beta, MobileWright">Vortex Android Recorder</h1>
-  <span id="srcBadge" class="badge">not connected</span>
-  <span id="devBadge" class="badge"></span>
-  <span id="wvBadge" class="badge warn" style="display:none" title="Web page content is only as detailed as the app exposes it"></span>
-  <label>Package <input id="pkg" type="text" value=""></label>
-  <button id="btnRefresh">Refresh screen</button>
-  <button id="btnPreview" title="Screenshot only; refresh the hierarchy before selecting controls">Quick preview</button>
-  <span id="busy" role="status"></span>
-  <span style="flex:1"></span>
-  <button id="btnRuns" class="hbtn" title="Saved test cases: reopen and run with MobileWright">Project &amp; runs</button>
-  <button id="btnReports" class="hbtn" title="Execution reports of every run, with HTML and JSON export">Reports</button>
-  <button id="btnTools" class="hbtn" title="Inspect controls, devices, benchmarks, setup check">Tools &#9662;</button>
-  <button id="btnHelp" class="hbtn" title="How to use the recorder, keyboard shortcuts (?)">?</button>
-  <button id="btnInspector" class="hbtn" style="display:none">Inspect controls</button>
-  <button id="btnWebview" class="hbtn">WebView DOM</button>
-  <button id="btnAdb" class="hbtn">ADB shortcuts</button>
-  <button id="btnDevices" class="hbtn" style="display:none">Devices</button>
+  <h1 title="Vortex 6.0 beta, MobileWright">Vortex</h1>
+  <nav aria-label="Main">
+    <button class="hbtn" aria-current="page">Record</button>
+    <button id="btnRuns" class="hbtn" title="Saved tests: open and run them">Tests</button>
+    <button id="btnReports" class="hbtn" title="Results of every run, with HTML and JSON export">Results</button>
+    <button id="btnTools" class="hbtn" popovertarget="toolsMenu">More &#9662;</button>
+    <button id="btnHelp" class="hbtn" title="How to use the recorder, keyboard shortcuts (?)">Help</button>
+  </nav>
+  <div id="topRight">
+    <span id="busy" role="status"></span>
+    <button id="phoneStatus" class="hbtn" title="Choose a phone, or see what is missing"><span id="phoneDot" class="dot"></span><span id="devBadge">Looking for the phone...</span></button>
+    <span id="saveState" class="mut"></span>
+    <button id="btnSave" title="Save to project (Ctrl+S)">Save</button>
+    <button id="g3run" class="primary">Run test</button>
+  </div>
 </header>
-<nav id="guide" aria-label="Steps">
-  <div class="gstep" id="g1"><span class="num">1</span><div class="gt"><b>Connect</b><span id="g1t">Checking the phone...</span></div><button id="g1b">Setup check</button></div>
-  <div class="gstep" id="g2"><span class="num">2</span><div class="gt"><b>Record</b><span id="g2t">Click on the phone screen to record a tap</span></div><button id="g2b" title="Read the phone screen again (R)">Refresh</button></div>
-  <div class="gstep" id="g3"><span class="num">3</span><div class="gt"><b>Save &amp; run</b><span id="g3t">Name the test, then save it</span></div><button id="g3save" class="primary" title="Save to project (Ctrl+S)">Save</button><button id="g3run" title="Run the saved test now">Run &#9656;</button></div>
-</nav>
+<div id="toolsMenu" popover>
+  <h3>Phone</h3>
+  <button id="btnDevices">Devices and Wi-Fi connection</button>
+  <button id="btnSetup">Setup check</button>
+  <h3>Recording</h3>
+  <button id="btnWebview">Web page inside the app (WebView)</button>
+  <button id="btnAdb">ADB commands</button>
+  <h3>Other</h3>
+  <button id="btnBench">Speed benchmarks</button>
+  <button id="btnDebug">Save debug snapshot</button>
+</div>
 <div id="restoreBanner" class="banner"><span id="restoreText"></span><button id="btnRestore" class="primary">Restore steps</button><button id="btnDiscard">Discard</button></div>
 <div id="discBanner" class="banner err"></div>
-<dialog id="stepEditor" style="width:min(650px,95vw)"><h3>Edit recorded step</h3><form id="stepEditForm"><label>Title<input id="editTitle" style="width:100%"></label><p id="editInputRow"><label>Replacement input text<input id="editText" style="width:100%"></label></p><p id="editExpectedRow"><label>Expected assertion value<input id="editExpected" style="width:100%"></label></p><p id="editWaitRow"><label>Wait (milliseconds)<input id="editWait" type="number" min="0" max="300000"></label></p><div id="editLogicRow" hidden><p id="editTimesRow"><label>Repeat how many times<input id="editTimes" type="number" min="1" max="500"></label></p><p id="editLoopRow"><label>Mode <select id="editUntil"><option value="false">Repeat WHILE the condition is true</option><option value="true">Repeat UNTIL the condition is true</option></select></label> <label>Fail after how many passes<input id="editMaxLoops" type="number" min="1" max="500"></label></p><p id="editCondWaitRow"><label>Wait for the condition up to (seconds)<input id="editCondWait" type="number" min="0" max="60" step="0.5"></label></p><p id="editMessageRow"><label>Failure message<input id="editMessage" maxlength="500" style="width:100%"></label></p></div><p><label>Comment<input id="editComment" style="width:100%"></label></p><div id="editAdbRow" hidden><label>ADB arguments (JSON array)<textarea id="editAdbArgs" rows="5" style="width:100%"></textarea></label><p class="mut">Keep &lt;secret&gt; in the sensitive argument slot; its value comes from the environment.</p><label>Command timeout (seconds)<input id="editAdbTimeout" type="number" min="1" max="300"></label></div><details><summary>Advanced: recorded locator</summary><p class="mut">ID, label, text, type or scoped locator parts. These edits affect replay; they never act on the phone.</p><textarea id="editLocator" rows="5" style="width:100%;font-family:monospace"></textarea></details><p class="row"><button type="submit" class="primary">Apply changes</button><button type="button" id="editCancel">Cancel</button></p><p id="editError" class="warn" role="alert"></p></form></dialog>
+<dialog id="stepEditor" style="width:min(650px,95vw)"><form id="stepEditForm" class="dlg"><h2 style="margin:0;font-size:18px">Edit step</h2><label>Title<input id="editTitle" style="width:100%"></label><p id="editInputRow"><label>Replacement input text<input id="editText" style="width:100%"></label></p><p id="editExpectedRow"><label>Expected assertion value<input id="editExpected" style="width:100%"></label></p><p id="editWaitRow"><label>Wait (milliseconds)<input id="editWait" type="number" min="0" max="300000"></label></p><div id="editLogicRow" hidden><p id="editTimesRow"><label>Repeat how many times<input id="editTimes" type="number" min="1" max="500"></label></p><p id="editLoopRow"><label>Mode <select id="editUntil"><option value="false">Repeat WHILE the condition is true</option><option value="true">Repeat UNTIL the condition is true</option></select></label> <label>Fail after how many passes<input id="editMaxLoops" type="number" min="1" max="500"></label></p><p id="editCondWaitRow"><label>Wait for the condition up to (seconds)<input id="editCondWait" type="number" min="0" max="60" step="0.5"></label></p><p id="editMessageRow"><label>Failure message<input id="editMessage" maxlength="500" style="width:100%"></label></p></div><p><label>Comment<input id="editComment" style="width:100%"></label></p><div id="editAdbRow" hidden><label>ADB arguments (JSON array)<textarea id="editAdbArgs" rows="5" style="width:100%"></textarea></label><p class="mut">Keep &lt;secret&gt; in the sensitive argument slot; its value comes from the environment.</p><label>Command timeout (seconds)<input id="editAdbTimeout" type="number" min="1" max="300"></label></div><details><summary>Advanced: recorded locator</summary><p class="mut">ID, label, text, type or scoped locator parts. These edits affect replay; they never act on the phone.</p><textarea id="editLocator" rows="5" style="width:100%;font-family:monospace"></textarea></details><p class="row"><button type="submit" class="primary">Apply changes</button><button type="button" id="editCancel">Cancel</button></p><p id="editError" class="warn" role="alert"></p></form></dialog>
 
 <main>
-  <div class="col">
-    <div id="toolbar" class="panel"></div>
+  <section class="col" id="stage" aria-label="Phone">
+    <div id="toolbar" role="group" aria-label="What a click does"></div>
+    <div id="webGuide" role="status"><b id="modeHint"></b><span id="webStatus"></span><button id="wvBadge" hidden>Open the web page elements</button></div>
     <div id="phoneRow">
-    <div id="phone"><img id="shot" alt="Phone screen"><div id="ov"></div></div>
-    <div id="phoneSide">
-    <div id="webGuide" class="note" role="status"><b id="modeHint"></b> <span id="webStatus">Text, ID, accessibility labels, and coordinates from the captured screen.</span></div>
-    <div id="deviceKeys">
-      <button id="btnBack" title="Phone back button (B)">Back</button>
-      <button id="btnHome" title="Phone home button (H)">Home</button>
-      <button id="btnEnter" title="Press Enter on the phone">Enter</button>
-      <button id="btnMore" title="App switch, hide keyboard, launch or close the app, deep link, screen check, screenshot checkpoint">More &#9662;</button>
-      <button id="btnDebug" style="display:none">Save debug snapshot</button>
+      <div id="phone"><img id="shot" alt="Phone screen"><div id="ov"></div></div>
+      <div id="deviceKeys" role="group" aria-label="Phone keys">
+        <button id="btnBack" title="Phone back button (B)">Back</button>
+        <button id="btnHome" title="Phone home button (H)">Home</button>
+        <button id="btnEnter" title="Press Enter on the phone">Enter</button>
+        <button id="btnRefresh" title="Read the phone screen again (R)">Refresh</button>
+        <button id="btnMore" popovertarget="phoneMenu">More &#9662;</button>
+      </div>
     </div>
-    <details><summary class="mut">Tap options</summary><label title="How tap steps are written in the test">Tap style
-      <select id="tapStyle">
-        <option value="both">Name, with coordinate fallback</option>
-        <option value="name" selected>Name only (recommended)</option>
-        <option value="visual">Visual match</option>
-        <option value="coord">Coordinate only</option>
-      </select>
-    </label></details>
+    <div id="phoneMenu" popover>
+      <h3>Typing</h3>
+      <button id="modeQuickType">Type into the focused field</button>
+      <button id="modeKeypad">Tap keyboard keys by position</button>
+      <h3>What the next clicks do</h3>
+      <div id="modeList"></div>
+      <h3>Phone and app</h3>
+      <div id="deviceList"></div>
+      <button id="btnPreview" title="Screenshot only; refresh before choosing controls">Quick picture, without controls</button>
     </div>
-    </div>
-  </div>
+  </section>
 
-  <div class="col">
-    <div id="info" class="panel">Inspect a screen point or search the controls below. Inspection does not tap the device.</div>
-    <details id="inspectPanel" class="panel" open>
-      <summary><b>Inspect controls</b> <span id="inspectCount" class="mut"></span></summary>
-      <label class="row">Copy when selected <select id="inspectAutoCopy"><option value="none">Off</option><option value="locator">Locator</option><option value="id">Resource ID</option><option value="text">Text</option><option value="adb">ADB tap command</option></select></label>
-      <label class="row" style="margin-top:8px"><span class="mut">Search</span><input id="inspectSearch" type="search" placeholder="Text, label, ID or class" style="flex:1;min-width:100px"></label>
-      <div id="inspectList"></div>
-      <div id="inspectDetail" class="note" style="margin-top:8px">Refresh, then select a control or a point on the phone.</div>
-    </details>
-  </div>
+  <section class="col" id="controlCol" aria-label="Chosen control">
+    <label id="findRow">Find a control
+      <input id="inspectSearch" type="search" placeholder="Name, text or ID"></label>
+    <div id="inspectList"></div>
+    <div id="inspectDetail" hidden></div>
+  </section>
 
-  <div class="col">
-    <div class="row">
-      <button id="btnNewFile" disabled>New file</button>
-      <label>Test name <input id="tname" type="text" value="recorded flow" style="width:170px"></label>
-      <label title="Folder that groups related test cases">Module <input id="tmodule" type="text" value="general" style="width:110px"></label>
-    </div>
-    <div class="row">
-      <label>Test output <select id="fw">
-        <option value="mobilewright">MobileWright (TypeScript)</option>
-        <option value="legacy">MobileWright, single .spec.ts (v0.1 format)</option>
-      </select></label>
-      <label id="modeWrap" title="Plain: one test file with support files when needed. POM: page objects, fixtures, data and a short test. Both: both from the same recording.">Mode <select id="mode">
-        <option value="plain">Plain</option>
-        <option value="pom">POM</option>
-        <option value="both">Both</option>
-      </select></label>
-      <label id="targetWrap" style="display:none" title="In Both mode only this variant is picked up by the test runners; the other one is saved under a name they skip.">Runs by default <select id="target">
-        <option value="pom">POM</option>
-        <option value="plain">Plain</option>
-      </select></label>
-    </div>
-    <div class="row">
-      <button id="btnScenarios">Scenarios</button>
-      <button id="btnCopy">Copy current file</button>
-      <button id="btnCopyScript">Copy script</button>
-      <button id="btnCopyAll">Copy all files</button>
-      <button id="btnSave" class="primary">Save to project</button>
-      <span id="saveWhere" class="mut" style="font-size:12px"></span>
+  <section class="col" id="testCol" aria-label="Test">
+    <div id="nameRow">
+      <div id="names">
+        <label title="Folder that groups related tests">Module: <input id="tmodule" type="text" value="general"></label>
+        <input id="tname" type="text" value="recorded flow" aria-label="Test name">
+      </div>
+      <button id="btnNewFile" disabled>New test</button>
+      <div class="views" role="group" aria-label="View"><button id="viewSteps" aria-pressed="true">Steps</button><button id="viewCode" aria-pressed="false">Code</button></div>
     </div>
     <div id="codeIssues"></div>
-    <div id="recTools"><h3>Steps <span id="stepCount" class="mut"></span></h3>
-      <button id="btnLogic" title="If / Else, Repeat, Exit loop, Fail: build test logic without writing code">Logic &#9662;</button>
-      <button id="btnSleep" title="Add a 1.5 second wait to the test">Wait 1.5 s</button>
-      <button id="btnUndo" title="Undo last step (Ctrl+Z)">Undo</button>
-      <button id="btnClear" title="Remove all recorded steps">Clear all</button></div>
-    <div id="steps"></div>
-    <details id="codePreview"><summary>Generated code</summary><div id="fileTabs"></div>
-    <textarea id="code" readonly spellcheck="false"></textarea></details>
-  </div>
+    <div id="stepsView">
+      <details id="recordingReview" hidden></details>
+      <div id="steps"></div>
+      <form id="blockForm" class="form" hidden></form>
+      <div id="addRow">
+        <button id="btnRepeat">Add repeat</button>
+        <button id="btnSleep" title="Add a pause to the test">Add wait</button>
+        <button id="btnFail" title="Stop the test here with your message">Add fail message</button>
+        <button id="btnBreak" title="Leave the repeat before it is finished" hidden>Leave the repeat</button>
+        <button id="btnUndo" title="Undo the last change to the steps (Ctrl+Z). The phone is not changed." disabled>Undo</button>
+      </div>
+    </div>
+    <div id="codeView" hidden>
+      <div class="row"><button id="btnCopy">Copy this file</button><button id="btnCopyScript">Copy test script</button><button id="btnCopyAll">Copy all files</button></div>
+      <div id="fileTabs"></div>
+      <textarea id="code" readonly spellcheck="false" aria-label="Generated code"></textarea>
+    </div>
+    <details id="testSettings"><summary>Test settings</summary>
+      <div class="grid2">
+        <label id="modeWrap" title="Plain: one test file. Page objects: page classes, data and a short test. Both: both from the same recording.">Script format <select id="mode">
+          <option value="plain">Plain</option>
+          <option value="pom">Page objects (POM)</option>
+          <option value="both">Both</option>
+        </select></label>
+        <label id="targetWrap" style="display:none" title="With Both, only this one is picked up by the test runner.">Runs by default <select id="target">
+          <option value="pom">Page objects (POM)</option>
+          <option value="plain">Plain</option>
+        </select></label>
+        <label>Screen capture <select id="capturePolicy"><option value="fast">Fast</option><option value="stable">Wait until the screen settles</option></select></label>
+        <label title="How the test finds what you tap">How taps are recorded <select id="tapStyle">
+          <option value="name" selected>By name (recommended)</option>
+          <option value="both">By name, else by position</option>
+          <option value="visual">By picture</option>
+          <option value="coord">By position</option>
+        </select></label>
+        <label>App package <input id="pkg" type="text" value=""></label>
+        <label>Files <select id="fw">
+          <option value="mobilewright">MobileWright project</option>
+          <option value="legacy">Single .spec.ts (v0.1 format)</option>
+        </select></label>
+      </div>
+      <div class="row"><button id="btnScenarios">Test data</button><button id="btnClear">Remove all steps</button><span id="saveWhere" class="mut"></span></div>
+      <p class="mut" style="margin:8px 0"><span id="captureTiming"></span> <span id="draftStatus" role="status"></span></p>
+    </details>
+  </section>
 </main>
-<footer id="statusBar"><label>Screen capture <select id="capturePolicy"><option value="fast">Fast, one capture</option><option value="stable">Stable, wait until the screen settles</option></select></label><span id="captureTiming" class="mut"></span><span style="flex:1"></span><span id="draftStatus" class="mut" role="status"></span></footer>
 
 <dialog id="scenarioDialog" class="wide" aria-labelledby="scenarioTitle">
   <div class="dlg">
@@ -294,7 +330,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 
 <dialog id="repDlg" class="wide" aria-labelledby="repTitle">
   <div class="dlg">
-    <div class="dlg-hd"><h2 id="repTitle">Execution reports</h2><button id="repRefresh">Refresh</button><button data-close>Close</button></div>
+    <div class="dlg-hd"><h2 id="repTitle">Results</h2><button id="repRefresh">Refresh</button><button data-close>Close</button></div>
     <div id="repRecovered"></div>
     <div class="row">
       <select id="repFw"><option value="">All frameworks</option><option value="mobilewright">MobileWright</option></select>
@@ -308,7 +344,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 
 <dialog id="newFileDlg" aria-labelledby="newFileTitle">
   <form id="newFileForm" class="dlg">
-    <div class="dlg-hd"><h2 id="newFileTitle">New file</h2></div>
+    <div class="dlg-hd"><h2 id="newFileTitle">New test</h2></div>
     <label>Test name <input id="newFileName" type="text" required pattern=".*\S.*" title="Enter a test name." autofocus autocomplete="off"></label>
     <p id="newFileWarning" class="warn" hidden></p>
     <div class="row"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Start recording</button></div>
@@ -324,7 +360,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 
 <dialog id="runDlg" class="wide" aria-labelledby="runTitle">
   <div class="dlg">
-    <div class="dlg-hd"><h2 id="runTitle">Project and runs</h2><button id="rRefresh">Refresh</button><button data-close>Close</button></div>
+    <div class="dlg-hd"><h2 id="runTitle">Tests</h2><button id="rRefresh">Refresh</button><button data-close>Close</button></div>
     <div id="mwEnv" class="note">Checking MobileWright...</div>
     <div><div class="mod-hd"><h3>Saved test cases</h3><label class="mut" title="Run a failed test again (automation failures only); every attempt keeps its own report">Retries on failure <select id="rRetries"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></label><button data-runall="mobilewright">Run all MobileWright</button></div><div id="rProject"></div></div>
     <details id="rLooseWrap"><summary>Loose files from earlier versions</summary><div id="rTests"></div></details>
@@ -438,17 +474,20 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
   <div class="dlg">
     <div class="dlg-hd"><h2 id="helpTitle">How to use the recorder</h2><button data-close>Close</button></div>
     <ol style="margin:0 0 0 18px;padding:0;line-height:1.7">
-      <li><b>Connect</b> the phone with USB debugging on and press <i>Refresh</i>. <i>Setup check</i> lists anything missing.</li>
-      <li><b>Record</b>: click on the phone picture to tap; drag to swipe. Pick another action (Type, Assert, Wait for...) in the toolbar first. Each step suggests checks: tick the ones the test should prove.</li>
-      <li><b>Save &amp; run</b>: give the test a name, choose Plain or POM, press <i>Save</i>, then <i>Run</i>. Results, screenshots and the likely cause of a failure are in <i>Reports</i>.</li>
+      <li><b>Connect</b> the phone with USB debugging on, open your app and press <b>Refresh</b>. If something is missing, press the phone status at the top.</li>
+      <li><b>Record</b>. The colour behind the phone tells you what a click does:
+        <br><b>Choose</b> (blue): click a control, then choose what the test should do with it: do something, check it, or decide with it.
+        <br><b>Tap live</b> (yellow): every click taps the phone and adds a step. Drag to swipe.</li>
+      <li><b>Run test</b> saves the test and runs it. Screenshots and the likely cause of a failure are in <b>Results</b>.</li>
     </ol>
-    <h3>Logic: If / Else and loops</h3>
-    <p class="mut">Use <i>Logic</i> above the step list. Steps between an <b>If</b> (or <b>Repeat</b>) and its <b>End</b> run only when the condition holds (or once per pass). To check a control, select it with <i>Inspect</i> first.</p>
+    <h3>Where new steps go</h3>
+    <p class="mut">New steps are added at the dashed line, <b>New steps go here</b>. Press <b>+</b> on a step to move the line below it. Press <b>&middot;&middot;&middot;</b> to edit, move or duplicate a step.</p>
+    <h3>If and repeat</h3>
     <ul style="margin:0 0 0 18px;padding:0;line-height:1.7">
-      <li><b>If</b> &rarr; record steps &rarr; optional <b>Else if</b> / <b>Else</b> &rarr; record steps &rarr; <b>End</b>. Example: if the "Rate us" popup is visible, tap "Later".</li>
-      <li><b>Repeat N times</b> runs the steps inside a fixed number of times. <b>Repeat while / until</b> runs them while a condition holds (or until it does) and fails the test after the pass limit, so it can never hang.</li>
-      <li><b>Exit loop</b> leaves the nearest Repeat; <b>Fail</b> stops the test with your message (useful in an Else branch).</li>
-      <li>To put steps you already recorded inside a block, enter their numbers (for example <code>3-5</code>) when asked.</li>
+      <li>Choose the control, then <b>Do steps only if&hellip;</b>. Steps you add next go inside the If. To fill in the other case, press <b>+</b> on <b>Otherwise</b>. To continue after it, press <b>+</b> on <b>End of If</b>.</li>
+      <li><b>Add repeat</b> runs steps a fixed number of times. <b>Repeat steps while&hellip;</b> runs them as long as a control is, for example, visible, and fails the test after the limit you set.</li>
+      <li>Both can also go around steps you already have: tick <b>Put steps I already have inside</b>.</li>
+      <li><b>Add fail message</b> stops the test with your own message, useful under Otherwise.</li>
     </ul>
     <h3>Keyboard shortcuts</h3>
     <table class="chk" id="keysTable"></table>
@@ -460,15 +499,16 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 
 <script type="module">
 import { setupScenarioEditor } from '/scenario-editor.js';
-import { editStep, moveStep, duplicateStep, hitCandidates, ambiguousHit, reviewRecording, safeDraft } from '/recording-tools.js';
-import { isControl, logicSummary, blockDepths, parseRange, insertBlock, conditionChoices, CONDITIONAL } from '/logic-tools.js';
+import { editStep, duplicateStep, hitCandidates, ambiguousHit, reviewRecording, safeDraft } from '/recording-tools.js';
+import { isControl, OPENS, CONDITIONAL, blockDepths, blockEnd, blockStart, branches, canMove, conditionChoices, insertBlock, insideLoop, moveStep, openBlocks, parseRange, removeStep, unwrapBlock } from '/logic-tools.js';
+import { stepText, stepSentence, controlKind } from '/step-text.js';
 import { findEditableInput } from '/input-controls.js';
 import { setupWebviewPanel } from '/webview-panel.js';
 import { ADB_PRESETS, parseAdbCommand, formatAdbCommand } from '/adb-tools.js';
 const $ = (s) => document.querySelector(s);
 const MODES = [
   ['tap', 'Tap'], ['longpress', 'Long-press'], ['doubletap', 'Double-tap'], ['swipe', 'Swipe'],
-  ['type', 'Type'], ['clear', 'Clear text'], ['scroll', 'Scroll to'], ['assert', 'Assert'], ['wait', 'Wait for'], ['inspect', 'Inspect'],
+  ['type', 'Type'], ['clear', 'Clear text'], ['scroll', 'Scroll to'], ['assert', 'Check'], ['wait', 'Wait for'], ['inspect', 'Inspect'],
 ];
 let S = null;              // latest screen payload
 let scenarios;
@@ -476,6 +516,9 @@ let newFileDraft = false;
 let saving = false;
 let loadingRecording = false;
 let steps = [];            // recorded steps
+let at = 0;                // where the next step goes: a position in steps
+let keypadFrom = null;     // tap style to return to after "Tap keyboard keys by position"
+let phoneName = '';
 let assets = [];           // cropped template images for coordinate taps
 let mode = 'inspect';
 let busy = false;
@@ -513,46 +556,57 @@ const screenOf = (scr) => (scr ? { name: screenName(scr.activity), activity: scr
 const SENSITIVE = /pass(word|code)?|pwd|\botp\b|\bpin\b|token|secret|cvv|security code/i;
 const secretEnvFor = (title) => 'VORTEX_SECRET_' + (String(title || 'value').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'VALUE').slice(0, 40);
 
-// ---------- toolbar ----------
-// The most used actions are always visible; the rest are one click away under "More". Every action has a key.
-const PRIMARY = ['inspect', 'tap', 'type', 'assert', 'wait', 'swipe', 'scroll'];
+// ---------- what a click on the phone does ----------
+// Two choices are always visible; the rest are in the More menu under the phone. Every action has a key.
 const MODE_KEYS = { tap: 't', type: 'y', assert: 'a', wait: 'w', swipe: 's', scroll: 'o', longpress: 'l', doubletap: 'd', clear: 'c', inspect: 'i' };
 function buildToolbar() {
-  const cur = MODES.find(([k]) => k === mode && !PRIMARY.includes(k));
-  $('#toolbar').innerHTML = MODES.filter(([k]) => PRIMARY.includes(k)).map(([k, l]) => `<button data-mode="${k}" class="${k === mode ? 'on' : ''}" title="${l} (${MODE_KEYS[k].toUpperCase()})">${l}</button>`).join('') +
-    `<button id="modeKeypad" class="${mode === 'tap' && $('#tapStyle').value === 'coord' ? 'on' : ''}" title="Tap the visible keyboard using exact screen positions">Keypad taps</button>` +
-    `<button id="modeQuickType" title="Send the whole value to the already focused field with one capture">Quick type</button>` +
-    `<button id="modeMore" class="${cur ? 'on' : ''}" title="Long-press, double-tap, clear text, inspect">${cur ? cur[1] : 'More'} &#9662;</button>`;
+  const other = MODES.find(([k]) => k === mode && !['inspect', 'tap'].includes(k));
+  const button = (k, label) => `<button data-mode="${k}" class="${k === mode ? 'on' : ''}" aria-pressed="${k === mode}" title="${label} (${MODE_KEYS[k].toUpperCase()})">${label}</button>`;
+  $('#toolbar').innerHTML = button('inspect', 'Choose') + button('tap', keypadFrom === null ? 'Tap live' : 'Tap keys') + (other ? button(other[0], other[1]) : '');
 }
 function popMenu(ev, title, items) {
   const m = $('#menu');
   m.innerHTML = `<b>${esc(title)}</b>` + items.map((it, i) => `<button data-i="${i}">${esc(it[0])}</button>`).join('') + '<button data-i="x">Cancel</button>';
   m.style.display = 'flex';
-  m.style.left = Math.min(ev.clientX + 8, window.innerWidth - 250) + 'px';
-  m.style.top = Math.max(8, Math.min(ev.clientY + 8, window.innerHeight - 40 - (items.length + 1) * 34)) + 'px';
+  m.style.left = Math.max(8, Math.min(ev.clientX + 8, window.innerWidth - m.offsetWidth - 8)) + 'px';
+  m.style.top = Math.max(8, Math.min(ev.clientY + 8, window.innerHeight - m.offsetHeight - 8)) + 'px';
   m._items = items;
 }
-$('#toolbar').addEventListener('click', (e) => {
-  if(e.target.closest('#modeQuickType'))return quickType();
-  if (e.target.closest('#modeKeypad')) {
-    $('#tapStyle').value='coord';setMode('tap');
-    return toast('Keypad taps: click each visible key. Uses screen coordinates; wait for each capture before the next key.');
-  }
-  if (e.target.closest('#modeMore')) return popMenu(e, 'More actions', MODES.filter(([k]) => !PRIMARY.includes(k)).map(([k, l]) => [`${l}  (${MODE_KEYS[k].toUpperCase()})`, () => setMode(k)]));
-  const b = e.target.closest('button[data-mode]');
-  if (b) setMode(b.dataset.mode);
-});
+$('#toolbar').addEventListener('click', (e) => { const b = e.target.closest('button[data-mode]'); if (b) setMode(b.dataset.mode); });
+$('#modeQuickType').onclick = () => quickType();
+$('#modeKeypad').onclick = () => {
+  const from = keypadFrom ?? $('#tapStyle').value;
+  setMode('tap'); keypadFrom = from; $('#tapStyle').value = 'coord'; setMode('tap', true);
+  toast('Click each key you see on the phone keyboard. Wait for the picture before the next key.');
+};
+$('#modeList').innerHTML = MODES.filter(([k]) => !['inspect', 'tap'].includes(k)).map(([k, l]) => `<button data-mode="${k}">${l} <kbd>${MODE_KEYS[k].toUpperCase()}</kbd></button>`).join('');
+$('#modeList').addEventListener('click', (e) => { const b = e.target.closest('button[data-mode]'); if (b) setMode(b.dataset.mode); });
+// Menus open next to their button, above it when it sits low on the page.
+for (const menu of document.querySelectorAll('[popover]')) {
+  menu.addEventListener('beforetoggle', (e) => {
+    if (e.newState !== 'open') return;
+    const r = document.querySelector(`[popovertarget="${menu.id}"]`).getBoundingClientRect(), low = r.top > window.innerHeight / 2;
+    menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 480)) + 'px';
+    menu.style.top = low ? 'auto' : r.bottom + 6 + 'px';
+    menu.style.bottom = low ? window.innerHeight - r.top + 6 + 'px' : 'auto';
+    menu.style.maxHeight = (low ? r.top : window.innerHeight - r.bottom) - 18 + 'px';
+  });
+  menu.addEventListener('click', (e) => { if (e.target.closest('button')) menu.hidePopover(); }, true);
+}
 const ACTING = new Set(['tap', 'longpress', 'doubletap', 'swipe', 'type', 'clear', 'scroll']);
-function setMode(k) {
+function setMode(k, keepStyle = false) {
+  if (keypadFrom !== null && !keepStyle) { $('#tapStyle').value = keypadFrom; keypadFrom = null; }
+  if (k !== 'inspect' && INSPECT) resetInspection();
   mode = k; buildToolbar();
   document.body.classList.toggle('acting', ACTING.has(k));
-  const hint = {
-    tap: 'Click an element to tap it. Drag to swipe.', longpress: 'Click an element to long-press it.', doubletap: 'Click an element to double-tap it.',
-    swipe: 'Drag on the screen to swipe.', type: 'Click an input field, then enter the text.', scroll: 'Click the element you want to scroll to.',
-    assert: 'Click an element, then choose the check to add.', wait: 'Click an element, then choose what to wait for.', inspect: 'Click an element to see all its locators.',
-    clear: 'Click an input field to clear its text.',
+  const style = $('#tapStyle').value;
+  $('#modeHint').textContent = {
+    inspect: 'Click a control, then choose what the test should do. This click does not touch the phone.',
+    tap: 'Every click taps the phone and adds a step. Drag to swipe.' + (style === 'coord' ? ' Taps are recorded by position.' : style === 'visual' ? ' Taps are recorded by picture.' : ''),
+    longpress: 'Click a control to long-press it on the phone.', doubletap: 'Click a control to double-tap it on the phone.',
+    swipe: 'Drag on the picture to swipe on the phone.', type: 'Click a text field, then enter the text.', scroll: 'Click the control to scroll to.',
+    assert: 'Click a control, then choose the check to add.', wait: 'Click a control, then choose what to wait for.', clear: 'Click a text field to empty it on the phone.',
   }[mode];
-  $('#modeHint').textContent = hint + (ACTING.has(mode) ? ' This acts on the phone.' : '');
   updateGuide();
 }
 
@@ -565,37 +619,35 @@ async function refresh() {
 function render() {
   const img = $('#shot');
   img.src = S.img;
-  $('#srcBadge').textContent = 'tree: ' + S.source;
-  $('#srcBadge').className = 'badge ' + (S.source === 'uiautomator' ? 'warn' : 'good');
-  $('#devBadge').textContent = S.device;
-  const wv = S.nodes.filter((n) => /WebView/.test(n.type)).length;
-  $('#wvBadge').textContent = wv ? 'WebView on screen (' + wv + ')' : '';
-  $('#wvBadge').style.display = wv ? '' : 'none';
-  $('#webStatus').textContent = S.previewOnly ? 'Screenshot preview only. Refresh screen to inspect current controls.' : S.stale ? 'Screen capture failed. Refresh before recording.' : wv ? 'WebView: use DOM or exposed controls when available. Pick Visual match for controls shown only in the screenshot.' : 'Text / ID / accessibility locators from the captured screen';
+  phoneName = S.device;
+  const web = S.nodes.some((n) => /WebView/.test(n.type));
+  $('#wvBadge').hidden = !web || S.previewOnly;
+  $('#webStatus').textContent = S.previewOnly ? 'Screenshot preview only. Press Refresh to choose controls.' : S.stale ? 'The screen could not be read. Press Refresh.' : web ? 'Part of this screen is a web page.' : '';
   if (S.pkgChangedFrom) toast('Package changed from ' + S.pkgChangedFrom + ' to ' + S.pkg + ' (the app that is on screen).');
   if (document.activeElement !== $('#pkg')) $('#pkg').value = S.pkg;
-  if (!S.appVisible && !S.previewOnly) toast('The app "' + S.pkg + '" is not on screen. Open it on the phone, or fix the Package field, then Refresh.', true);
+  if (!S.appVisible && !S.previewOnly) toast('The app "' + S.pkg + '" is not on screen. Open it on the phone, or fix App package in Test settings, then press Refresh.', true);
   resetInspection();
   layoutPhone();
   drawBoxes(null, null);
 }
-// Fits the picture between the toolbar and the phone keys, and never wider than its column.
+// Fits the picture into the space that the hint and the phone keys leave free.
 function layoutPhone() {
   if (!S) return;
-  const phone = $('#phone'), img = $('#shot'), stacked = window.innerWidth <= 1100;
-  const room = stacked ? 640 : $('main').getBoundingClientRect().bottom - phone.getBoundingClientRect().top - 8;
-  const k = Math.min(Math.max(320, room) / S.height, (phone.parentElement.clientWidth - 6 - 92 - 12) / S.width);
+  const row = $('#phoneRow'), keys = $('#deviceKeys'), img = $('#shot'), beside = getComputedStyle(row).flexDirection === 'row';
+  const height = window.innerWidth <= 1100 ? 640 : row.clientHeight - 14 - (beside ? 0 : keys.offsetHeight + 12);
+  const width = row.clientWidth - 14 - (beside ? keys.offsetWidth + 12 : 0);
+  const k = Math.min(Math.max(260, height) / S.height, width / S.width);
   img.style.height = Math.round(S.height * k) + 'px'; img.style.width = Math.round(S.width * k) + 'px';
 }
 function scale() { const r = $('#shot').getBoundingClientRect(); return { sx: r.width / S.width, sy: r.height / S.height, r }; }
 function drawBoxes(hover, sel) {
   if (!S) return;
   const { sx, sy } = scale();
-  const mk = (n, cls) => `<div class="box ${cls}" style="left:${n.rect.x * sx}px;top:${n.rect.y * sy}px;width:${n.rect.w * sx}px;height:${n.rect.h * sy}px"></div>`;
+  const mk = (n, cls) => `<div class="box ${cls}" style="left:${n.rect.x * sx}px;top:${n.rect.y * sy}px;width:${n.rect.w * sx}px;height:${n.rect.h * sy}px"><span style="${n.rect.y * sy > 28 ? 'bottom:100%' : 'top:100%'}${n.rect.x * sx > 160 ? ';left:auto;right:-2px' : ''}">${esc(titleOf(n))}</span></div>`;
   let html = '';
   if (sel) html += mk(sel, 'sel');
-  if (hover) html += mk(hover, '');
-  if (INSPECT && INSPECT.screenId === S.screenId) html += `<div style="position:absolute;left:${INSPECT.point.x * sx}px;top:${INSPECT.point.y * sy}px;transform:translate(-50%,-50%);color:#ffcb69;font-size:24px;line-height:1;pointer-events:none;text-shadow:0 0 2px #000">+</div>`;
+  if (hover && hover !== sel) html += mk(hover, '');
+  if (INSPECT && INSPECT.screenId === S.screenId && !sel) html += `<div class="aim" style="left:${INSPECT.point.x * sx}px;top:${INSPECT.point.y * sy}px"></div>`;
   $('#ov').innerHTML = html;
 }
 function toDevice(ev) {
@@ -609,30 +661,26 @@ function hit(x, y, nativeOnly = false) {
   const candidates = hitCandidates(S.nodes,x,y);
   return candidates[0] || null;
 }
-function showInfo(n) {
-  if (!n) { $('#info').textContent = 'No element here.'; return; }
-  const t = n.target;
-  const col = t.quality >= 85 ? 'good' : t.quality >= 55 ? 'warn' : 'bad';
-  $('#info').innerHTML =
-    `<span class="badge ${col}">${t.kind} ${t.quality}</span> <b>${esc(titleOf(n))}</b> <small style="color:var(--mut)">${esc(n.type.split('.').pop())}</small><br>` +
-    `<span>${t.expr ? esc(t.expr) : '(no locator: coordinate tap)'}</span>` +
-    (t.viaAncestor ? '<br><span class="warn">locator is on a parent element</span>' : '') +
-    (t.warnings || []).map((w) => `<br><span class="warn">${esc(w)}</span>`).join('');
-}
-
-
-// ---------- snapshot inspector (read-only selection; explicit recording actions) ----------
+// ---------- the chosen control: what the test can do with it ----------
 let INSPECT = null;
+let panelForm = null;        // null, or { kind: 'if' | 'while' | 'else_if' | 'text', block }
+let searching = false;       // the list is shown again while the user types a new search
+let locatorOpen = false;     // "How the test finds it" stays open between controls
+let autoCopy = 'none';
+try { autoCopy = localStorage.getItem('vortex.inspectAutoCopy') || 'none'; } catch {}
 const selectedNode = () => INSPECT && INSPECT.screenId === S?.screenId ? S.nodes.find(n => n.id === INSPECT.nodeId) || null : null;
 const pointText = (p) => `${p.x}, ${p.y}`;
 const percentText = (p) => `${(100 * p.x / S.width).toFixed(2)}%, ${(100 * p.y / S.height).toFixed(2)}%`;
-function resetInspection() { INSPECT = null; renderInspectorList(); $('#inspectDetail').textContent = 'Select a control or screen point. Inspect mode never taps the phone.'; }
+function resetInspection() { INSPECT = null; panelForm = null; searching = false; renderPanel(); }
 function renderInspectorList() {
   const q = $('#inspectSearch').value.trim().toLocaleLowerCase();
-  const nodes = (S?.nodes || []).filter(n => !q || [n.text, n.label, n.identifier, n.type].some(x => String(x || '').toLocaleLowerCase().includes(q)));
-  $('#inspectCount').textContent = `${nodes.length} / ${S?.nodes.length || 0}`;
-  $('#inspectList').innerHTML = nodes.slice(0, 300).map(n => `<button data-inspect-node="${n.id}" class="${n.id === INSPECT?.nodeId ? 'on' : ''}"><b>${esc(titleOf(n))}</b> <small class="mut">${esc(n.type.split('.').pop())}${n.identifier ? ' · ' + esc(tail(n.identifier)) : ''}</small></button>`).join('') || '<span class="mut">No exposed controls match.</span>';
-  if (nodes.length > 300) $('#inspectList').insertAdjacentHTML('beforeend', '<span class="mut">Showing 300 controls. Refine the search.</span>');
+  $('#inspectList').hidden = !!INSPECT && !searching;
+  const nodes = (S?.nodes || []).filter(n => q ? [n.text, n.label, n.identifier, n.type].some(x => String(x || '').toLocaleLowerCase().includes(q)) : n.visible !== false && (n.text || n.label || n.identifier));
+  // Buttons, fields and texts first; layout areas are rarely what a test needs.
+  const area = (n) => /^(Area|List)$/.test(controlKind(n.type));
+  if (!q) nodes.sort((a, b) => area(a) - area(b));
+  $('#inspectList').innerHTML = nodes.slice(0, 300).map(n => `<button data-inspect-node="${n.id}" title="${esc(titleOf(n))}">${esc(titleOf(n))}<small>${esc(controlKind(n.type))}${n.identifier ? ' · ' + esc(tail(n.identifier)) : ''}</small></button>`).join('') || `<p class="mut">${S && !S.stale && !S.previewOnly ? 'No control matches.' : 'The controls on the phone screen are listed here.'}</p>`;
+  if (nodes.length > 300) $('#inspectList').insertAdjacentHTML('beforeend', '<p class="mut">Showing 300 controls. Type a name to find more.</p>');
 }
 function inspectorChoices(n) {
   if (!n) return [];
@@ -655,35 +703,119 @@ function snapshotMatches(target) {
 }
 function selectInspection(n, point) {
   if (!S) return;
+  if (INSPECT?.nodeId !== (n?.id ?? null)) panelForm = null;
   INSPECT = {screenId:S.screenId, nodeId:n?.id ?? null, point:point || center(n), choices:inspectorChoices(n), choice:0};
-  $('#inspectPanel').open = true;
-  drawBoxes(null, n); showInfo(n);
-  for (const b of $('#inspectList').children) {
-    const on = !!n && b.dataset.inspectNode === String(n.id);
-    b.classList.toggle('on', on);
-    if (on) b.scrollIntoView({ block: 'nearest' });
-  }
-  const at = INSPECT.point;
-  const rows = [['Source','Captured accessibility tree'], ['Text',n?.text || 'Not exposed'], ['Accessibility label',n?.label || 'Not exposed'], ['Resource ID',n?.identifier || 'Not exposed'], ['Class',n?.type || 'No exposed element'], ['Bounds',n ? `x ${n.rect.x}, y ${n.rect.y}, ${n.rect.w} × ${n.rect.h}` : 'Point only'], ['Center',n ? pointText(center(n)) : '—'], ['Selected point',pointText(at)], ['Screen percentage',percentText(at)], ['Enabled',n?.enabled === undefined ? 'Not exposed' : String(n.enabled)], ['Checked',n?.checked == null ? 'Not exposed' : String(n.checked)], ['Selected',n?.selected == null ? 'Not exposed' : String(n.selected)]];
-  const options = INSPECT.choices.map((o,i) => `<option value="${i}">${esc(o.kind)} · ${esc(o.note || '')}</option>`).join('');
-  const shown = rows.filter(([, v]) => v !== 'Not exposed'), absent = rows.filter(([, v]) => v === 'Not exposed').map(([k]) => k.toLowerCase());
-  const properties = `<dl class="kv">${shown.map(([k,v]) => `<dt>${esc(k)}</dt><dd style="overflow-wrap:anywhere">${esc(v)}</dd>`).join('')}</dl>` + (absent.length ? `<p class="mut">Not exposed by the app: ${esc(absent.join(', '))}.</p>` : '');
-  const copies = `<div class="row"><button data-ins-copy="point">Copy pixels</button><button data-ins-copy="percent">Copy %</button>${n?.text ? '<button data-ins-copy="text">Copy text</button>' : ''}${n?.identifier?'<button data-ins-copy="id">Copy ID</button>':''}${n?'<button data-ins-copy="class">Copy class</button><button data-ins-copy="details">Copy details</button>':''}<button data-ins-copy="adb">Copy ADB tap</button><button data-ins-copy="tap">Copy tap step</button></div>`;
-  $('#inspectDetail').innerHTML = (options ? `<label class="row">Locator <select id="inspectChoice" style="max-width:100%">${options}</select></label><code id="inspectExpr" style="display:block;overflow-wrap:anywhere"></code><div class="row"><button data-ins-action="test">Highlight matches</button><button data-ins-copy="locator">Copy locator</button><button data-ins-action="use">Use for recording</button></div><p id="inspectMatch" class="mut"></p>` : '<p class="warn">No semantic locator is exposed for this target. Coordinate taps depend on the screen layout.</p>') +
-    `<div class="row"><button data-ins-action="tap" ${n?.target?.expr&&n.visible!==false ? '' : 'disabled'}>Record tap</button><button data-ins-action="type" ${n&&n.visible!==false&&findInput(n)?.target?.expr ? '' : 'disabled'}>Record type</button><button data-ins-action="visual">Record visual tap</button><button data-ins-action="point">Record coordinate tap</button><button data-ins-action="assert" ${n?.target?.expr ? '' : 'disabled'}>Add assertion</button></div>` +
-    copies + properties + '<small class="mut">WebView text is available only when the app exposes it. Match counts describe this captured tree, not a live replay check.</small>';
-  if (options) { $('#inspectExpr').textContent = INSPECT.choices[0].expr; $('#inspectChoice').onchange = () => { INSPECT.choice = Number($('#inspectChoice').value); $('#inspectExpr').textContent = INSPECT.choices[INSPECT.choice].expr; $('#inspectMatch').textContent = ''; }; }
-  const overlaps=hitCandidates(S.nodes,at.x,at.y);
-  if(overlaps.length>1){
-    const chooser=document.createElement('label');chooser.className='row';chooser.textContent='Controls at this point ';
-    const select=document.createElement('select');select.id='overlapChoice';select.style.maxWidth='100%';
-    for(const candidate of overlaps.slice(0,40)){const option=new Option(`${titleOf(candidate)} · ${candidate.type.split('.').pop()}`,String(candidate.id));select.add(option);}
-    select.value=String(n?.id);select.onchange=()=>selectInspection(S.nodes.find(x=>x.id===Number(select.value)),at);chooser.append(select);$('#inspectDetail').prepend(chooser);
-    if(ambiguousHit(S.nodes,overlaps))chooser.insertAdjacentHTML('afterend','<p class="warn">Overlapping controls are exposed. Choose the intended control and review its highlight before recording an action.</p>');
-  }
-  const auto=$('#inspectAutoCopy').value;
-  if(auto!=='none')copyInspection(auto);
+  searching = false;
+  drawBoxes(null, n); renderPanel();
+  $('#controlCol').scrollTop = 0;
+  if(autoCopy!=='none')copyInspection(autoCopy);
 }
+const canUse = (n) => !!n?.target?.parts && n.target.kind !== 'coordinate';
+const sameId = (n) => (n.identifier ? S.nodes.filter((o) => o.identifier === n.identifier).length : 0);
+/** Every check and wait the test can add for a control: [label, step, in the short list]. */
+function checksFor(n) {
+  const base = { title: titleOf(n), target: n.target };
+  const check = (label, assertion, expected, main = false, extra = {}) => [label, { type: 'assert', ...base, ...extra, args: expected === undefined ? { assertion } : { assertion, expected } }, main];
+  const cur = n.text || n.label, count = sameId(n);
+  return [
+    check('It is visible', 'visible', undefined, true), check('It is enabled', 'enabled', undefined, true),
+    ...(cur ? [check(`Its text is “${cur.length > 40 ? cur.slice(0, 40) + '…' : cur}”`, 'text', cur, true)] : []),
+    check('It is not visible', 'hidden'), check('It is disabled', 'disabled'),
+    ...(n.checked == null ? [] : [check('It is checked', 'checked'), check('It is not checked', 'unchecked')]),
+    ...(count ? [check(`There are ${count} with this ID`, 'count', count, false, { target: idTarget(n) })] : []),
+  ];
+}
+const waitsFor = (n) => [['Wait until it is visible', 'wait_visible'], ['Wait until it disappears', 'wait_hidden'], ['Wait until it is enabled', 'wait_enabled']].map(([label, type]) => [label, { type, title: titleOf(n), target: n.target }]);
+const idTarget = (n) => ({ ...structuredClone(n.target), expr: 'screen.getByTestId(' + (n.target.expr?.match(/getByTestId\((.*?)\)/)?.[1] ?? JSON.stringify(n.identifier)) + ')', parts: { by: 'id', value: n.identifier } });
+
+function renderPanel() {
+  renderInspectorList();
+  const box = $('#inspectDetail');
+  box.hidden = !INSPECT;
+  if (!INSPECT) { box.innerHTML = ''; return; }
+  const n = selectedNode(), at = INSPECT.point, usable = canUse(n), shown = n && n.visible !== false;
+  const overlaps = hitCandidates(S.nodes, at.x, at.y), unclear = ambiguousHit(S.nodes, overlaps);
+  const chooser = overlaps.length > 1 ? `<label class="form"><span>${unclear ? '<b>Several controls overlap here.</b> Which one do you mean?' : 'Controls at this point'}</span><select id="overlapChoice">${overlaps.slice(0, 40).map((o) => `<option value="${o.id}" ${o.id === n?.id ? 'selected' : ''}>${esc(titleOf(o).slice(0, 60))} · ${esc(controlKind(o.type))}</option>`).join('')}</select></label>` : '';
+  const act = (kind, label, on = true) => on ? `<button data-ins-action="${kind}">${label}</button>` : '';
+  const state = n ? [n.enabled === false && 'disabled', n.checked === true && 'checked', n.selected === true && 'selected'].filter(Boolean) : [];
+  let html = `<div class="who"><div><h2>${n ? esc(titleOf(n)) : 'A spot without a control'}</h2><p>${n ? esc([controlKind(n.type), ...state].join(', ')) : 'The app does not describe what is here.'}</p></div><button class="icon" data-ins-action="close" aria-label="Close">${ICON.close}</button></div>` + (unclear ? chooser : '');
+  if (panelForm) html += formHtml(panelForm, n);
+  else {
+    const input = shown && findInput(n), typeable = !!input?.target?.parts && !input.target.viaAncestor && input.target.kind !== 'coordinate';
+    const byName = shown && !!n?.target?.expr;
+    html += `<div class="acts"><h3>Do it on the phone</h3>` + act('tap', 'Tap it', byName) + act('type', 'Type into it…', typeable) +
+      (byName ? '<details><summary>More ways</summary>' + act('longpress', 'Long-press it') + act('doubletap', 'Double-tap it') + act('clear', 'Clear its text', typeable) + act('scroll', 'Scroll to it') : '') +
+      act('visual', 'Tap it by its picture') + act('point', 'Tap this exact spot') + (byName ? act('write', 'Add a tap without touching the phone') + '</details>' : '') + '</div>';
+    if (usable) {
+      const button = ([label], i) => `<button data-ins-check="${i}">${esc(label)}</button>`, all = [...checksFor(n), ...waitsFor(n)];
+      html += '<div class="acts check"><h3>Check</h3>' + all.map((c, i) => c[2] ? button(c, i) : '').join('') + '<details><summary>More checks and waits</summary>' +
+        '<button data-ins-form="text">Its text…</button>' + all.map((c, i) => c[2] ? '' : button(c, i)).join('') + '</details></div>' +
+        '<div class="acts decide"><h3>Decide</h3><button data-ins-form="if">Do steps only if…</button><button data-ins-form="while">Repeat steps while…</button></div>';
+    } else html += '<p class="mut">The app gives this no ID, label or text, so the test cannot check it or decide with it.</p>';
+  }
+  const rows = [['Text',n?.text], ['Accessibility label',n?.label], ['Resource ID',n?.identifier], ['Class',n?.type], ['Bounds',n && `x ${n.rect.x}, y ${n.rect.y}, ${n.rect.w} × ${n.rect.h}`], ['Clicked point',`${pointText(at)} (${percentText(at)})`], ['Enabled',n?.enabled], ['Checked',n?.checked], ['Selected',n?.selected]].filter(([, v]) => v !== undefined && v !== null && v !== '');
+  const options = INSPECT.choices.map((o,i) => `<option value="${i}">${esc(o.kind)}${o.note ? ' · ' + esc(o.note) : ''}</option>`).join('');
+  const copy = (kind, label, on = true) => on ? `<button data-ins-copy="${kind}">${label}</button>` : '';
+  html += `<details id="locatorInfo" ${locatorOpen ? 'open' : ''}><summary>How the test finds it</summary><div class="form" style="gap:10px;font-size:15px">` + (unclear ? '' : chooser) +
+    (options ? `<label>Locator <select id="inspectChoice">${options}</select></label><code id="inspectExpr" class="expr">${esc(INSPECT.choices[0].expr)}</code><div class="row">${act('test','Highlight matches')}${act('use','Use this one')}</div><p id="inspectMatch" class="mut" style="margin:0"></p>` : '<p class="warn" style="margin:0">Nothing names this control. A tap here depends on the picture or the position.</p>') +
+    (n?.target?.viaAncestor ? '<p class="warn" style="margin:0">The name belongs to the area around it.</p>' : '') + (n?.target?.warnings || []).map((w) => `<p class="warn" style="margin:0">${esc(w)}</p>`).join('') +
+    `<div class="row">${copy('locator','Copy locator',!!options)}${copy('id','Copy ID',!!n?.identifier)}${copy('text','Copy text',!!n?.text)}${copy('class','Copy class',!!n)}${copy('point','Copy pixels')}${copy('percent','Copy %')}${copy('adb','Copy ADB tap')}${copy('tap','Copy tap step')}${copy('details','Copy details',!!n)}</div>` +
+    `<label>Copy when chosen <select id="inspectAutoCopy">${[['none','Off'],['locator','Locator'],['id','Resource ID'],['text','Text'],['adb','ADB tap command']].map(([v,l]) => `<option value="${v}" ${v === autoCopy ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` +
+    `<dl class="kv" style="grid-template-columns:110px 1fr;margin:0">${rows.map(([k,v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div></details>`;
+  box.innerHTML = html;
+}
+
+// ---- small forms in place of browser prompts ----
+const wrapFields = () => steps.length ? `<label class="tick"><input type="checkbox" name="wrap">Put steps I already have inside</label><div class="range" hidden>From step <input type="number" name="from" min="1" max="${steps.length}" value="${Math.max(1, at)}" aria-label="First step"> to <input type="number" name="to" min="1" max="${steps.length}" value="${Math.max(1, at)}" aria-label="Last step"></div>` : '';
+const formButtons = (label) => `<div class="row"><button type="submit" class="primary">${label}</button><button type="button" data-form-cancel>Cancel</button></div>`;
+const textOf = (n) => n.text || n.label || '';
+function formHtml({ kind }, n) {
+  const text = (value, hidden) => `<label class="textRow" ${hidden ? 'hidden' : ''}>Text<input name="text" value="${esc(value)}" autocomplete="off"></label>`;
+  if (kind === 'text') return `<form class="form"><h3>Check its text</h3><label>Its text<select name="check"><option value="text">is exactly</option><option value="contains">contains</option></select></label>${text(textOf(n))}${formButtons('Add check')}</form>`;
+  const names = { text: 'has the text', contains: 'contains the text' };
+  const checks = conditionChoices(n, sameId(n)).map(([label, c], i) => `<option value="${i}" data-kind="${c.assertion}">${esc(names[c.assertion] || label)}</option>`).join('');
+  if (kind === 'while') return `<form class="form"><h3>Repeat steps while…</h3><label>Keep repeating<select name="until"><option value="">while this is true</option><option value="1">until this is true</option></select></label><label>This control<select name="check">${checks}</select></label>${text('', true)}` +
+    `<label>Stop and fail after (times)<input type="number" name="max" min="1" max="500" value="20" required></label>${wrapFields()}${formButtons('Add repeat')}</form>`;
+  return `<form class="form"><h3>${kind === 'if' ? 'Do steps only if…' : 'Otherwise, if…'}</h3><label>This control<select name="check">${checks}</select></label>${text('', true)}<label>Wait for it, up to (seconds)<input type="number" name="wait" min="0" max="60" step="0.5" value="${kind === 'if' ? 1 : 0}" required></label>` +
+    (kind === 'if' ? `<label class="tick"><input type="checkbox" name="otherwise" checked>Add steps for when it is not true</label>${wrapFields()}` : '') + formButtons(kind === 'if' ? 'Add If' : 'Add') + '</form>';
+}
+/** Adds a closed block with the choices of its form. false when the step numbers cannot be used. */
+function addBlock(start, form) {
+  const field = (name) => form.elements[name];
+  let range = null;
+  if (field('wrap')?.checked) { try { range = parseRange(field('from').value + '-' + field('to').value, steps); } catch (error) { toast(error.message, true); return false; } }
+  start.screen = screenOf(S);
+  change(() => { ({ steps, at } = insertBlock(steps, start, { at, range, otherwise: !!field('otherwise')?.checked, screen: start.screen })); });
+  revealMarker();
+  return true;
+}
+document.addEventListener('change', (e) => {
+  const form = e.target.closest('form.form'); if (!form) return;
+  if (e.target.name === 'wrap') form.querySelector('.range').hidden = !e.target.checked;
+  if (e.target.name === 'check' && form.querySelector('.textRow') && panelForm?.kind !== 'text') {
+    const kind = e.target.selectedOptions[0].dataset.kind, row = form.querySelector('.textRow');
+    row.hidden = !['text', 'contains'].includes(kind); form.elements.text.required = !row.hidden;
+    if (kind === 'text' && !form.elements.text.value) form.elements.text.value = textOf(selectedNode());
+  }
+});
+$('#inspectDetail').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const n = selectedNode(), f = e.target.elements, { kind, block } = panelForm || {};
+  if (busy || !n) return;
+  if (kind === 'text') { addStep({ type: 'assert', title: titleOf(n), target: n.target, args: { assertion: f.check.value, expected: f.text.value } }); panelForm = null; return renderPanel(); }
+  const c = conditionChoices(n, sameId(n))[Number(f.check.value)][1], args = { assertion: c.assertion };
+  if (['text', 'contains'].includes(c.assertion)) { if (!f.text.value) return f.text.focus(); args.expected = f.text.value; } else if (c.expected !== undefined) args.expected = c.expected;
+  const base = { title: titleOf(n), target: c.byId ? idTarget(n) : structuredClone(n.target) };
+  const waitMs = f.wait ? Math.round(Number(f.wait.value) * 1000) : 1000;
+  if (kind === 'else_if') {
+    const { otherwise, end } = branches(steps, block);
+    if (end < 0) return toast('This If has changed. Open its options again.', true);
+    const to = otherwise < 0 ? end : otherwise;
+    change(() => { steps = steps.toSpliced(to, 0, { type: 'else_if', ...base, args: { ...args, waitMs }, screen: screenOf(S) }); at = to + 1; });
+    revealMarker();
+  } else if (!addBlock(kind === 'if' ? { type: 'if', ...base, args: { ...args, waitMs } } : { type: 'repeat_while', ...base, args: { ...args, until: !!f.until.value, maxLoops: Number(f.max.value), waitMs } }, e.target)) return;
+  panelForm = null; renderPanel();
+});
 function copyInspection(kind){
   if(!INSPECT)return;
   const n=selectedNode(),choice=INSPECT.choices[INSPECT.choice],p=INSPECT.point;
@@ -693,8 +825,6 @@ function copyInspection(kind){
     tap:choice?.expr?`await ${choice.expr}.tap();`:`await screen.tap(${p.x}, ${p.y});`};
   return copyText(values[kind],'Copied '+kind);
 }
-$('#inspectAutoCopy').value=localStorage.getItem('vortex.inspectAutoCopy')||'none';
-$('#inspectAutoCopy').onchange=()=>localStorage.setItem('vortex.inspectAutoCopy',$('#inspectAutoCopy').value);
 async function recordCoordinate(point) {
   if (!S || busy || screenStale) return;
   const target = {kind:'coordinate', expr:null, quality:10, warnings:['Explicit screen coordinate; layout changes can move the target.']};
@@ -731,42 +861,46 @@ function recordVisualTap(point) {
     asset, visualTarget,
   });
 }
-$('#inspectSearch').addEventListener('input', renderInspectorList);
-$('#inspectList').addEventListener('click', (event) => { const b=event.target.closest('[data-inspect-node]'); if (!b || busy) return; const n=S?.nodes.find(n => String(n.id) === b.dataset.inspectNode); if (n) {setMode('inspect'); selectInspection(n,center(n));} });
+$('#inspectSearch').addEventListener('input', () => { searching = !!$('#inspectSearch').value.trim(); renderInspectorList(); });
+$('#inspectList').addEventListener('click', (event) => { const b=event.target.closest('[data-inspect-node]'); if (!b || busy) return; const n=S?.nodes.find(n => String(n.id) === b.dataset.inspectNode); if (n) {$('#inspectSearch').value=''; setMode('inspect'); selectInspection(n,center(n));} });
+$('#inspectDetail').addEventListener('toggle', (e) => { if (e.target.id === 'locatorInfo') locatorOpen = e.target.open; }, true);
+$('#inspectDetail').addEventListener('change', (e) => {
+  if (e.target.id === 'overlapChoice') selectInspection(S.nodes.find((x) => x.id === Number(e.target.value)), INSPECT.point);
+  if (e.target.id === 'inspectChoice') { INSPECT.choice = Number(e.target.value); $('#inspectExpr').textContent = INSPECT.choices[INSPECT.choice].expr; $('#inspectMatch').textContent = ''; }
+  if (e.target.id === 'inspectAutoCopy') { autoCopy = e.target.value; try { localStorage.setItem('vortex.inspectAutoCopy', autoCopy); } catch {} }
+});
 $('#inspectDetail').addEventListener('click', async (event) => {
   const b=event.target.closest('button'); if (!b || !INSPECT || busy) return;
-  if (INSPECT.screenId !== S?.screenId || screenStale) return toast('Refresh and select the target again.',true);
+  if (b.dataset.insAction === 'close') { resetInspection(); return drawBoxes(null, null); }
+  if (b.dataset.formCancel !== undefined) { panelForm = null; return renderPanel(); }
+  if (b.type === 'submit' && b.form) return;
+  if (INSPECT.screenId !== S?.screenId || screenStale) return toast('Refresh and choose the control again.',true);
   const n=selectedNode(), choice=INSPECT.choices[INSPECT.choice];
-  if (b.dataset.insCopy) {
-    return copyInspection(b.dataset.insCopy);
-  }
+  if (b.dataset.insCopy) return copyInspection(b.dataset.insCopy);
+  if (b.dataset.insForm) { panelForm = { kind: b.dataset.insForm }; renderPanel(); $('#inspectDetail form').querySelector('select, input').focus(); return; }
+  if (b.dataset.insCheck) return addStep(structuredClone([...checksFor(n), ...waitsFor(n)][Number(b.dataset.insCheck)][1]));
   const action=b.dataset.insAction;
   if (action==='test') {
     const matches=snapshotMatches(choice);
-    $('#inspectMatch').textContent=matches ? `${matches.length} match(es) in this snapshot.` : 'Scoped locator: copy or use the existing suggested locator; simple match counting is unavailable.';
+    $('#inspectMatch').textContent=matches ? `${matches.length} match(es) on this screen.` : 'Matches cannot be counted for this kind of locator.';
     if (matches) { const {sx,sy}=scale(); $('#ov').innerHTML=matches.map(m=>`<div class="box sel" style="left:${m.rect.x*sx}px;top:${m.rect.y*sy}px;width:${m.rect.w*sx}px;height:${m.rect.h*sy}px"></div>`).join(''); } return;
   }
   if (action==='use') {
     const matches=snapshotMatches(choice);
-    if (matches && (matches.length!==1 || matches[0].id!==n?.id)) return toast('This locator does not uniquely identify the selected control. Use its scoped or positional suggestion.',true);
+    if (matches && (matches.length!==1 || matches[0].id!==n?.id)) return toast('This locator also matches other controls, or none. Choose another one.',true);
     if (!n || !choice) return;
-    n.target={...choice}; showInfo(n); toast('Locator chosen for subsequent actions on this captured control.'); return;
+    n.target={...choice}; return toast('The test will find this control that way.');
   }
   if (action==='point') return recordCoordinate(INSPECT.point);
   if (action==='visual') return recordVisualTap(INSPECT.point);
-  if (action==='tap' && n) {
-    const p=INSPECT.point;
-    return perform({kind:'tap',x:p.x,y:p.y}, {type:'tap',title:titleOf(n),target:n.target,x:p.x,y:p.y,pre:true,mode:'name'});
-  }
-  if (action==='type' && n) {
-    const input=findInput(n);
-    if(!input)return toast('Select an editable field before choosing Type.',true);
-    setMode('type'); return onClick(center(input),event);
-  }
-  if (action==='assert' && n) {setMode('assert'); return showMenu(n,event);}
+  if (!n) return;
+  if (action==='write') { const p=INSPECT.point; return addStep({type:'tap',title:titleOf(n),target:n.target,x:p.x,y:p.y,pre:true,mode:'name'}); }
+  if (action==='type') return recordType(n);
+  if (action==='clear') return recordClear(n);
+  if (action==='scroll') return recordScroll(n);
+  if (['tap','longpress','doubletap'].includes(action)) { const p=INSPECT.point; return perform({kind:action,x:p.x,y:p.y}, {type:action,title:titleOf(n),target:n.target,x:p.x,y:p.y,pre:true,mode:'name'}); }
 });
-$('#btnInspector').onclick = () => {setMode('inspect'); $('#inspectPanel').open=true; $('#inspectPanel').scrollIntoView({block:'nearest'}); $('#inspectSearch').focus();};
-$('#wvBadge').onclick = () => $('#btnInspector').click();
+$('#wvBadge').onclick = () => $('#btnWebview').click();
 
 // ---------- pointer handling ----------
 const ov = $('#ov');
@@ -779,7 +913,7 @@ ov.addEventListener('pointermove', (e) => {
     const p = toDevice(hoverEvent), n = hit(p.x, p.y);
     if (n && n === hovered) return;
     hovered = n;
-    drawBoxes(n, selectedNode()); if (!INSPECT) showInfo(n);
+    drawBoxes(n, selectedNode());
   });
 });
 ov.addEventListener('pointerleave', () => { hoverEvent = hovered = null; drawBoxes(null, selectedNode()); });
@@ -797,7 +931,7 @@ ov.addEventListener('pointerup', (e) => {
   const dist = Math.hypot(end.x - d.start.x, end.y - d.start.y);
   if (dist > 40) {
     if (mode === 'swipe' || ['tap', 'longpress', 'doubletap'].includes(mode)) return doSwipe(d.start, end, Date.now() - d.t);
-    return toast('Switch to Swipe or Tap mode to swipe.');
+    return toast('Choose Tap live to swipe on the phone.');
   }
   if (mode === 'swipe') return toast('Drag on the screen to swipe.');
   onClick(d.start, e);
@@ -866,9 +1000,9 @@ async function onClick(pt, ev, nativeOnly = false) {
   const overWebview = S.nodes.some(w => /WebView$/.test(w.type) && pt.x >= w.rect.x && pt.x < w.rect.x + w.rect.w && pt.y >= w.rect.y && pt.y < w.rect.y + w.rect.h);
   const opaqueWeb = overWebview && (!n || (!n.text && !n.label && (/WebView|Layout|ViewGroup/.test(n.type) || !n.target.parts || n.target.viaAncestor)));
   if (mode === 'tap' && opaqueWeb && $('#fw').value !== 'legacy') return recordVisualTap(pt);
-  if(ambiguousHit(S.nodes,hitCandidates(S.nodes,pt.x,pt.y))){setMode('inspect');selectInspection(n,pt);return toast('Overlapping controls: choose the intended target in the inspector before recording.',true);}
+  if(ambiguousHit(S.nodes,hitCandidates(S.nodes,pt.x,pt.y))){setMode('inspect');selectInspection(n,pt);return toast('Several controls overlap here. Say which one you mean, then choose Tap it.',true);}
   if (!n) {
-    return toast('No exposed element here. Use Inspect to select this screen point.');
+    return toast('The app does not describe anything here. Switch to Choose to tap this spot by picture or position.');
   }
   if (['tap', 'longpress', 'doubletap'].includes(mode)) {
     const t = opaqueWeb || $('#tapStyle').value === 'coord' ? { kind: 'coordinate', expr: null, quality: 10, warnings: ['Uses the recorded screen position; layout changes can move this target.'] } : n.target;
@@ -876,7 +1010,12 @@ async function onClick(pt, ev, nativeOnly = false) {
     if (t.kind === 'coordinate') step.asset = await cropAsset(pt);
     return perform({ kind: mode, x: pt.x, y: pt.y }, step);
   }
-  if (mode === 'type') {
+  if (mode === 'type') return recordType(n);
+  if (mode === 'clear') return recordClear(n);
+  if (mode === 'scroll') return recordScroll(n);
+  if (mode === 'assert' || mode === 'wait') return popMenu(ev, titleOf(n), menuFor(n));
+}
+async function recordType(n) {
     const input = findInput(n);
     if (!input || input.target.kind === 'coordinate' || !input.target.parts || input.target.viaAncestor) return toast('No editable locator is exposed. Use a visual tap to focus the field, then use Quick type.', true);
     const fieldName = titleOf(input || n);
@@ -892,47 +1031,21 @@ async function onClick(pt, ev, nativeOnly = false) {
     if (looksSecret) { step.secretEnv = secretEnvFor(fieldName); toast('Sensitive input: the test reads it from ' + step.secretEnv + ' at run time.'); }
     if (!input || step.target.kind === 'coordinate') step.asset = await cropAsset(c);
     return perform({ kind: 'text', nodeId: input.id, x: c.x, y: c.y, text }, step);
-  }
-  if (mode === 'clear') {
-    const input = findInput(n);
-    if (!input || input.target.kind === 'coordinate') return toast('Click an input field that has a locator to clear it.', true);
-    const c = center(input);
-    return perform({ kind: 'clear', x: c.x, y: c.y, length: (input.text || '').length }, { type: 'clear', title: titleOf(input), target: input.target, x: c.x, y: c.y, pre: true });
-  }
-  if (mode === 'scroll') {
-    return perform({ kind: 'scroll' }, { type: 'scroll_to', title: titleOf(n), target: n.target });
-  }
-  if (mode === 'assert' || mode === 'wait') return showMenu(n, ev);
 }
+function recordClear(n) {
+  const input = findInput(n);
+  if (!input || input.target.kind === 'coordinate') return toast('Choose a text field that has an ID or a label to clear it.', true);
+  const c = center(input);
+  return perform({ kind: 'clear', x: c.x, y: c.y, length: (input.text || '').length }, { type: 'clear', title: titleOf(input), target: input.target, x: c.x, y: c.y, pre: true });
+}
+const recordScroll = (n) => perform({ kind: 'scroll' }, { type: 'scroll_to', title: titleOf(n), target: n.target });
 
 // ---------- assertion / wait menu ----------
-function showMenu(n, ev) {
-  const items = [];
-  const t = n.target;
-  const recordCheck = (st) => addStep({ ...(n._webStep || {}), ...st });
-  if (t.kind === 'coordinate') return toast('This element has no locator, so it cannot be asserted. Pick a labelled element.', true);
-  if (mode === 'wait') {
-    items.push(['Wait until visible', () => recordCheck({ type: 'wait_visible', title: titleOf(n), target: t })]);
-    items.push(['Wait until it disappears', () => recordCheck({ type: 'wait_hidden', title: titleOf(n), target: t })]);
-    items.push(['Wait until enabled', () => recordCheck({ type: 'wait_enabled', title: titleOf(n), target: t })]);
-  } else {
-    const A = (label, assertion, expected) => items.push([label, () => recordCheck({ type: 'assert', title: titleOf(n), target: t, args: { assertion, expected } })]);
-    A('is visible', 'visible');
-    A('is hidden', 'hidden');
-    A('is enabled', 'enabled');
-    A('is disabled', 'disabled');
-    const cur = n.text || n.label;
-    if (cur) A('text equals "' + cur.slice(0, 28) + '"', 'text', cur);
-    items.push(['text contains...', () => { const v = prompt('Text should contain'); if (v) recordCheck({ type: 'assert', title: titleOf(n), target: t, args: { assertion: 'contains', expected: v } }); }]);
-    if (n.checked !== null) { A('is checked', 'checked'); A('is unchecked', 'unchecked'); }
-    if (n.identifier && !n._web) { const c = S.nodes.filter((x) => x.identifier === n.identifier).length; items.push(['count equals ' + c + ' (all with this id)', () => recordCheck({ type: 'assert', title: titleOf(n), target: { ...t, expr: 'screen.getByTestId(' + (t.expr.match(/getByTestId\((.*?)\)/)?.[1] ?? "''") + ')', parts: { by: 'id', value: n.identifier } }, args: { assertion: 'count', expected: c } })]); }
-  }
-  const m = $('#menu');
-  m.innerHTML = '<b>' + esc(titleOf(n)) + '</b>' + items.map((it, i) => `<button data-i="${i}">${esc(it[0])}</button>`).join('') + '<button data-i="x">Cancel</button>';
-  m.style.display = 'flex';
-  m.style.left = Math.min(ev.clientX + 8, window.innerWidth - 230) + 'px';
-  m.style.top = Math.min(ev.clientY + 8, window.innerHeight - 40 - items.length * 32) + 'px';
-  m._items = items;
+function menuFor(n) {
+  if (!canUse(n)) return [['This has no ID, label or text to check', () => {}]];
+  if (mode === 'wait') return waitsFor(n).map(([label, st]) => [label, () => addStep(st)]);
+  return [...checksFor(n).map(([label, st]) => [label, () => addStep(st)]),
+    ['Its text…', () => { setMode('inspect'); selectInspection(n, center(n)); panelForm = { kind: 'text' }; renderPanel(); $('#inspectDetail [name=text]').focus(); }]];
 }
 $('#menu').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
@@ -942,27 +1055,37 @@ $('#menu').addEventListener('click', (e) => {
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#menu')) $('#menu').style.display = 'none'; }, true);
 
 // ---------- steps ----------
-// Option panels the user opened stay open while the list is redrawn; the newest step opens when it has suggestions.
-const openOptions = new WeakSet();
+// New steps go in at the marker (position `at`). Every change can be undone; an undo never touches the phone.
+const history = [];
+function remember() { history.push({ steps: structuredClone(steps), at, scenarios: structuredClone(scenarios), assets }); if (history.length > 100) history.shift(); }
+/** Runs an edit of the step list as one change that Undo takes back. */
+function change(edit) { remember(); try { if (edit() === false) { history.pop(); return; } } catch (error) { history.pop(); throw error; } renderSteps(); regenerate(); }
+function replaceSteps(list) { steps = list; at = list.length; history.length = 0; newestStep = null; }
+function insertStep(st) { remember(); steps = steps.toSpliced(at, 0, st); at++; }
+
+// Steps whose details the user opened stay open while the list is redrawn; the newest step offers its suggested checks.
+const openMore = new WeakSet();
 let newestStep = null;
-function showNewest(st) { newestStep = st; renderSteps(); $('#steps').scrollTop = $('#steps').scrollHeight; }
-function addStep(st) { if (!st.screen) st.screen = screenOf(S); steps.push(st); showNewest(st); regenerate(); }
+function revealMarker() { $('#marker')?.scrollIntoView({ block: 'nearest' }); }
+function showNewest(st) { newestStep = st; renderSteps(); revealMarker(); }
+function addStep(st) { if (!st.screen) st.screen = screenOf(S); insertStep(st); showNewest(st); regenerate(); }
 
 let screenStale = false;
 async function perform(body, step) {
+  if (!S) return toast('Connect the phone and press Refresh first.', true);
   if (screenStale) return toast('Refresh the screen before continuing. The previous action was recorded.', true);
   setBusy(true, 'Running on the phone and waiting for the screen to settle...');
   try {
     step.screen ||= screenOf(S);
     const res = await api('/api/action', { ...body, screenId: S.screenId, capturePolicy:body.capturePolicy||$('#capturePolicy').value });
     if(res.preview){
-      step.timings=res.timings;steps.push(step);applyPreview(res.preview);showNewest(step);regenerate();
+      step.timings=res.timings;insertStep(step);applyPreview(res.preview);showNewest(step);regenerate();
       $('#captureTiming').textContent=`Action ${res.timings.actionMs} ms · preview ${res.timings.captureMs} ms · refresh controls before the next screen action`;
       return;
     }
     if (res.actionCompleted && !res.screen) {
       step.comment = 'Action completed; screen capture failed. Review the next step after refreshing.';
-      steps.push(step);
+      insertStep(step);
       screenStale = true;
       showNewest(step); regenerate(); autosave();
       toast(res.warning, true);
@@ -974,82 +1097,84 @@ async function perform(body, step) {
     if (typeof res.screenChange === 'number' && res.screenChange < 0.003 && ['tap', 'doubletap', 'longpress'].includes(step.type)) step.noChange = true;
     step.sugg = (res.suggestions || []).map((s) => ({ ...s, on: false }));
     if(res.timings){step.timings=res.timings;$('#captureTiming').textContent=`Action ${res.timings.actionMs} ms · capture ${res.timings.captureMs} ms · total ${res.timings.totalMs} ms (${res.timings.policy})`;}
-    S = res.screen; screenStale = !!S.stale; steps.push(step);
+    S = res.screen; screenStale = !!S.stale; insertStep(step);
     render(); showNewest(step); regenerate();
   } catch (e) { toast(e.message, true); } finally { setBusy(false); }
 }
 
-function stepSummary(st) {
-  const t = st.title ? ' "' + st.title + '"' : '';
-  const a = st.args || {};
-  const fixed = { hide_keyboard: 'Hide the keyboard', launch_app: 'Launch the app', close_app: 'Close the app', deep_link: 'Open ' + (a.url || ''), check_activity: 'Check screen is ' + (a.activity || '').split('/').pop(), checkpoint: 'Screenshot checkpoint "' + (a.name || '') + '"' }[st.type];
-  if (fixed) return fixed;
-  return ({ tap: 'Tap', longpress: 'Long-press', doubletap: 'Double-tap', scroll_to: 'Scroll to', type: 'Type into', type_focused:'Quick type into', clear: 'Clear', wait_visible: 'Wait for', wait_hidden: 'Wait until gone:', wait_enabled: 'Wait until enabled:', assert: 'Check' }[st.type] || '') + t ||
-    st.type;
+const svg = (d) => `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8">${d}</svg>`;
+const ICON = { add: svg('<path d="M8 2v12M2 8h12"/>'), del: svg('<path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4"/>'), close: svg('<path d="M3 3l10 10M13 3L3 13"/>'), more: svg('<circle cx="3" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="13" cy="8" r="1"/>') };
+function suggestions(st, i) {
+  return (st.sugg || []).length ? '<b>Also check after this step?</b>' + st.sugg.map((x, j) => `<label><input type="checkbox" data-sg="${i}:${j}" ${x.on ? 'checked' : ''}> ${esc(stepSentence({ type: 'assert', title: x.title, args: { assertion: x.assertion, expected: x.expected } }))} <small>(${esc(x.reason)})</small></label>`).join('') : '';
+}
+function sentenceHtml(st, i) {
+  const t = stepText(st), T = st.target;
+  let tail = esc(t.tail);
+  if (st.type === 'repeat') tail = `<button data-times="${i}" data-by="-1" aria-label="Fewer times">&minus;</button><b>${st.args?.times ?? 2}</b><button data-times="${i}" data-by="1" aria-label="More times">+</button> times`;
+  if (st.type === 'fail') tail = `<input data-fail="${i}" value="${esc(st.args?.message)}" maxlength="500" aria-label="Failure message">`;
+  if (st.type === 'sleep') tail = `<input type="number" data-wait="${i}" value="${(st.args?.ms || 0) / 1000}" min="0" max="300" step="0.5" aria-label="Seconds to wait"> seconds`;
+  const extra = (st.sugg || []).filter((x) => x.on).length;
+  return `<b>${esc(t.verb)}</b>${t.target ? `<span class="chip" title="${esc(T?.expr || t.target)}">${esc(t.target.length > 70 ? t.target.slice(0, 70) + '…' : t.target)}</span>` : ''}${tail ? `<span ${st.type === 'fail' ? 'style="flex:1;display:flex"' : ''}>${tail}</span>` : ''}` +
+    (st.visualTarget ? '<span class="mut">by picture</span>' : st.mode === 'coord' ? '<span class="mut">by position</span>' : '') + (st.context === 'WEBVIEW' ? '<span class="ctx web">web page</span>' : '') +
+    (extra ? `<span class="mut">then ${extra} check${extra === 1 ? '' : 's'}</span>` : '');
+}
+function moreHtml(st, i) {
+  const T = st.target, web = st.context === 'WEBVIEW', opener = OPENS.has(st.type), out = [];
+  const b = (attrs, label, off = false) => `<button ${attrs} ${off ? 'disabled' : ''}>${label}</button>`;
+  if (T?.expr) out.push(`<div class="expr">${esc(T.expr)}${web && T.parts?.frames ? ' in iframe ' + esc(T.parts.frames.join(' > ')) : ''}</div>`);
+  if (st !== newestStep && st.sugg?.length) out.push(`<div class="pre">${suggestions(st, i)}</div>`);
+  const isTap = st.type === 'tap' && T && T.kind !== 'coordinate' && !web;
+  if (isTap) out.push(`<label>Tap it <select data-style="${i}">${[['name', 'by name'], ['both', 'by name, else by position'], ['coord', 'by position']].map(([v, l]) => `<option value="${v}" ${(st.mode || 'both') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`);
+  if (['tap', 'longpress', 'doubletap', 'type'].includes(st.type) && T && T.kind !== 'coordinate' && (!isTap || (st.mode || 'both') === 'name')) out.push(`<div class="pre"><label><input type="checkbox" data-pre="${i}" ${st.pre !== false ? 'checked' : ''}> Check that it is visible first</label></div>`);
+  if (st.type === 'type_focused' || st.type === 'type' && T && T.kind !== 'coordinate') out.push(`<div class="pre"><label><input type="checkbox" data-sens="${i}" ${st.secretEnv ? 'checked' : ''}> Secret text (password, code): never saved</label>${st.secretEnv ? `<div class="pg">The test reads it from <input class="secret-env" data-env="${i}" value="${esc(st.secretEnv)}"></div>` : ''}</div>`);
+  if (st.asset && T?.kind === 'coordinate' && !web) out.push(`<div class="pre"><button data-vfind="${i}" title="Look for the recorded picture on the current screen">Find it on the screen</button>${st.visual ? ` <span class="${st.visual.found ? 'ok' : 'warn'}">${esc(st.visual.text)}</span>${!st.visualTarget && st.visual.found && (st.visual.x !== st.x || st.visual.y !== st.y) ? ` <button data-vuse="${i}">Use (${st.visual.x}, ${st.visual.y})</button>` : ''}` : ''}</div>`);
+  if (!isControl(st)) { const scr = st.screen || { name: 'App', activity: null }; out.push(`<div class="pg" title="${esc(scr.activity || 'activity unknown')}">Screen name <input data-page="${i}" value="${esc(scr.name)}">${st.screenAfter && st.screenAfter.name !== scr.name ? ' then ' + esc(st.screenAfter.name) : ''}</div>`); }
+  if (st.settleMs > 2500) out.push(`<div class="mut">The screen took ${(st.settleMs / 1000).toFixed(1)} s to settle.</div>`);
+  const name = st.type === 'if' ? 'If' : 'repeat', br = st.type === 'if' ? branches(steps, i) : null, buttons = [];
+  if (!['else', 'break', 'end'].includes(st.type)) buttons.push(b(`data-edit="${i}"`, 'Edit…'));
+  if (br && br.end >= 0) { if (br.otherwise < 0) buttons.push(b(`data-otherwise="${i}"`, 'Add Otherwise')); buttons.push(b(`data-else-if="${i}"`, 'Add Otherwise, if…')); }
+  if (opener && blockEnd(steps, i) < 0) buttons.push(b(`data-close-block="${i}"`, 'Close the block'));
+  if (opener && unwrapBlock(steps, i)) buttons.push(b(`data-unwrap="${i}"`, `Remove the ${name}, keep its steps`));
+  if (st.type !== 'end') buttons.push(b(`data-move="${i}" data-offset="-1"`, 'Move up', !canMove(steps, i, -1)), b(`data-move="${i}" data-offset="1"`, 'Move down', !canMove(steps, i, 1)));
+  if (!['else', 'else_if', 'end'].includes(st.type)) buttons.push(b(`data-duplicate="${i}"`, 'Duplicate'));
+  buttons.push(b(`data-at="${i}"`, 'Add steps above this one'));
+  out.push(`<div class="row">${buttons.join('')}</div>`);
+  return out.join('');
+}
+function rowHtml(st, i, depth) {
+  const tools = (label, extra = '') => `<div class="tools"><button data-at="${i + 1}" title="${label}" aria-label="${label} (step ${i + 1})">${ICON.add}</button>${extra}</div>`;
+  const pad = depth ? ` style="margin-left:${Math.min(depth, 6) * 28}px"` : '';
+  const del = `<button data-del="${i}" title="Delete" aria-label="Delete step ${i + 1}">${ICON.del}</button>`;
+  if (st.type === 'end') {
+    const start = blockStart(steps, i);
+    return `<div class="step end" id="step-${i}"${pad}><div class="line"><span class="no">${i + 1}</span><span class="say">${start < 0 ? 'End without a block' : steps[start].type === 'if' ? 'End of If' : 'End of repeat'}</span><i></i>${tools('Add new steps after this block', start < 0 ? del : '')}</div></div>`;
+  }
+  const T = st.target, tone = stepText(st).tone, open = openMore.has(st);
+  const notes = [T?.kind === 'coordinate' && T.warnings?.[0], st.noChange && 'The screen did not change after this step. Check that it reached the right control.', st.comment].filter(Boolean);
+  return `<div class="step ${tone}" id="step-${i}"${pad}><div class="line"><span class="no">${i + 1}</span><span class="say">${sentenceHtml(st, i)}</span>` +
+    tools(OPENS.has(st.type) || ['else', 'else_if'].includes(st.type) ? 'Add new steps inside' : 'Add new steps below', `<button data-more="${i}" aria-expanded="${open}" title="More" aria-label="More for step ${i + 1}">${ICON.more}</button>${del}`) + '</div>' +
+    `<div class="notes warn">${notes.map(esc).join('<br>')}</div>` + (st === newestStep && st.sugg?.length ? `<div class="sugg">${suggestions(st, i)}</div>` : '') + (open ? `<div class="more">${moreHtml(st, i)}</div>` : '') + '</div>';
 }
 function renderSteps(savedToFile = false) {
   if (!steps.length) scenarios = undefined;
-  autosave(savedToFile);
-  $('#stepCount').textContent = steps.length || '';
+  at = Math.max(0, Math.min(at, steps.length));
+  autosave(savedToFile || savedSig !== null && savedSig === recordingSignature());
+  // Buttons and fields are drawn again: give the focus back to the same one.
+  const focused = document.activeElement?.closest?.('#steps') ? [...document.activeElement.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${a.value}"]`).join('') : '';
   const depths = blockDepths(steps);
-  $('#steps').innerHTML = steps.map((st, i) => {
-    const T = st.target;
-    const indent = depths[i] ? ` style="margin-left:${Math.min(depths[i], 6) * 18}px"` : '';
-    if (isControl(st)) {
-      const ltool = (attrs, symbol, label, off = false) => `<button ${attrs} title="${label}" aria-label="${label}, step ${i + 1}" ${off ? 'disabled' : ''}>${symbol}</button>`;
-      return `<div class="step logic" id="step-${i}"${indent}><div class="hd"><span class="badge">${i + 1}</span><b>${esc(logicSummary(st))}</b>${T ? `<span class="badge ${T.quality >= 85 ? 'good' : T.quality >= 55 ? 'warn' : 'bad'}">${esc(T.kind)}</span>` : ''}</div>` +
-        `<div class="sub"><div class="expr" title="${esc(T?.expr || '')}">${esc(T?.expr || (st.comment || ''))}</div><div class="tools">` +
-        ltool(`data-edit="${i}"`, '&#9998;', 'Edit') + ltool(`data-move="${i}" data-offset="-1"`, '&#8593;', 'Move up', i === 0) + ltool(`data-move="${i}" data-offset="1"`, '&#8595;', 'Move down', i === steps.length - 1) +
-        ltool(`data-del="${i}"`, '&#10005;', 'Delete') + '</div></div></div>';
-    }
-    const kind = T ? `<span class="badge ${T.quality >= 85 ? 'good' : st.visualTarget || T.quality >= 55 ? 'warn' : 'bad'}">${st.visualTarget ? 'visual' : T.kind}</span>` : '';
-    let hd = st.type === 'swipe' ? 'Swipe ' + st.args.direction + ' (' + st.args.distance + ' px)' : st.type === 'press' ? 'Press ' + st.args.key : st.type === 'sleep' ? 'Wait ' + st.args.ms + ' ms' : stepSummary(st);
-    if (st.type === 'assert') hd = 'Check "' + (st.title || '') + '": ' + st.args.assertion + (st.args.expected !== undefined ? ' ' + st.args.expected : '');
-    if (['type','type_focused'].includes(st.type)) hd += st.secretEnv ? ': \u2022\u2022\u2022\u2022' : ': "' + (st.args.text ?? '') + '"';
-    const isWeb = st.context === 'WEBVIEW';
-    const isTap = st.type === 'tap' && T && T.kind !== 'coordinate' && !isWeb;
-    const pre = (['tap', 'longpress', 'doubletap', 'type'].includes(st.type) && T && T.kind !== 'coordinate' && (!isTap || (st.mode || 'both') === 'name'))
-      ? `<div class="pre"><label><input type="checkbox" data-pre="${i}" ${st.pre !== false ? 'checked' : ''}> check it is visible first (pre-assertion)</label></div>` : '';
-    const style = isTap
-      ? `<div class="pre"><label>Tap style <select data-style="${i}">` +
-        [['both', 'Name, with coordinate fallback'], ['name', 'Name only'], ['coord', 'Coordinate only']].map(([v, l]) => `<option value="${v}" ${(st.mode || 'both') === v ? 'selected' : ''}>${l}</option>`).join('') +
-        '</select></label></div>' : '';
-    const sugg = (st.sugg || []).length
-      ? '<div class="sugg"><small>Suggested checks after this step:</small>' + st.sugg.map((s, j) =>
-          `<label><input type="checkbox" data-sg="${i}:${j}" ${s.on ? 'checked' : ''}> ${esc(s.assertion)} <b>${esc(s.title)}</b> <small>(${esc(s.reason)})</small></label>`).join('') + '</div>' : '';
-    const warn = T && T.warnings && T.warnings.length ? `<div class="warn">${esc(T.warnings[0])}</div>` : '';
-    const slow = st.settleMs > 2500 ? `<div class="warn">screen took ${(st.settleMs / 1000).toFixed(1)} s to settle</div>` : '';
-    const still = st.noChange ? '<div class="warn">the screen did not change after this action: check that it reached the right element</div>' : '';
-    const vis = st.asset && T && T.kind === 'coordinate' && !isWeb
-      ? `<div class="pre"><button data-vfind="${i}" title="Look for the recorded picture of this element on the current screen">Find on screen</button>${st.visual ? ` <span class="${st.visual.found ? 'ok' : 'warn'}">${esc(st.visual.text)}</span>${!st.visualTarget && st.visual.found && (st.visual.x !== st.x || st.visual.y !== st.y) ? ` <button data-vuse="${i}">Use (${st.visual.x}, ${st.visual.y})</button>` : ''}` : ''}</div>` : '';
-    const scr = st.screen || { name: 'App', activity: null };
-    const page = `<div class="pg" title="${esc(scr.activity || 'activity unknown')}">Page <input data-page="${i}" value="${esc(scr.name)}">${st.screenAfter && st.screenAfter.name !== scr.name ? ' &rarr; ' + esc(st.screenAfter.name) : ''}</div>`;
-    const sens = st.type === 'type_focused' || st.type === 'type' && T && T.kind !== 'coordinate'
-      ? `<div class="pre"><label><input type="checkbox" data-sens="${i}" ${st.secretEnv ? 'checked' : ''}> sensitive input (password, token, OTP): never stored</label>` +
-        (st.secretEnv ? `<div class="pg">read from <input class="secret-env" data-env="${i}" value="${esc(st.secretEnv)}"></div>` : '') + '</div>' : '';
-    const suggested = (st.sugg || []).filter((x) => !x.on).length;
-    const open = openOptions.has(st) || (st === newestStep && suggested);
-    const tool = (attrs, symbol, label, off = false) => `<button ${attrs} title="${label}" aria-label="${label}, step ${i + 1}" ${off ? 'disabled' : ''}>${symbol}</button>`;
-    return `<div class="step${depths[i] ? ' nested' : ''}" id="step-${i}"${indent}><div class="hd"><span class="badge">${i + 1}</span><b>${esc(hd)}</b>${isWeb ? '<span class="ctx web">web</span>' : ''}${kind}</div>` +
-      `<div class="sub"><div class="expr" title="${esc(T?.expr || '')}">${esc(T?.expr || '')}${isWeb && T?.parts?.frames ? ' <span class="mut">in iframe ' + esc(T.parts.frames.join(' > ')) + '</span>' : ''}</div><div class="tools">` +
-      tool(`data-edit="${i}"`, '&#9998;', 'Edit') + tool(`data-move="${i}" data-offset="-1"`, '&#8593;', 'Move up', i === 0) + tool(`data-move="${i}" data-offset="1"`, '&#8595;', 'Move down', i === steps.length - 1) +
-      tool(`data-duplicate="${i}"`, '&#10697;', 'Duplicate') + tool(`data-check-at="${i}" data-side="after"`, '&#10003;', 'Add a check of the selected control after this step') + tool(`data-del="${i}"`, '&#10005;', 'Delete') + '</div></div>' +
-      warn + slow + still + vis + `<details data-options="${i}" ${open ? 'open' : ''}><summary>Options${suggested ? ` <b>${suggested} suggested check${suggested === 1 ? '' : 's'}</b>` : ''}</summary>` +
-      sugg + style + pre + sens + page + `<div class="row"><button data-check-at="${i}" data-side="before">Add a check before this step</button></div></details></div>`;
-  }).join('') || `<div class="empty"><b>No steps yet.</b><ol><li>Choose <b>Tap</b>, <b>Type</b> or <b>Assert</b> above the phone.</li><li>Click the element on the phone picture. Drag to <b>swipe</b>.</li><li>Press <b>Save</b>, then <b>Run</b>.</li></ol>Keys: <kbd>T</kbd> tap · <kbd>Y</kbd> type · <kbd>A</kbd> assert · <kbd>W</kbd> wait · <kbd>R</kbd> refresh · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>?</kbd> all shortcuts</div>`;
+  const marker = `<div id="marker" style="margin-left:${Math.min(openBlocks(steps, at).length, 6) * 28}px">${steps.length ? 'New steps go here' : 'Click a control on the phone to add the first step'}</div>`;
+  $('#steps').innerHTML = (at === 0 ? marker : '') + steps.map((st, i) => rowHtml(st, i, depths[i]) + (at === i + 1 ? marker : '')).join('') +
+    (steps.length ? '' : '<p class="empty">Or switch to <b>Tap live</b> above the phone and use the app: every click becomes a step.</p>');
+  if (focused) $('#steps').querySelector(focused)?.focus();
+  $('#btnBreak').hidden = !insideLoop(steps, at);
   updateGuide();
   renderReview();
 }
 function renderReview(){
-  let panel=$('#recordingReview');if(!panel){panel=document.createElement('details');panel.id='recordingReview';$('#steps').before(panel);}
-  const issues=reviewRecording(stepPayload());
-  panel.innerHTML=`<summary>Recording review · ${issues.length} item(s)</summary>`+(issues.length?issues.map(x=>`<p class="mut">Step ${x.step}: ${esc(x.message)}</p>`).join(''):'<p class="mut">No structural warnings. Verify the intended app results during replay.</p>');
+  const panel=$('#recordingReview'), issues=reviewRecording(stepPayload());
+  panel.hidden=!issues.length;
+  panel.innerHTML=`<summary>Things to check (${issues.length})</summary>`+issues.map(x=>`<p>Step ${x.step}: ${esc(x.message)}</p>`).join('');
 }
-$('#steps').addEventListener('toggle', (e) => {
-  const st = steps[e.target.dataset?.options];
-  if (!st) return;
-  if (e.target.open) openOptions.add(st); else { openOptions.delete(st); if (st === newestStep) newestStep = null; }
-}, true);
 let editingStep=null;
 function openStepEditor(index){
   const step=steps[index];editingStep=index;$('#editTitle').value=step.title||'';$('#editComment').value=step.comment||'';
@@ -1081,21 +1206,30 @@ $('#stepEditForm').onsubmit=e=>{
     }
     if(!$('#editAdbRow').hidden){patch.commandArgs=JSON.parse($('#editAdbArgs').value);patch.timeoutMs=Number($('#editAdbTimeout').value)*1000;}
     if($('#editLocator').value.trim())patch.parts=JSON.parse($('#editLocator').value);
-    steps=editStep(steps,editingStep,patch);$('#stepEditor').close();$('#editText').value='';renderSteps();regenerate();
+    const open=openMore.has(step), next=editStep(steps,editingStep,patch);
+    if(open)openMore.add(next[editingStep]);
+    change(()=>{steps=next;});$('#stepEditor').close();$('#editText').value='';
   }catch(error){$('#editError').textContent=error.message;}
 };
 $('#steps').addEventListener('click', async (e) => {
   if(busy)return;
-  const edit=e.target.closest('[data-edit]'), move=e.target.closest('[data-move]'), duplicate=e.target.closest('[data-duplicate]'), check=e.target.closest('[data-check-at]');
-  if(edit)return openStepEditor(Number(edit.dataset.edit));
-  if(move){steps=moveStep(steps,Number(move.dataset.move),Number(move.dataset.offset));renderSteps();regenerate();return;}
-  if(duplicate){steps=duplicateStep(steps,Number(duplicate.dataset.duplicate));renderSteps();regenerate();return;}
-  if(check){
-    const node=selectedNode();if(!node?.target?.parts)return toast('Select a control in the current screenshot first. The new check uses that control.',true);
-    const expected=prompt('Expected text (leave empty for a visibility check)',node.text||'');if(expected===null)return;
-    const assertion={type:'assert',title:titleOf(node),target:structuredClone(node.target),screen:screenOf(S),args:expected?{assertion:'text',expected}:{assertion:'visible'}};
-    steps.splice(Number(check.dataset.checkAt)+(check.dataset.side==='after'?1:0),0,assertion);renderSteps();regenerate();return;
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset, has = (k) => d[k] !== undefined, i = Number(Object.values(d)[0]);
+  if (has('edit')) return openStepEditor(i);
+  if (has('at')) { at = i; renderSteps(); return revealMarker(); }
+  if (has('more')) { if (openMore.has(steps[i])) openMore.delete(steps[i]); else openMore.add(steps[i]); return renderSteps(); }
+  if (has('times')) return change(() => { const st = { ...steps[i], args: { ...steps[i].args } }, n = (st.args.times ?? 2) + Number(d.by); if (n < 1 || n > 500) return false; st.args.times = n; if (openMore.has(steps[i])) openMore.add(st); steps = steps.with(i, st); });
+  if (has('move')) return change(() => { const before = steps[at - 1]; steps = moveStep(steps, i, Number(d.offset)); at = before ? steps.indexOf(before) + 1 : 0; });
+  if (has('duplicate')) return change(() => { const n = steps.length; steps = duplicateStep(steps, i); if (at > i) at += steps.length - n; });
+  if (has('otherwise')) return change(() => { const { end } = branches(steps, i); steps = steps.toSpliced(end, 0, { type: 'else', title: '', args: {}, screen: screenOf(S) }); at = end + 1; });
+  if (has('elseIf')) {
+    const n = selectedNode();
+    if (!canUse(n)) return toast('First choose the control to check, on the phone or in the list. Then press this again.', true);
+    panelForm = { kind: 'else_if', block: i }; renderPanel(); return $('#inspectDetail form select').focus();
   }
+  if (has('closeBlock')) return change(() => { steps = [...steps, { type: 'end', title: '', args: {}, screen: screenOf(S) }]; });
+  if (has('unwrap')) return change(() => { ({ steps, at } = unwrapBlock(steps, i, at)); });
+  if (has('del')) { let count; change(() => { ({ steps, at, count } = removeStep(steps, i, at)); }); if (count > 1) toast(`Removed ${count} steps. Undo brings them back.`); return; }
   const vf = e.target.closest('[data-vfind]'), vu = e.target.closest('[data-vuse]');
   if (vf) {
     const st = steps[+vf.dataset.vfind];
@@ -1117,33 +1251,40 @@ $('#steps').addEventListener('click', async (e) => {
     if (st.visual && st.visual.found && confirm(`Move this step's tap from (${st.x}, ${st.y}) to the matched position (${st.visual.x}, ${st.visual.y})?`)) { st.x = st.visual.x; st.y = st.visual.y; renderSteps(); regenerate(); }
     return;
   }
-  const d = e.target.closest('[data-del]');
-  if (d) { steps.splice(+d.dataset.del, 1); renderSteps(); regenerate(); }
 });
-$('#steps').addEventListener('change', (e) => {
-  const pg = e.target.dataset.page, sn = e.target.dataset.sens, ev = e.target.dataset.env;
-  if (pg !== undefined) {
-    // Rename the page for every step recorded on the same activity (or just this step when the activity is unknown).
-    const name = e.target.value.trim() || 'App', act = (steps[+pg].screen || {}).activity;
-    for (const x of steps) for (const k of ['screen', 'screenAfter']) if (x[k] && (act ? x[k].activity === act : x === steps[+pg] && k === 'screen')) x[k] = { ...x[k], name };
-    renderSteps(); regenerate(); return;
-  }
-  if (sn !== undefined) {
-    const x = steps[+sn];
-    if (e.target.checked) { x.secretEnv = secretEnvFor(x.title); delete x.args.text;
+$('#steps').addEventListener('change', (e) => { let secret = false; change(() => {
+  const el = e.target, d = el.dataset, i = Number(Object.values(d)[0]), has = (k) => d[k] !== undefined;
+  if (has('page')) {
+    // Rename the screen for every step recorded on the same activity (or just this step when the activity is unknown).
+    const name = el.value.trim() || 'App', act = (steps[i].screen || {}).activity;
+    for (const x of steps) for (const k of ['screen', 'screenAfter']) if (x[k] && (act ? x[k].activity === act : x === steps[i] && k === 'screen')) x[k] = { ...x[k], name };
+  } else if (has('sens')) {
+    const x = steps[i];
+    if (el.checked) {
+      x.secretEnv = secretEnvFor(x.title); delete x.args.text;
       if (scenarios && x.scenarioKey) scenarios = safeDraft({steps, scenarios}).scenarios;
-      toast('The typed value was removed from the recording. The test reads ' + x.secretEnv + ' at run time.'); }
-    else { const v = prompt('Not sensitive: enter the value to store in the test'); if (v === null) { e.target.checked = true; return; } delete x.secretEnv; x.args.text = v; }
-    renderSteps(); regenerate(); return;
-  }
-  if (ev !== undefined) { const v = e.target.value.trim().toUpperCase(); if (/^[A-Z][A-Z0-9_]{0,63}$/.test(v)) steps[+ev].secretEnv = v; else { toast('Use letters, digits and _ (starting with a letter).', true); e.target.value = steps[+ev].secretEnv; } renderSteps(); regenerate(); return; }
-  const p = e.target.dataset.pre, g = e.target.dataset.sg, st = e.target.dataset.style;
-  if (st !== undefined) { steps[+st].mode = e.target.value; renderSteps(); }
-  if (p !== undefined) steps[+p].pre = e.target.checked;
-  if (g !== undefined) { const [i, j] = g.split(':').map(Number); steps[i].sugg[j].on = e.target.checked; }
-  regenerate();
+      secret = true;
+      toast('The typed value was removed from the recording. The test reads ' + x.secretEnv + ' at run time.');
+    } else { const v = prompt('Not secret: enter the value to save in the test'); if (v === null) { el.checked = true; return false; } delete x.secretEnv; x.args.text = v; }
+  } else if (has('env')) {
+    const v = el.value.trim().toUpperCase();
+    if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(v)) { toast('Use letters, digits and _ (starting with a letter).', true); el.value = steps[i].secretEnv; return false; }
+    steps[i].secretEnv = v;
+  } else if (has('fail')) {
+    const v = el.value.trim();
+    if (!v) { toast('Write what went wrong.', true); el.value = steps[i].args.message; return false; }
+    steps[i].args = { ...steps[i].args, message: v };
+  } else if (has('wait')) {
+    const v = Number(el.value);
+    if (el.value === '' || !(v >= 0 && v <= 300)) { toast('Wait from 0 to 300 seconds.', true); el.value = steps[i].args.ms / 1000; return false; }
+    steps[i].args = { ...steps[i].args, ms: Math.round(v * 1000) };
+  } else if (has('style')) steps[i].mode = el.value;
+  else if (has('pre')) steps[i].pre = el.checked;
+  else if (has('sg')) { const [k, j] = d.sg.split(':').map(Number); steps[k].sugg[j].on = el.checked; }
+  else return false;
 });
-
+  if (secret) { history.length = 0; updateGuide(); } // Undo must not bring the typed secret back
+});
 let regenTimer;
 let previewRevision = 0;
 let PREVIEW = { files: [], active: null };
@@ -1156,7 +1297,7 @@ setupScenarioEditor({
   getSteps: () => steps,
   getRows: () => scenarios,
   preview: (edited, rows) => call('/api/project/preview', projectBody({ steps: edited, scenarios: rows })),
-  apply(edited, rows) { steps = edited; scenarios = rows; renderSteps(); regenerate(); }
+  apply(edited, rows) { change(() => { steps = edited; scenarios = rows; }); }
 });
 function showIssues(list) {
   const box = $('#codeIssues');
@@ -1169,6 +1310,7 @@ function showIssues(list) {
 $('#codeIssues').addEventListener('click', (e) => {
   const b = e.target.closest('[data-issue-step]');
   if (!b) return;
+  setView('steps');
   document.getElementById('step-' + b.dataset.issueStep)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 });
 function renderTabs() {
@@ -1183,11 +1325,10 @@ $('#fileTabs').addEventListener('click', (e) => { const b = e.target.closest('[d
 function syncControls() {
   const fw = $('#fw').value;
   $('#btnScenarios').hidden = fw === 'legacy' && !scenarios;
-  $('#btnScenarios').textContent = scenarios ? 'Scenarios (' + scenarios.length + ')' : 'Scenarios';
+  $('#btnScenarios').textContent = scenarios ? 'Test data (' + scenarios.length + ' rows)' : 'Test data';
   $('#modeWrap').style.display = fw === 'legacy' ? 'none' : '';
   $('#tmodule').closest('label').style.display = fw === 'legacy' ? 'none' : '';
   $('#targetWrap').style.display = fw !== 'legacy' && $('#mode').value === 'both' ? '' : 'none';
-  $('#btnSave').textContent = fw === 'legacy' ? 'Save .spec.ts' : 'Save to project';
 }
 function regenerate() {
   const revision = ++previewRevision;
@@ -1223,7 +1364,7 @@ function regenerate() {
       return;
     }
     const d = r.data;
-    $('#saveWhere').textContent = 'to ' + d.ref.module + '/' + d.ref.case + (d.exists ? ' (exists: edited files are kept)' : '');
+    $('#saveWhere').textContent = 'Saves to ' + d.ref.module + '/' + d.ref.case + (d.exists ? ' (exists: edited files are kept)' : '');
     showIssues(d.issues);
     const keep = d.files.some((f) => f.path === PREVIEW.active) ? PREVIEW.active : (d.files.find((f) => f.role === 'entry') || d.files[0] || {}).path;
     PREVIEW = { files: d.files, active: keep };
@@ -1234,79 +1375,44 @@ function regenerate() {
 
 // ---------- buttons ----------
 $('#btnRefresh').onclick = refresh;
-function applyPreview(preview){S=preview;screenStale=true;render();$('#info').textContent='Screenshot preview: controls are stale. Refresh screen before inspecting or recording screen actions.';}
+function applyPreview(preview){S=preview;screenStale=true;render();}
 $('#btnPreview').onclick=async()=>{if(busy)return;setBusy(true,'Taking screenshot preview...');try{if(!(await api('/api/config')).features?.fastPreview)throw Error('Restart the recorder to enable Quick preview.');applyPreview(await api('/api/preview',{}));$('#captureTiming').textContent=`Preview ${S.captureMs} ms · controls need Refresh`;}catch(error){toast(error.message,true);}finally{setBusy(false);}};
 $('#btnBack').onclick = () => perform({ kind: 'key', key: 'BACK' }, { type: 'press', title: 'Back', args: { key: 'BACK' } });
 $('#btnHome').onclick = () => perform({ kind: 'key', key: 'HOME' }, { type: 'press', title: 'Home', args: { key: 'HOME' } });
 $('#btnEnter').onclick = () => perform({ kind: 'key', key: 'ENTER' }, { type: 'press', title: 'Enter', args: { key: 'ENTER' } });
-$('#btnMore').onclick = (ev) => {
+{
   const items = [
-    ['App switch (recent apps)', () => perform({ kind: 'key', key: 'APP_SWITCH' }, { type: 'press', title: 'App switch', args: { key: 'APP_SWITCH' } })],
+    ['Recent apps', () => perform({ kind: 'key', key: 'APP_SWITCH' }, { type: 'press', title: 'App switch', args: { key: 'APP_SWITCH' } })],
     ['Hide the keyboard', () => perform({ kind: 'hide_keyboard' }, { type: 'hide_keyboard', title: 'Hide keyboard', args: {} })],
-    ['Launch the app', () => perform({ kind: 'launch_app' }, { type: 'launch_app', title: 'Launch app', args: {} })],
-    ['Close the app', () => { if (confirm('Close (force-stop) ' + ($('#pkg').value || 'the app') + ' on the phone?')) perform({ kind: 'close_app' }, { type: 'close_app', title: 'Close app', args: {} }); }],
-    ['Open deep link...', () => { const url = prompt('Deep link URL (for example myapp://orders/42)'); if (url) perform({ kind: 'deep_link', url: url.trim() }, { type: 'deep_link', title: 'Deep link', args: { url: url.trim() } }); }],
-    ['Check the current screen', () => { if (!S || !S.activity) return toast('The current activity is not known. Refresh the screen first.', true); addStep({ type: 'check_activity', title: screenName(S.activity), args: { activity: S.activity } }); }],
-    ['Screenshot checkpoint...', () => { const name = prompt('Checkpoint name', 'checkpoint-' + (steps.length + 1)); if (name) addStep({ type: 'checkpoint', title: name, args: { name } }); }],
+    ['Open the app', () => perform({ kind: 'launch_app' }, { type: 'launch_app', title: 'Launch app', args: {} })],
+    ['Close the app…', () => { if (confirm('Close (force-stop) ' + ($('#pkg').value || 'the app') + ' on the phone?')) perform({ kind: 'close_app' }, { type: 'close_app', title: 'Close app', args: {} }); }],
+    ['Open a link…', () => { const url = prompt('Deep link URL (for example myapp://orders/42)'); if (url) perform({ kind: 'deep_link', url: url.trim() }, { type: 'deep_link', title: 'Deep link', args: { url: url.trim() } }); }],
+    ['Check this screen is open', () => { if (!S || !S.activity) return toast('The current activity is not known. Refresh the screen first.', true); addStep({ type: 'check_activity', title: screenName(S.activity), args: { activity: S.activity } }); }],
+    ['Take a screenshot…', () => { const name = prompt('Checkpoint name', 'checkpoint-' + (steps.length + 1)); if (name) addStep({ type: 'checkpoint', title: name, args: { name } }); }],
   ];
-  const m = $('#menu');
-  m.innerHTML = '<b>More actions</b>' + items.map((it, i) => `<button data-i="${i}">${esc(it[0])}</button>`).join('') + '<button data-i="x">Cancel</button>';
-  m.style.display = 'flex';
-  m.style.left = Math.min(ev.clientX + 8, window.innerWidth - 240) + 'px';
-  m.style.top = Math.min(ev.clientY + 8, window.innerHeight - 40 - items.length * 34) + 'px';
-  m._items = items;
-};
+  $('#deviceList').innerHTML = items.map(([label], i) => `<button data-device-action="${i}">${label}</button>`).join('');
+  $('#deviceList').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !busy) items[Number(b.dataset.deviceAction)][1](); });
+}
 $('#btnDebug').onclick = async () => { try { const r = await api('/api/debug', {}); toast('Saved: ' + r.file); } catch (e) { toast(e.message, true); } };
 $('#btnSleep').onclick = () => addStep({ type: 'sleep', title: '', args: { ms: 1500 } });
 
-// ---------- logic: If / Else, Repeat, Exit loop, Fail ----------
-// The control selected with Inspect, as a condition target. null (with a message) when there is none.
-function conditionTarget() {
-  const n = selectedNode();
-  if (!n?.target?.parts || n.target.kind === 'coordinate' || n._web) { toast('Select a control on the phone with Inspect first: the condition checks that control. Controls without an id, label or text cannot be checked.', true); return null; }
-  return n;
-}
-// Asks for the condition of a step, then calls done(args, target, title).
-function chooseCondition(n, x, y, done) {
-  const count = n.identifier ? S.nodes.filter((o) => o.identifier === n.identifier).length : 0;
-  popMenu({ clientX: x - 8, clientY: y - 8 }, 'When "' + titleOf(n) + '"...', conditionChoices(n, count).map(([label, c]) => [label, () => {
-    const args = { assertion: c.assertion };
-    if (c.ask) { const v = prompt(c.ask); if (!v) return; args.expected = v; } else if (c.expected !== undefined) args.expected = c.expected;
-    const target = c.byId ? { ...structuredClone(n.target), expr: 'screen.getByTestId(' + JSON.stringify(n.identifier) + ')', parts: { by: 'id', value: n.identifier } } : structuredClone(n.target);
-    done(args, target, titleOf(n));
-  }]));
-}
-// Puts a new If / Repeat block either around existing steps or at the end (then record the steps that go inside).
-function addBlock(start) {
-  let range = null;
-  if (steps.length) {
-    const answer = prompt('Put steps you already recorded inside this block? Enter their numbers, for example 3-5.\nLeave empty to record the steps next, then add End.', '');
-    if (answer === null) return;
-    try { range = parseRange(answer, steps); } catch (error) { return toast(error.message, true); }
-  }
-  start.screen ||= screenOf(S);
-  steps = insertBlock(steps, start, range, start.screen);
-  if (!range) steps.pop(); // recording continues inside the block; End is added from the Logic menu
-  showNewest(start); regenerate();
-  toast(range ? `Steps ${range.from}-${range.to} are now inside the block.` : 'Now record the steps that go inside, then choose Logic > End.');
-}
-$('#btnLogic').onclick = (ev) => {
-  const r = ev.currentTarget.getBoundingClientRect(), x = r.left, y = r.bottom + 4;
-  const withCondition = (fn) => () => { const n = conditionTarget(); if (n) chooseCondition(n, x, y, fn); };
-  popMenu({ clientX: x - 8, clientY: y - 8 }, 'Add logic', [
-    ['If... (selected control)', withCondition((args, target, title) => { const wait = prompt('Wait for the condition up to how many seconds? (0 = check once)', '1'); if (wait === null) return; addBlock({ type: 'if', title, target, args: { ...args, waitMs: Math.round(Math.max(0, Number(wait) || 0) * 1000) } }); })],
-    ['Else if... (selected control)', withCondition((args, target, title) => addStep({ type: 'else_if', title, target, args: { ...args, waitMs: 0 } }))],
-    ['Else', () => addStep({ type: 'else', title: '', args: {} })],
-    ['Repeat N times...', () => { const t = prompt('Repeat how many times? (1-500)', '2'); if (t === null) return; const times = Number(t); if (!Number.isInteger(times) || times < 1 || times > 500) return toast('Enter a whole number from 1 to 500.', true); addBlock({ type: 'repeat', title: '', args: { times } }); }],
-    ['Repeat while... (selected control)', withCondition((args, target, title) => { const m = prompt('Fail the test after how many passes? (1-500)', '20'); if (m === null) return; addBlock({ type: 'repeat_while', title, target, args: { ...args, until: false, maxLoops: Math.min(500, Math.max(1, Math.round(Number(m)) || 20)), waitMs: 1000 } }); })],
-    ['Repeat until... (selected control)', withCondition((args, target, title) => { const m = prompt('Fail the test after how many passes? (1-500)', '20'); if (m === null) return; addBlock({ type: 'repeat_while', title, target, args: { ...args, until: true, maxLoops: Math.min(500, Math.max(1, Math.round(Number(m)) || 20)), waitMs: 1000 } }); })],
-    ['Exit loop', () => addStep({ type: 'break', title: '', args: {} })],
-    ['Fail with message...', () => { const msg = prompt('The test fails with this message', 'Unexpected screen'); if (msg && msg.trim()) addStep({ type: 'fail', title: '', args: { message: msg.trim().slice(0, 500) } }); }],
-    ['End (closes the open If / Repeat)', () => addStep({ type: 'end', title: '', args: {} })],
-  ]);
+// ---------- buttons under the step list ----------
+$('#btnRepeat').onclick = () => {
+  const form = $('#blockForm');
+  form.innerHTML = `<h3>Repeat steps</h3><label>How many times<input type="number" name="times" min="1" max="500" value="3" required></label>${wrapFields()}${formButtons('Add repeat')}`;
+  form.hidden = false; form.elements.times.select(); form.scrollIntoView({ block: 'nearest' });
 };
-$('#btnUndo').onclick = () => { steps.pop(); renderSteps(); regenerate(); };
-$('#btnClear').onclick = () => { if (!steps.length || confirm('Remove all recorded steps?')) { steps = []; assets = []; scenarios = undefined; renderSteps(); regenerate(); } };
+$('#blockForm').onsubmit = (e) => { e.preventDefault(); if (!busy && addBlock({ type: 'repeat', title: '', args: { times: Number(e.target.elements.times.value) } }, e.target)) e.target.hidden = true; };
+$('#blockForm').onclick = (e) => { if (e.target.closest('[data-form-cancel]')) $('#blockForm').hidden = true; };
+$('#btnFail').onclick = () => { const i = at; addStep({ type: 'fail', title: '', args: { message: 'Describe what went wrong' } }); $(`[data-fail="${i}"]`)?.select(); };
+$('#btnBreak').onclick = () => addStep({ type: 'break', title: '', args: {} });
+$('#btnUndo').onclick = () => { const last = history.pop(); if (!last) return; ({ steps, at, scenarios, assets } = last); newestStep = null; renderSteps(); regenerate(); };
+$('#btnClear').onclick = () => { if (steps.length) { change(() => { steps = []; at = 0; assets = []; scenarios = undefined; }); toast('All steps removed. Undo brings them back.'); } };
+function setView(view) {
+  for (const [id, name] of [['Steps', 'steps'], ['Code', 'code']]) { $('#view' + id).setAttribute('aria-pressed', name === view); $('#' + name + 'View').hidden = name !== view; }
+}
+$('#viewSteps').onclick = () => setView('steps');
+$('#viewCode').onclick = () => setView('code');
 $('#btnNewFile').onclick = () => {
   if (busy || saving || loadingRecording || webviewPending()) return toast('Wait for the current operation to finish.');
   const pendingRestore = !restoreOffered;
@@ -1322,7 +1428,7 @@ $('#newFileForm').onsubmit = event => {
   event.preventDefault();
   const name = $('#newFileName').value.trim();
   if (!name) { $('#newFileName').focus(); return; }
-  steps = []; assets = []; scenarios = undefined;
+  replaceSteps([]); assets = []; scenarios = undefined;
   newFileDraft = true; lastSaved = null; savedSig = null;
   try { localStorage.removeItem('vortex.lastSaved'); } catch {}
   restoreOffered = true;
@@ -1399,8 +1505,9 @@ $('#btnSave').onclick = () => saveRecording([]);
 function recordingSignature() {
   return JSON.stringify([projectBody(), $('#fw').value]);
 }
-async function saveRecording(replace) {
-  if (saving || loadingRecording) return;
+// Returns true when everything was written. `quiet` skips the result dialog unless a file needs a decision.
+async function saveRecording(replace, quiet = false) {
+  if (saving || loadingRecording) return false;
   saving = true;
   const format = $('#fw').value;
   const signature = recordingSignature();
@@ -1414,20 +1521,21 @@ async function saveRecording(replace) {
       toast('Saved: ' + r.file);
     } else {
       const r = await call('/api/project/save', { ...body, assets: attached, replace });
-      if (!showProjectSave(r)) return;
+      if (!showProjectSave(r, quiet)) return false;
     }
     if (body.name === $('#tname').value && body.module === $('#tmodule').value && format === $('#fw').value) newFileDraft = false;
     savedSig = signature;
     autosave(savedSig === recordingSignature());
     updateGuide();
-  } catch (e) { toast(e.message, true); }
+    return !$('#saveDlg').open;
+  } catch (e) { toast(e.message, true); return false; }
   finally { saving = false; }
 }
 for (const id of ['#tname', '#tmodule']) $(id).addEventListener('input', () => {
   regenerate();
   if (newFileDraft || steps.length) autosave(false);
 });
-function showProjectSave(r) {
+function showProjectSave(r, quiet) {
   if (!r.ok) {
     if (r.data.issues) { showIssues(r.data.issues); toast('Not saved: fix the listed steps first.', true); }
     else toast(r.data.error || 'Not saved', true);
@@ -1449,10 +1557,10 @@ function showProjectSave(r) {
   $('#saveTitle').textContent = d.conflicts.length ? 'Saved, with files to review' : 'Saved';
   lastSaved = { module: d.ref.module, case: d.ref.case, frameworks: projectBody().frameworks };
   try { localStorage.setItem('vortex.lastSaved', JSON.stringify(lastSaved)); } catch {}
-  html = `<div class="row" style="margin-bottom:8px">${lastSaved.frameworks.map((f) => `<button class="primary" data-runnow="${f}">Run with MobileWright now</button>`).join('')}</div>` + html;
+  html = `<div class="row" style="margin-bottom:8px">${lastSaved.frameworks.map((f) => `<button class="primary" data-runnow="${f}">Run test</button>`).join('')}</div>` + html;
   $('#saveBody').innerHTML = html;
   updateGuide();
-  if (!$('#saveDlg').open) $('#saveDlg').showModal();
+  if (!$('#saveDlg').open && !(quiet && !d.conflicts.length)) $('#saveDlg').showModal();
   const b = $('#btnReplace');
   if (b) b.onclick = () => { const pick = [...document.querySelectorAll('[data-repl]:checked')].map((x) => x.dataset.repl); if (!pick.length) return toast('Tick at least one file.'); if (confirm('Replace your edited version of ' + pick.length + ' file(s)? This cannot be undone.')) saveRecording(pick); };
   regenerate();
@@ -1467,10 +1575,10 @@ try {
 for (const [id, key] of [['fw', 'vortex.framework'], ['mode', 'vortex.mode'], ['target', 'vortex.target'], ['tmodule', 'vortex.module']]) {
   $('#' + id).addEventListener('change', () => { try { localStorage.setItem(key, $('#' + id).value); } catch {} regenerate(); });
 }
-$('#tapStyle').addEventListener('change', () => {buildToolbar();toast('New tap steps will use this style. Change an existing step in its card.');});
+$('#tapStyle').addEventListener('change', () => { keypadFrom = null; setMode(mode); toast('New taps will be recorded this way. Earlier steps stay as they are.'); });
 $('#pkg').addEventListener('change', async () => {try{await api('/api/config', { pkg: $('#pkg').value });refresh();}catch(error){toast(error.message,true);$('#pkg').value=(await api('/api/config')).pkg;}});
 // Refit when the window changes, and when a banner above the columns opens or closes.
-new ResizeObserver(() => { layoutPhone(); drawBoxes(null, selectedNode()); }).observe($('main'));
+new ResizeObserver(() => { layoutPhone(); drawBoxes(null, selectedNode()); }).observe($('#phoneRow'));
 
 // ---------- unsaved recording safety (survives a reload, a disconnected phone or a recorder restart) ----------
 const AUTOSAVE_KEY = 'vortex.recording.v1';
@@ -1482,7 +1590,7 @@ function persistDraft(data){
     if(draftConflict)return;
     const response=await call('/api/draft',{revision:draftRevision,data});
     if(!response.ok){
-      if(response.data.code==='DRAFT_CONFLICT'){draftConflict=true;$('#draftStatus').textContent='Draft conflict · browser copy preserved. Reload to review.';return;}
+      if(response.data.code==='DRAFT_CONFLICT'){draftConflict=true;toast('This recording is also open in another tab. Your copy is kept in this browser; reload to review it.',true);$('#draftStatus').textContent='Draft conflict · browser copy preserved. Reload to review.';return;}
       throw Error(response.data.error||'Draft sync unavailable');
     }
     draftRevision=response.data.revision;$('#draftStatus').textContent=data?'Draft saved in browser and server':'Draft cleared';
@@ -1513,7 +1621,7 @@ async function offerRestore() {
     try {
       if (data.pkg) { await api('/api/config', { pkg: data.pkg }); $('#pkg').value = data.pkg; }
       newFileDraft = data.newFileDraft === true;
-      steps = data.steps; scenarios = data.scenarios; assets = data.assets || []; $('#tname').value = data.name || 'recorded flow'; if (data.module) $('#tmodule').value = data.module;
+      replaceSteps(data.steps); scenarios = data.scenarios; assets = data.assets || []; $('#tname').value = data.name || 'recorded flow'; if (data.module) $('#tmodule').value = data.module;
       if (data.capturePolicy) $('#capturePolicy').value = data.capturePolicy;
       restoreOffered = true; $('#restoreBanner').style.display = 'none'; renderSteps(); regenerate(); toast('Restored ' + steps.length + ' steps.');
       refresh();
@@ -1539,7 +1647,7 @@ const webviewPending = setupWebviewPanel({
   call,
   onScreen(screen) { S = screen; screenStale = false; render(); },
   onStep(step) { if (step.id && steps.some(s => s.id === step.id)) return; addStep(step); toast('Added WebView replay step.'); },
-  onVisualMode() { $('#tapStyle').value = 'visual'; setMode('tap'); toast('Click the visible control to record a visual tap.'); },
+  onVisualMode() { setMode('tap'); $('#tapStyle').value = 'visual'; setMode('tap'); toast('Click the visible control to record a visual tap.'); },
   onInvalidate: discardDeviceTargets,
   context() { return { appPackage: $('#pkg').value || S?.pkg, serial: S?.device || null }; },
 });
@@ -1662,7 +1770,7 @@ async function openCase(module, cs) {
   if (!r.ok) return toast(r.data.error || 'Could not open', true);
   const d = r.data;
   newFileDraft = false;
-  steps = d.steps; scenarios = d.recording.scenarios; assets = d.assets || [];
+  replaceSteps(d.steps); scenarios = d.recording.scenarios; assets = d.assets || [];
   $('#tname').value = d.recording.name; $('#tmodule').value = module;
   if (d.manifest) {
     $('#fw').value = 'mobilewright';
@@ -1783,7 +1891,8 @@ async function devLoad() {
 function discardDeviceTargets() {
   screenStale = true;
   if (S) { S = { ...S, nodes: [], stale: true }; resetInspection(); $('#ov').innerHTML = ''; }
-  $('#webStatus').textContent = 'Device connection changed. Refresh screen before recording more actions.';
+  $('#webStatus').textContent = 'The phone connection changed. Press Refresh.';
+  updateGuide();
 }
 let deviceConnecting = false;
 async function deviceOperation(path, body, invalidates) {
@@ -1796,7 +1905,7 @@ async function deviceOperation(path, body, invalidates) {
     if (!r.ok) { $('#devStatus').textContent = r.data.error || 'Connection failed. Check the address and authorization.'; return; }
     await devLoad();
     if (r.data.refreshRequired) {
-      $('#devBadge').textContent = r.data.current;
+      phoneName = r.data.current; updateGuide();
       $('#discBanner').style.display = 'none';
       $('#devStatus').textContent = 'Selected ' + r.data.current + '. Refresh screen to continue; recorded steps are kept.';
     }
@@ -1836,7 +1945,7 @@ async function devWatch() {
   const ban = $('#discBanner');
   if (r && r.ok && r.data.current && r.data.state !== 'device') {
     discardDeviceTargets();
-    ban.textContent = `Phone ${r.data.current} is ${r.data.state}. Your ${steps.length} recorded step(s) are kept (also saved in this browser). Reconnect it, then press Refresh screen.`;
+    ban.textContent = `Phone ${r.data.current} is ${r.data.state}. Your ${steps.length} recorded step(s) are kept (also saved in this browser). Reconnect it, then press Refresh.`;
     ban.style.display = 'flex';
   } else ban.style.display = 'none';
 }
@@ -1848,22 +1957,19 @@ let lastSaved = null;
 let savedSig = null;
 try { lastSaved = JSON.parse(localStorage.getItem('vortex.lastSaved') || 'null'); if (lastSaved) lastSaved.frameworks = ['mobilewright']; } catch { lastSaved = null; }
 let setupState = null;
+// The status line at the top: phone, saved state, and what can be done now.
 function updateGuide() {
-  if (!$('#g1')) return;
-  const g = (id, cls, text) => { $(id).className = 'gstep ' + cls; $(id + 't').textContent = text; };
-  const srv = 'MobileWright';
-  if (S) g('#g1', 'done', `Phone ${S.device || ''}${devMock ? ' (simulated)' : ''} · ${srv}`);
-  else if (setupState && !setupState.ready.record && !devMock) g('#g1', 'bad', 'Something is missing: open the setup check');
-  else g('#g1', 'now', 'Connect the phone (USB debugging on), then press Refresh');
-  const modeName = (MODES.find(([k]) => k === mode) || [])[1] || mode;
-  g('#g2', !S ? '' : steps.length ? 'done' : 'now', steps.length ? `${steps.length} step(s) · next click: ${modeName}` : `Click the phone screen · next click: ${modeName}`);
-  const sig = recordingSignature();
-  const saved = lastSaved && savedSig === sig;
-  if (!steps.length) g('#g3', '', lastSaved ? `Last saved: ${lastSaved.module}/${lastSaved.case}` : 'Record some steps first');
-  else if (saved) g('#g3', 'done', `Saved: ${lastSaved.module}/${lastSaved.case} · press Run`);
-  else g('#g3', 'now', `Not saved yet · ${$('#tmodule').value || 'general'}/${$('#tname').value || 'recorded flow'}`);
-  $('#g3run').disabled = !lastSaved;
-  $('#g3save').disabled = !steps.length;
+  const missing = !S && setupState && !setupState.ready.record && !devMock;
+  $('#phoneDot').className = 'dot ' + (missing ? 'bad' : S && !screenStale ? 'good' : 'warn');
+  $('#devBadge').textContent = missing ? 'Phone not ready: see what is missing' : !S ? 'No phone yet' : screenStale ? `${phoneName}: press Refresh` : devMock ? 'Sample phone (no real device)' : `${phoneName} connected`;
+  $('#phone').hidden = $('#modeHint').hidden = !S;
+  if (!S) $('#webStatus').textContent = 'No phone screen yet. Connect the phone, then press Refresh.';
+  const saved = savedSig !== null && savedSig === recordingSignature();
+  $('#saveState').textContent = !steps.length ? '' : saved ? 'Saved' : 'Not saved yet';
+  $('#btnSave').disabled = busy || !steps.length;
+  $('#g3run').disabled = busy || !steps.length && !lastSaved;
+  $('#g3run').title = steps.length ? 'Save this test and run it on the phone' : lastSaved ? `Run the last saved test: ${lastSaved.module}/${lastSaved.case}` : 'Record some steps first';
+  $('#btnUndo').disabled = busy || !history.length;
 }
 async function runNow(engine) {
   if (!lastSaved) return toast('Save the test first.', true);
@@ -1873,30 +1979,22 @@ async function runNow(engine) {
   startRun({ engine, scope: 'case', module: lastSaved.module, case: lastSaved.case });
 }
 $('#saveBody').addEventListener('click', (e) => { const b = e.target.closest('[data-runnow]'); if (b) runNow(b.dataset.runnow); });
-$('#g1b').onclick = () => openSetup();
-$('#g2b').onclick = () => refresh();
-$('#g3save').onclick = () => $('#btnSave').click();
-$('#g3run').onclick = (ev) => {
-  if (!lastSaved) return;
-  const fws = ['mobilewright'];
-  if (fws.length === 1) return runNow(fws[0]);
-  popMenu(ev, `Run ${lastSaved.module}/${lastSaved.case}`, fws.map((f) => [`with MobileWright`, () => runNow(f)]));
+$('#g3run').onclick = async () => {
+  const legacy = $('#fw').value === 'legacy';
+  if (steps.length && savedSig !== recordingSignature() && !(await saveRecording([], true))) return;
+  if (legacy) return $('#btnRuns').click(); // single files are started from the list
+  runNow('mobilewright');
 };
+$('#phoneStatus').onclick = () => (S ? $('#btnDevices').click() : openSetup());
 ['#tname', '#tmodule'].forEach((x) => $(x).addEventListener('input', () => updateGuide()));
 
-$('#btnTools').onclick = (ev) => popMenu(ev, 'Tools', [
-  ['Inspect controls...', () => $('#btnInspector').click()],
-  ['Devices...', () => $('#btnDevices').click()],
-  ['Benchmarks...', () => openBench()],
-  ['Setup check...', () => openSetup()],
-  ['Save debug snapshot', () => $('#btnDebug').click()],
-  ['Keyboard shortcuts', () => openHelp()],
-]);
+$('#btnSetup').onclick = () => openSetup();
+$('#btnBench').onclick = () => openBench();
 
 // ---- keyboard ----
 const KEYS = [
-  ['T Y A W S O', 'Tap, Type, Assert, Wait for, Swipe, Scroll to'], ['L D C I', 'Long-press, Double-tap, Clear text, Inspect'],
-  ['R', 'Refresh the phone screen'], ['B / H', 'Phone Back / Home'], ['Ctrl+Z', 'Undo the last step'], ['Ctrl+S', 'Save to project'], ['?', 'This help'], ['Esc', 'Close a menu or dialog'],
+  ['I / T', 'Choose, Tap live'], ['Y A W S O', 'Click to: type, check, wait for, swipe, scroll to'], ['L D C', 'Click to: long-press, double-tap, clear text'],
+  ['R', 'Refresh the phone picture'], ['B / H', 'Phone Back, Home'], ['Ctrl+Z', 'Undo the last change to the steps'], ['Ctrl+S', 'Save'], ['?', 'This help'], ['Esc', 'Close a menu or dialog'],
 ];
 document.addEventListener('keydown', (e) => {
   const t = e.target;
@@ -1907,7 +2005,7 @@ document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && !e.altKey) {
     if (k === 's') { e.preventDefault(); $('#btnSave').click(); }
-    else if (k === 'z' && steps.length) { e.preventDefault(); $('#btnUndo').click(); }
+    else if (k === 'z') { e.preventDefault(); $('#btnUndo').click(); }
     return;
   }
   if (e.altKey) return;
@@ -2006,8 +2104,8 @@ $('#bCancel').onclick = async () => { if (BENCH) await call('/api/bench/' + enco
 
 // ---------- start ----------
 (async function init() {
-  setMode(mode); renderSteps(); regenerate();
-  try { const c = await api('/api/config'); $('#pkg').value = c.pkg; if (c.mock) { $('#devBadge').textContent = 'mock device'; devMock = true; } } catch {}
+  setMode(mode); resetInspection(); renderSteps(); regenerate();
+  try { const c = await api('/api/config'); $('#pkg').value = c.pkg; if (c.mock) devMock = true; } catch {}
   await offerRestore();
   $('#btnNewFile').disabled = false;
   updateGuide();

@@ -6,8 +6,8 @@ Inspect Android screens, record actions, and generate TypeScript tests in Plain 
 
 ## What changed in V6
 
-- **New file** starts a named recording in the current module and export format. You can recover the draft after reloading. The first save checks for name collisions.
-- **Scenarios** lets you bind inputs and expected results to named rows. Plain and POM generate one test per row from the same recorded steps. [Market Insights example](#named-test-scenarios)
+- **New test** starts a named recording in the current module and export format. You can recover the draft after reloading. The first save checks for name collisions.
+- **Test data** lets you bind inputs and expected results to named rows. Plain and POM generate one test per row from the same recorded steps. [Market Insights example](#named-test-scenarios)
 - **Run reports** show which row failed and the recorded step when available. First-attempt passes and passes on retry have separate counts in the run details and exported reports.
 - **MobileWright 1.3.0** is now a pinned development dependency. Running `npm ci` installs the runner and its TypeScript definitions for Plain and POM replay.
 
@@ -78,26 +78,35 @@ npm run mock -- --out generated --no-open
 
 Open **http://localhost:4700**. Native sample inspection works without a connected phone. To inspect the sample WebView or replay generated flows, prepare the runner and Chromium as described in [Verification](#verification), and start mock mode with those environment variables set.
 
-In the sample app, inspect the **Market Insights** card and choose **Record tap** to open it. Then open **WebView DOM** to inspect its email field, Subscribe button and status text. Its Chromium DOM changes during live actions; the native sample screenshot remains a static image.
+In the sample app, click the **Market Insights** card and choose **Tap it** to open it. Then choose **Open the web page elements** above the phone to inspect its email field, Subscribe button and status text. Its Chromium DOM changes during live actions; the native sample screenshot remains a static image.
 
 ## Record a native flow
 
-1. Start in **Inspect** mode. Search the captured controls or select a screen point; inspection alone sends no tap.
-2. Review the locator and match count. Choose **Record tap**, **Record type**, **Add assertion**, or an explicit coordinate action.
-3. Refresh after navigating outside Vortex. Prefer stable IDs and labels; positional and coordinate targets depend on layout.
-4. Edit or reorder steps, add meaningful result checks, name the test and module, then save to the project.
-5. Use **Project & runs** to reopen or replay the saved case and review its report.
+![Record screen: the phone, what to do with the chosen control, and the test as plain sentences](docs/images/v6-record-screen.png)
+
+The colour behind the phone shows what a click does:
+
+- **Choose** (blue, the default): click a control, then choose what the test should do with it. The click does not touch the phone.
+- **Tap live** (yellow): every click taps the phone and adds a step. Drag to swipe.
+
+1. Click a control on the phone, or find it by name in the list. The panel offers three kinds of steps: **Do it on the phone** (tap, type, long-press and more), **Check** (visible, enabled, text and more), and **Decide** (If and Repeat). Only the first group touches the phone.
+2. New steps go to the dashed line, **New steps go here**. Press **+** on a step to move the line below it. Press **···** to edit, move, duplicate or add steps above it. **Undo** takes back changes to the step list; it does not undo anything on the phone.
+3. Press **Refresh** after using the phone by hand. Prefer controls with an ID or a label: **How the test finds it** shows the locator, its matches and other choices. Taps by picture or position are under **More ways**.
+4. Name the test and its module, add checks for the important results, then press **Run test**. It saves the test when needed and runs it. **Save** only saves.
+5. Use **Tests** to open or run a saved test, and **Results** to see its report.
+
+**More** under the phone has typing into the focused field, keyboard keys, other click actions (long-press, swipe, scroll to), app start and close, links and screenshots. **More** at the top has devices, the setup check, WebView and ADB. Script format, screen capture, app package and test data are in **Test settings**.
 
 If a screen took more than 3 seconds while recording, Plain and POM exports wait longer for the steps that follow it (10 to 30 seconds at most). The test moves on as soon as the element appears.
 
-**Fast capture** reads one fresh hierarchy and screenshot after an action. **Stable capture** compares consecutive hierarchies. **Quick preview** reads only a screenshot and invalidates old hit targets until a full refresh.
+**Fast capture** reads one fresh hierarchy and screenshot after an action. **Wait until the screen settles** compares consecutive hierarchies. **Quick picture** reads only a screenshot and invalidates old hit targets until a full refresh.
 
 Drafts preserve recording steps, package, device identity and capture policy in browser storage and `.vortex/recording-draft.json`. Revision checks prevent conflicting tabs from silently overwriting each other. Save to the project for a durable recording history.
 
 ## Record a live WebView flow
 
 1. Navigate to the intended WebView on the phone.
-2. Open **WebView DOM → Find pages / refresh**, explicitly select a page, and choose **Inspect page**.
+2. Open **More → Web page inside the app (WebView)**, choose **Find pages / refresh**, explicitly select a page, and choose **Inspect page**.
 3. Search by text, label, DOM ID or CSS. Select an element and review its selector, match count, state and bounds.
 4. Choose the action mode below, then add or execute the required step.
 5. Save and replay using Plain, POM or Both. Review a destination or persisted-result assertion for each important action.
@@ -144,13 +153,13 @@ When no inspectable page is exposed, start with native text or IDs. For controls
 
 ## Devices, typing and ADB shortcuts
 
-Open **Tools → Devices** to refresh the list, select a ready device, or recover the selected device after reconnecting it. Recovery keeps recorded steps, invalidates old targets and requires a fresh screen. It never silently selects another phone. Selection applies to the current session; startup defaults use `--device` and `--mobilecli-device`.
+Press the phone status at the top, or open **More → Devices and Wi-Fi connection**, to refresh the list, select a ready device, or recover the selected device after reconnecting it. Recovery keeps recorded steps, invalidates old targets and requires a fresh screen. It never silently selects another phone. Selection applies to the current session; startup defaults use `--device` and `--mobilecli-device`.
 
 For an already-paired Wi-Fi device, enter its connection address, such as `192.168.1.40:5555`, choose **Connect**, then explicitly **Select** it. Pair on the Vortex host separately. Mock mode refuses physical connection commands.
 
-**Quick type** appends printable ASCII to the already-focused field using ADB. It does not select or clear existing text. Its recorded value defaults to `VORTEX_SECRET_FOCUSED_TEXT`; screenshot-only feedback is the default. **Keypad taps** records explicit coordinates for keys absent from the hierarchy.
+**More → Type into the focused field** (under the phone) appends printable ASCII to the already-focused field using ADB. It does not select or clear existing text. Its recorded value defaults to `VORTEX_SECRET_FOCUSED_TEXT`; screenshot-only feedback is the default. **Tap keyboard keys by position** records explicit coordinates for keys absent from the hierarchy, until you choose another click action.
 
-**ADB shortcuts** supports presets and explicit argument arrays, separate run/record modes, configurable timeouts, capture choices, command copying and binary downloads. Commands target the selected serial. Host shell syntax is not executed; Android pipelines require an explicit `shell sh -c` command. Raw ADB steps refuse simulated replay. Exported tests run outside Vortex must set `VORTEX_ADB_SERIAL` themselves.
+**More → ADB commands** supports presets and explicit argument arrays, separate run/record modes, configurable timeouts, capture choices, command copying and binary downloads. Commands target the selected serial. Host shell syntax is not executed; Android pipelines require an explicit `shell sh -c` command. Raw ADB steps refuse simulated replay. Exported tests run outside Vortex must set `VORTEX_ADB_SERIAL` themselves.
 
 For the existing StockPilot read-only home smoke example:
 
@@ -162,7 +171,7 @@ See [recording details](docs/AUTOMATIC_RECORDING.md) and the [real-app acceptanc
 
 ## Save, export and replay
 
-Choose **New file** beside **Test name** to start a named recording in the current module and export format. If the current recording has unsaved changes, choose **Cancel** to go back and save them, or **Start recording** to discard them. Record your steps and choose **Save**. The first save requires an unused case or file name.
+Choose **New test** beside the test name to start a named recording in the current module and export format. If the current recording has unsaved changes, choose **Cancel** to go back and save them, or **Start recording** to discard them. Record your steps and choose **Save**. The first save requires an unused case or file name.
 
 - **Plain:** a standalone TypeScript test file for the case.
 - **POM:** page objects, fixtures, test data and tests.
@@ -170,37 +179,34 @@ Choose **New file** beside **Test name** to start a named recording in the curre
 
 Saving preserves hand-edited output and writes proposed replacements beside it as `.vortex-new`. Resolve pending file review before replay. Module/all runs reject mixed-app batches. Retries require an explicit repeat-safe confirmation because earlier successful actions can change app data again.
 
-**Copy current file**, **Copy script** and **Copy all files** regenerate the current recording before copying. Reports distinguish passed, failed, empty, skipped, cancelled and load-error results. Benchmarks label simulated results and can repeat the selected flow's app changes.
+Under **Code**, **Copy this file**, **Copy test script** and **Copy all files** regenerate the current recording before copying. Reports distinguish passed, failed, empty, skipped, cancelled and load-error results. Benchmarks label simulated results and can repeat the selected flow's app changes.
 
 The legacy single `.spec.ts` format remains available for supported older actions. Appium/Python execution is retired; old generated files remain user data.
 
-### Logic: If / Else and loops
+### If and repeat
 
-Use **Logic ▾** above the step list to add decisions and loops without writing code. Logic steps have a purple edge, and the steps inside a block are indented.
+Add decisions and loops without writing code. Purple steps are logic, and the steps inside a block are indented. Every block is closed for you, and deleting or moving one keeps it whole.
 
-1. Choose **Inspect** and click the control the decision depends on, for example the Search box.
-2. Choose **Logic ▾ → If... (selected control)** and pick what to check: visible, not visible, enabled, disabled, checked, selected, has text, contains text, or count. Enter how many seconds to wait for it (0 checks once). A missing control counts as "no"; it does not fail the test.
-3. Record the steps for the "yes" path. Add **Else if...** or **Else** for the other paths, record their steps, and finish with **End**.
+1. Choose the control the decision depends on, for example the Search box, then **Do steps only if…**.
+2. Pick what must be true (visible, enabled, checked, has the text, contains the text, count and their opposites) and how long to wait for it (0 checks once). A missing control counts as "no"; it does not fail the test.
+3. Add the steps for "yes". They go inside the If. For the other case, press **+** on **Otherwise** and add its steps. To continue after the block, press **+** on **End of If**.
 
-| Logic step | What the test does |
-| --- | --- |
-| **If** / **Else if** / **Else** / **End** | Runs only the first branch whose check is true. |
-| **Repeat N times** | Runs the steps inside N times (1–500). |
-| **Repeat while...** | Repeats while the check is true. It stops with a clear error after the pass limit (default 20). |
-| **Repeat until...** | Repeats until the check is true, with the same pass limit. |
-| **Exit loop** | Leaves the nearest Repeat. Use it inside an If. |
-| **Fail with message** | Fails the test at this step with your message, for example in an Else that must not happen. |
+| Step | How to add it | What the test does |
+| --- | --- | --- |
+| **If** / **Otherwise** | **Do steps only if…** on a control | Runs only the first branch whose check is true. **··· → Add Otherwise, if…** adds another condition. |
+| **Repeat** | **Add repeat** under the steps | Runs the steps inside 1–500 times. Change the count with **−** and **+**. |
+| **Repeat while** / **until** | **Repeat steps while…** on a control | Repeats while, or until, the check is true. It fails the test after the limit you set (default 20). |
+| **Leave the repeat** | Shown under the steps when the dashed line is inside a repeat | Leaves the nearest repeat. Use it inside an If. |
+| **Fail with** | **Add fail message** under the steps | Stops the test with your message, for example under an Otherwise that must not happen. |
 
-To wrap steps you already recorded, enter their numbers when asked (for example `3-5`); End is added for you. Leave it empty to start a new block at the end of the recording.
-
-Edit a logic step with ✎ to change its repeat count, pass limit, wait time, while/until or message. **Recording review** reports blocks without an End, an Else outside an If, an Exit loop outside a Repeat, and empty loops before you save.
+To put steps you already have inside a block, tick **Put steps I already have inside** in the form and enter the first and last step. **··· → Edit…** changes the limit, wait time or text. **Things to check** appears above the steps when something needs attention, such as an empty repeat.
 
 Logic is exported in Plain and POM. Checks work on app controls, not on WebView page elements. The legacy single-file format does not support logic steps.
 
 ### Named test scenarios
 
 1. Record the Market Insights flow. Open the page, fill the email field, tap **Subscribe**, and record a text assertion on the status message.
-2. Open **Scenarios** beside **Save to project**. Enter `email` beside the fill step and `expected` beside the status assertion. Leave the tap unbound so every row uses the recorded action.
+2. Open **Test settings → Test data**. Enter `email` beside the fill step and `expected` beside the status assertion. Leave the tap unbound so every row uses the recorded action.
 3. Use **Add row from recording** to start with the recorded values, or paste these rows into **Named data rows (JSON)**.
 
 ```json
@@ -210,7 +216,7 @@ Logic is exported in Plain and POM. Checks work on app controls, not on WebView 
 ]
 ```
 
-4. Choose **Apply scenarios**, save the project, and run the case from **Project & runs**. Each row gets its own test in Plain and POM. If an assertion fails, the report shows the row name and the recorded step. A pass on retry appears separately from a first-attempt pass.
+4. Choose **Apply scenarios**, save the project, and run the case from **Tests**. Each row gets its own test in Plain and POM. If an assertion fails, the report shows the row name and the recorded step. A pass on retry appears separately from a first-attempt pass.
 
 Each row needs a unique name and a value for every bound column. Text and contains assertions accept strings. Count assertions take nonnegative integers. For a sensitive input, mark the recorded step sensitive and use an environment reference such as `{ "env": "VORTEX_SECRET_EMAIL" }` in its column. The generated test checks every row's required variables before starting the first test.
 
