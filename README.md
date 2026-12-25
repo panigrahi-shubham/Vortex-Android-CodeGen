@@ -7,6 +7,7 @@ Inspect Android screens, record actions, and generate TypeScript tests in Plain 
 ## What changed in V6
 
 - **New test** starts a named recording in the current module and export format. You can recover the draft after reloading. The first save checks for name collisions.
+- **Suggested next steps** guess what you will do next from your saved tests and the current screen. [How it works](#suggested-next-steps)
 - **Test data** lets you bind inputs and expected results to named rows. Plain and POM generate one test per row from the same recorded steps. [Market Insights example](#named-test-scenarios)
 - **Run reports** show which row failed and the recorded step when available. First-attempt passes and passes on retry have separate counts in the run details and exported reports.
 - **MobileWright 1.3.0** is now a pinned development dependency. Running `npm ci` installs the runner and its TypeScript definitions for Plain and POM replay.
@@ -182,6 +183,17 @@ Saving preserves hand-edited output and writes proposed replacements beside it a
 Under **Code**, **Copy this file**, **Copy test script** and **Copy all files** regenerate the current recording before copying. Reports distinguish passed, failed, empty, skipped, cancelled and load-error results. Benchmarks label simulated results and can repeat the selected flow's app changes.
 
 The legacy single `.spec.ts` format remains available for supported older actions. Appium/Python execution is retired; old generated files remain user data.
+
+### Suggested next steps
+
+**Probably next**, under the dashed line, shows up to three likely steps. Click one, or press **1**, **2** or **3**. Each suggestion gives its reason, and says whether it acts on the phone, asks you for text, or only adds a check to the test. Nothing happens until you choose one.
+
+- **From your saved tests:** what came next after the same steps in other tests of the same app package, including the text typed there. The more matching steps, the stronger the suggestion. It learns from each test you save.
+- **From the screen:** the next empty field, the button after a form, a check that the last tap worked, a loader to wait for, or a message to answer. This works from the first recording.
+
+Vortex suggests only controls that are on the screen now and checks that are true now. It never suggests Delete, Pay, Order or Log out buttons from the screen alone. If a saved test contains one, the suggestion needs a click; the number keys do not run it. Secret text is not saved, so you are asked for it again. WebView steps, taps by picture or position, ADB commands, and If and Repeat are not suggested.
+
+This uses fixed rules and counts, not an AI service, and your tests stay on your computer. Turn it off in **Test settings → Suggest the next step**.
 
 ### If and repeat
 

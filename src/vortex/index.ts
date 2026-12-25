@@ -26,7 +26,7 @@ import { assertPackage } from '../device.js';
 import { detectMobilewright, MobilewrightRunner } from '../engines/mobilewright/runner.ts';
 import { GenerationError, type Framework, type Variant } from '../model/output.ts';
 import { fromUiSteps, RecordingError, slug, type Recording, type UiStep } from '../model/recording.ts';
-import { buildCase, caseDir, listProject, ProjectError, readCaseRecording, readManifest, saveCase, type CaseRef, type Mode } from '../project/project.ts';
+import { buildCase, caseDir, listFlows, listProject, ProjectError, readCaseRecording, readManifest, saveCase, type CaseRef, type Mode } from '../project/project.ts';
 
 export interface VortexOptions {
   root: string;
@@ -452,6 +452,7 @@ export async function createVortex(o: VortexOptions) {
         });
         out = { ref: inp.ref, ...r };
       } else if (!POST && p === '/api/project') out = { outDir: ctx.outDir(), ...listProject(ctx.outDir()) };
+      else if (!POST && p === '/api/project/flows') out = { flows: listFlows(ctx.outDir(), url.searchParams.get('pkg') || '') };
       else if (!POST && p === '/api/project/recording') {
         out = readCaseRecording(ctx.outDir(), { module: url.searchParams.get('module') || '', case: url.searchParams.get('case') || '' });
       } else if (!POST && p === '/api/mobilewright/env') out = { ...detectMobilewright(ctx.outDir()), simulated: o.mock };

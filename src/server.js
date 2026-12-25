@@ -14,7 +14,7 @@ import { acquireRecorderOwner } from './recorder-owner.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { observeCompletedAction } from './action-result.js';
 import { createDraftStore } from './draft-store.js';
-import { isEditableControl } from './input-controls.js';
+import { isEditableControl } from '../public/input-controls.js';
 import { validateAdbArgs, adbTimeout } from '../public/adb-tools.js';
 import { captureEvidence } from './capture-evidence.js';
 import { performDomAction } from '../public/webview-action.js';
@@ -499,13 +499,9 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': MIME['.html'] });
       return res.end(fs.readFileSync(path.join(ROOT, 'public', 'index.html')));
     }
-    if (req.method === 'GET' && ['/webview-panel.js', '/scenario-editor.js', '/logic-tools.js', '/step-text.js'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/webview-panel.js', '/scenario-editor.js', '/logic-tools.js', '/step-text.js', '/next-step.js', '/input-controls.js'].includes(url.pathname)) {
       res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' });
       return res.end(fs.readFileSync(path.join(ROOT, 'public', path.basename(url.pathname))));
-    }
-    if (req.method === 'GET' && url.pathname === '/input-controls.js') {
-      res.writeHead(200,{'Content-Type':MIME['.js'],'Cache-Control':'no-store'});
-      return res.end(fs.readFileSync(path.join(ROOT,'src','input-controls.js')));
     }
     if (req.method === 'GET' && url.pathname === '/recording-tools.js') {
       res.writeHead(200,{'Content-Type':MIME['.js'],'Cache-Control':'no-store'});

@@ -9,7 +9,7 @@ import { editStep,duplicateStep,hitCandidates,ambiguousHit,reviewRecording } fro
 import { createDraftStore } from '../src/draft-store.js';
 import { generateMobilewrightPlain,generateMobilewrightPom } from '../src/engines/mobilewright/ts-codegen.ts';
 import { fromUiSteps, toUiSteps } from '../src/model/recording.ts';
-import { isEditableControl, findEditableInput } from '../src/input-controls.js';
+import { isEditableControl, findEditableInput } from '../public/input-controls.js';
 import { annotate } from '../src/locators.js';
 import { parseTree } from '../src/tree.js';
 import { generate as generateLegacy } from '../src/codegen.js';

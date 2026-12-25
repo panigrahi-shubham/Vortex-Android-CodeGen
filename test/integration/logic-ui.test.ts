@@ -27,7 +27,7 @@ test('a tester builds If / Otherwise / Repeat with forms, and every edit keeps t
     const errors: string[] = [];
     page.on('pageerror', (e: Error) => errors.push(e.message));
     const rows = (n: number) => page.waitForFunction(`document.querySelectorAll('#steps .step').length===${n}`);
-    const text = async () => (await page.locator('#steps > *').allInnerTexts()).map((t: string) => t.split('\n').filter((x) => !/^\d+$/.test(x)).join(' ').replace(/ The screen did not change.*/, '').trim());
+    const text = async () => (await page.locator('#steps > .step, #steps > #marker').allInnerTexts()).map((t: string) => t.split('\n').filter((x) => !/^\d+$/.test(x)).join(' ').replace(/ The screen did not change.*/, '').trim());
     const choose = async () => { await page.locator('#inspectSearch').fill('home_search_input'); await page.locator('#inspectList button').first().click(); };
     const actions: string[] = [];
     page.on('request', (r: { url(): string }) => { if (r.url().endsWith('/api/action')) actions.push(r.url()); });

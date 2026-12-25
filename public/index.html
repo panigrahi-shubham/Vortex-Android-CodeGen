@@ -99,6 +99,10 @@
   .step .more { border-top: 1px solid var(--line); padding: 12px 14px 14px 44px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; } .step.logic .more { border-color: #cdc2ef; }
   .step .more button, .step .more select, .step .more input:not([type=checkbox]) { min-height: 38px; }
   #marker { display: flex; align-items: center; min-height: 38px; padding: 0 14px; border: 2px dashed var(--acc); border-radius: 8px; color: #1d42b3; font-size: 15px; font-weight: 600; }
+  #guesses { display: flex; flex-direction: column; gap: 6px; } #guesses h3 { margin: 4px 0 0; font-size: 14px; font-weight: 500; color: var(--mut); }
+  #guesses button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 6px 14px; text-align: left; font-weight: 400; border-color: #b9c6f3; } #guesses .what { flex: 1; min-width: 0; }
+  #guesses .say { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; overflow-wrap: anywhere; } #guesses b { font-weight: 600; } #guesses .check b { color: var(--good); } #guesses .chip { padding: 1px 8px; border-radius: 5px; box-shadow: inset 0 0 0 1px #a9afbb; font-weight: 500; }
+  #guesses small { display: block; color: var(--mut); font-size: 14px; } #guesses .go { flex: none; color: #1d42b3; font-weight: 600; }
   #addRow { display: flex; flex-wrap: wrap; gap: 8px; } #btnUndo { margin-left: auto; border-color: transparent; font-weight: 600; }
   #blockForm { border: 1px solid #cdc2ef; background: #efeafd; border-radius: 8px; padding: 14px; }
   #recordingReview { font-size: 15px; border-radius: 8px; background: #fff4dc; padding: 8px 14px; } #recordingReview summary { cursor: pointer; font-weight: 600; } #recordingReview p { margin: 6px 0; }
@@ -310,6 +314,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
           <option value="legacy">Single .spec.ts (v0.1 format)</option>
         </select></label>
       </div>
+      <p style="margin:10px 0"><label title="Guessed from your saved tests of this app and from the screen. Nothing leaves this computer."><input type="checkbox" id="guessOn" checked> Suggest the next step</label></p>
       <div class="row"><button id="btnScenarios">Test data</button><button id="btnClear">Remove all steps</button><span id="saveWhere" class="mut"></span></div>
       <p class="mut" style="margin:8px 0"><span id="captureTiming"></span> <span id="draftStatus" role="status"></span></p>
     </details>
@@ -482,6 +487,8 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
     </ol>
     <h3>Where new steps go</h3>
     <p class="mut">New steps are added at the dashed line, <b>New steps go here</b>. Press <b>+</b> on a step to move the line below it. Press <b>&middot;&middot;&middot;</b> to edit, move or duplicate a step.</p>
+    <h3>Suggested next steps</h3>
+    <p class="mut">Under the dashed line, <b>Probably next</b> shows up to three likely steps. Click one, or press <b>1</b>, <b>2</b> or <b>3</b>. The label on the right says whether it uses the phone or only adds to the test. The more tests you save for an app, the better the suggestions get.</p>
     <h3>If and repeat</h3>
     <ul style="margin:0 0 0 18px;padding:0;line-height:1.7">
       <li>Choose the control, then <b>Do steps only if&hellip;</b>. Steps you add next go inside the If. To fill in the other case, press <b>+</b> on <b>Otherwise</b>. To continue after it, press <b>+</b> on <b>End of If</b>.</li>
@@ -502,6 +509,7 @@ import { setupScenarioEditor } from '/scenario-editor.js';
 import { editStep, duplicateStep, hitCandidates, ambiguousHit, reviewRecording, safeDraft } from '/recording-tools.js';
 import { isControl, OPENS, CONDITIONAL, blockDepths, blockEnd, blockStart, branches, canMove, conditionChoices, insertBlock, insideLoop, moveStep, openBlocks, parseRange, removeStep, unwrapBlock } from '/logic-tools.js';
 import { stepText, stepSentence, controlKind } from '/step-text.js';
+import { learn, predictNext, signature } from '/next-step.js';
 import { findEditableInput } from '/input-controls.js';
 import { setupWebviewPanel } from '/webview-panel.js';
 import { ADB_PRESETS, parseAdbCommand, formatAdbCommand } from '/adb-tools.js';
@@ -627,6 +635,8 @@ function render() {
   if (document.activeElement !== $('#pkg')) $('#pkg').value = S.pkg;
   if (!S.appVisible && !S.previewOnly) toast('The app "' + S.pkg + '" is not on screen. Open it on the phone, or fix App package in Test settings, then press Refresh.', true);
   resetInspection();
+  learnFlows();
+  renderGuesses();
   layoutPhone();
   drawBoxes(null, null);
 }
@@ -1015,20 +1025,21 @@ async function onClick(pt, ev, nativeOnly = false) {
   if (mode === 'scroll') return recordScroll(n);
   if (mode === 'assert' || mode === 'wait') return popMenu(ev, titleOf(n), menuFor(n));
 }
-async function recordType(n) {
+/** known: what a saved test typed here, { text } or { secretEnv }. Without a text the tester is asked for it. */
+async function recordType(n, known = {}) {
     const input = findInput(n);
     if (!input || input.target.kind === 'coordinate' || !input.target.parts || input.target.viaAncestor) return toast('No editable locator is exposed. Use a visual tap to focus the field, then use Quick type.', true);
     const fieldName = titleOf(input || n);
-    const looksSecret = SENSITIVE.test([fieldName, (input || n).identifier, (input || n).label].join(' '));
+    const looksSecret = known.text === undefined && (!!known.secretEnv || SENSITIVE.test([fieldName, (input || n).identifier, (input || n).label].join(' ')));
     const inputScreenId = S.screenId;
-    const text = await askInputText(fieldName, looksSecret);
+    const text = known.text ?? await askInputText(fieldName, looksSecret);
     if (text === null) return;
     if (S.screenId !== inputScreenId || screenStale) return toast('The screen changed while entering text. Refresh and select the input again.', true);
     // Tap the real field when it is in the tree; otherwise tap exactly where you clicked (not the middle of some parent box).
     const c = input ? center(input) : pt;
     const noLocator = { kind: 'coordinate', expr: null, quality: 10, warnings: ['no input element found here: the clicked position is used'] };
     const step = { type: 'type', title: fieldName, target: input ? input.target : noLocator, args: looksSecret ? {} : { text }, x: c.x, y: c.y, pre: true };
-    if (looksSecret) { step.secretEnv = secretEnvFor(fieldName); toast('Sensitive input: the test reads it from ' + step.secretEnv + ' at run time.'); }
+    if (looksSecret) { step.secretEnv = known.secretEnv || secretEnvFor(fieldName); toast('Sensitive input: the test reads it from ' + step.secretEnv + ' at run time.'); }
     if (!input || step.target.kind === 'coordinate') step.asset = await cropAsset(c);
     return perform({ kind: 'text', nodeId: input.id, x: c.x, y: c.y, text }, step);
 }
@@ -1162,10 +1173,11 @@ function renderSteps(savedToFile = false) {
   // Buttons and fields are drawn again: give the focus back to the same one.
   const focused = document.activeElement?.closest?.('#steps') ? [...document.activeElement.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${a.value}"]`).join('') : '';
   const depths = blockDepths(steps);
-  const marker = `<div id="marker" style="margin-left:${Math.min(openBlocks(steps, at).length, 6) * 28}px">${steps.length ? 'New steps go here' : 'Click a control on the phone to add the first step'}</div>`;
+  const marker = `<div id="marker" style="margin-left:${Math.min(openBlocks(steps, at).length, 6) * 28}px">${steps.length ? 'New steps go here' : 'Click a control on the phone to add the first step'}</div><div id="guesses" style="margin-left:${Math.min(openBlocks(steps, at).length, 6) * 28}px" role="group" aria-label="Suggested next steps" hidden></div>`;
   $('#steps').innerHTML = (at === 0 ? marker : '') + steps.map((st, i) => rowHtml(st, i, depths[i]) + (at === i + 1 ? marker : '')).join('') +
     (steps.length ? '' : '<p class="empty">Or switch to <b>Tap live</b> above the phone and use the app: every click becomes a step.</p>');
   if (focused) $('#steps').querySelector(focused)?.focus();
+  renderGuesses();
   $('#btnBreak').hidden = !insideLoop(steps, at);
   updateGuide();
   renderReview();
@@ -1175,6 +1187,45 @@ function renderReview(){
   panel.hidden=!issues.length;
   panel.innerHTML=`<summary>Things to check (${issues.length})</summary>`+issues.map(x=>`<p>Step ${x.step}: ${esc(x.message)}</p>`).join('');
 }
+// ---------- the likely next steps ----------
+// Guesses come from the saved tests of this app and from the screen. They stay on this computer, and nothing happens until one is chosen.
+let guesses = [], flows = [], flowModel = learn(), flowsPkg = null, guessing = true;
+try { guessing = localStorage.getItem('vortex.guess') !== 'off'; } catch {}
+async function learnFlows(again = false) {
+  const pkg = S?.pkg || $('#pkg').value;
+  if (!pkg || pkg === flowsPkg && !again) return;
+  flowsPkg = pkg;
+  const r = await call('/api/project/flows?pkg=' + encodeURIComponent(pkg)).catch(() => null);
+  if (flowsPkg !== pkg) return;
+  if (!r?.ok) { flowsPkg = null; return; }
+  flows = r.data.flows; flowModel = null; renderGuesses();
+}
+function renderGuesses() {
+  const box = $('#guesses'); if (!box) return;
+  // The saved copy of the test that is open would only repeat its own steps.
+  const open = savedSig !== null && lastSaved ? lastSaved.module + '/' + lastSaved.case : null;
+  if (!flowModel || flowModel.open !== open) flowModel = Object.assign(learn(flows.filter((f) => f.ref !== open)), { open });
+  guesses = guessing && S && !screenStale && !S.stale && !S.previewOnly ? predictNext({ before: steps.slice(0, at), after: steps.slice(at), screen: S, model: flowModel }) : [];
+  box.hidden = !guesses.length;
+  box.innerHTML = guesses.length ? '<h3>Probably next</h3>' + guesses.map(({ step, act, reason }, i) => {
+    const t = stepText(step), ask = step.type === 'type' && step.args.text === undefined;
+    return `<button data-guess="${i}" class="${t.tone}"><kbd>${i + 1}</kbd><span class="what"><span class="say"><b>${esc(t.verb)}</b>${t.target ? `<span class="chip">${esc(t.target.length > 60 ? t.target.slice(0, 60) + '…' : t.target)}</span>` : ''}${ask ? '' : `<span>${esc(t.tail)}</span>`}</span><small>${esc(reason)}</small></span><span class="go">${ask ? 'Enter text…' : act ? 'Do it on the phone' : 'Add to the test'}</span></button>`;
+  }).join('') : '';
+}
+function takeGuess(i, byKey = false) {
+  const g = guesses[i]; if (!g || busy) return;
+  if (byKey && g.risky) return toast(`Click the suggestion to do it: “${stepSentence(g.step)}” may change data.`);
+  if (g.step.type === 'type') return recordType(g.node, g.step.secretEnv ? { secretEnv: g.step.secretEnv } : { text: g.step.args.text });
+  if (g.act) return perform(g.act, structuredClone(g.step));
+  const step = structuredClone(g.step), from = steps[at - 1], sig = signature(step);
+  addStep(step);
+  // The same check is not offered a second time below the step it came from.
+  if (from?.sugg?.length) from.sugg = from.sugg.filter((s) => s.on || signature({ type: 'assert', title: s.title, target: { parts: s.parts }, args: s }) !== sig);
+}
+$('#guessOn').checked = guessing;
+$('#guessOn').onchange = (e) => { guessing = e.target.checked; try { localStorage.setItem('vortex.guess', guessing ? 'on' : 'off'); } catch {} renderGuesses(); };
+$('#steps').addEventListener('pointerover', (e) => { const g = guesses[e.target.closest('[data-guess]')?.dataset.guess]; if (S && !busy) drawBoxes(g?.node || null, selectedNode()); });
+$('#steps').addEventListener('pointerleave', () => drawBoxes(null, selectedNode()));
 let editingStep=null;
 function openStepEditor(index){
   const step=steps[index];editingStep=index;$('#editTitle').value=step.title||'';$('#editComment').value=step.comment||'';
@@ -1215,6 +1266,7 @@ $('#steps').addEventListener('click', async (e) => {
   if(busy)return;
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset, has = (k) => d[k] !== undefined, i = Number(Object.values(d)[0]);
+  if (has('guess')) return takeGuess(i);
   if (has('edit')) return openStepEditor(i);
   if (has('at')) { at = i; renderSteps(); return revealMarker(); }
   if (has('more')) { if (openMore.has(steps[i])) openMore.delete(steps[i]); else openMore.add(steps[i]); return renderSteps(); }
@@ -1526,6 +1578,7 @@ async function saveRecording(replace, quiet = false) {
     if (body.name === $('#tname').value && body.module === $('#tmodule').value && format === $('#fw').value) newFileDraft = false;
     savedSig = signature;
     autosave(savedSig === recordingSignature());
+    learnFlows(true);
     updateGuide();
     return !$('#saveDlg').open;
   } catch (e) { toast(e.message, true); return false; }
@@ -1892,6 +1945,7 @@ function discardDeviceTargets() {
   screenStale = true;
   if (S) { S = { ...S, nodes: [], stale: true }; resetInspection(); $('#ov').innerHTML = ''; }
   $('#webStatus').textContent = 'The phone connection changed. Press Refresh.';
+  renderGuesses();
   updateGuide();
 }
 let deviceConnecting = false;
@@ -1994,7 +2048,7 @@ $('#btnBench').onclick = () => openBench();
 // ---- keyboard ----
 const KEYS = [
   ['I / T', 'Choose, Tap live'], ['Y A W S O', 'Click to: type, check, wait for, swipe, scroll to'], ['L D C', 'Click to: long-press, double-tap, clear text'],
-  ['R', 'Refresh the phone picture'], ['B / H', 'Phone Back, Home'], ['Ctrl+Z', 'Undo the last change to the steps'], ['Ctrl+S', 'Save'], ['?', 'This help'], ['Esc', 'Close a menu or dialog'],
+  ['1 2 3', 'Use a suggested next step'], ['R', 'Refresh the phone picture'], ['B / H', 'Phone Back, Home'], ['Ctrl+Z', 'Undo the last change to the steps'], ['Ctrl+S', 'Save'], ['?', 'This help'], ['Esc', 'Close a menu or dialog'],
 ];
 document.addEventListener('keydown', (e) => {
   const t = e.target;
@@ -2012,6 +2066,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === '?') return openHelp();
   const m = Object.entries(MODE_KEYS).find(([, v]) => v === k);
   if (m) return setMode(m[0]);
+  if (/^[1-3]$/.test(k) && !e.repeat) return takeGuess(Number(k) - 1, true);
   if (k === 'r') refresh(); else if (k === 'b') $('#btnBack').click(); else if (k === 'h') $('#btnHome').click();
 });
 function openHelp() {
