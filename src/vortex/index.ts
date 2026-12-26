@@ -19,7 +19,7 @@ import { RunIndex } from '../engines/run-index.ts';
 import { parsePackageInfo } from '../runtime/package-info.ts';
 import { redact } from '../runtime/log-file.ts';
 import { maskSecrets } from '../reports/secrets.ts';
-import { loadReport, renderHtml, renderJson, reportFile, writeMeta, type RunMeta } from '../reports/report.ts';
+import { bugReports, loadReport, renderHtml, renderJson, reportFile, writeMeta, type RunMeta } from '../reports/report.ts';
 import { sameProcess } from '../runtime/process-inspector.ts';
 import { BenchmarkRunner, renderBenchHtml } from '../bench/benchmark.ts';
 import { assertPackage } from '../device.js';
@@ -150,7 +150,7 @@ export async function createVortex(o: VortexOptions) {
   async function startTracked(engine: Engine, args: { testsDir: string; files?: string[]; file?: string; serial: string | null; appPackage: string; timeoutMs: number; reportDir?: string; label?: string; allowAutomationSwitch?: boolean }, retries: number, attempt = 1, previous: string | null = null): Promise<{ id: string }> {
     const label = args.label && attempt > 1 ? `${args.label} (retry ${attempt - 1})` : args.label;
     const mwDevice = args.serial && !o.mock ? await devices.details(args.serial).catch(() => null) : null;
-    const started = await mwRunner.start({ testsDir: args.testsDir, files: args.files ?? [], serial: args.serial,
+    const started = await mwRunner.start({ testsDir: args.testsDir, files: args.files ?? [], serial: args.serial, appPackage: args.appPackage,
           deviceModel: mwDevice?.model, androidVersion: mwDevice?.androidVersion,
           deviceType: mwDevice ? (mwDevice.isEmulator ? 'emulator' : 'real') : null,
           timeoutMs: args.timeoutMs, reportDir: args.reportDir, label });
@@ -164,6 +164,7 @@ export async function createVortex(o: VortexOptions) {
         try {
           fs.writeFileSync(path.join(run.dir, 'report.html'), renderHtml(rep));
           fs.writeFileSync(path.join(run.dir, 'report.json'), renderJson(rep));
+          bugReports(rep).forEach((text, i) => fs.writeFileSync(path.join(run.dir, `bug-report-${i + 1}.txt`), text));
         } catch {
           /* ignore */
         }
@@ -393,7 +394,7 @@ export async function createVortex(o: VortexOptions) {
           res.end(ext === '.png' ? fs.readFileSync(f) : redact(maskSecrets(fs.readFileSync(f, 'utf8'))));
           return true;
         }
-        out = { ...rep, retryNext: retryNext.get(rep.id) ?? null };
+        out = { ...rep, bugReports: bugReports(rep), retryNext: retryNext.get(rep.id) ?? null };
       }
       // ---- devices ----
       else if (!POST && p === '/api/devices') {

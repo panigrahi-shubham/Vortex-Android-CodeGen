@@ -17,10 +17,12 @@ import path from 'node:path';
 import { redact } from '../../runtime/log-file.ts';
 import { createProcessInspector, type ProcessInspector } from '../../runtime/process-inspector.ts';
 import type { DeviceLeases } from '../../devices/device-lease.ts';
+import { defaultAdb, type Adb } from '../../devices/device-manager.ts';
 import { RunError, type RunStatus } from '../run-types.ts';
-import { RunIndex, stepAbove } from '../run-index.ts';
+import { RunIndex, stepsAbove } from '../run-index.ts';
 import { journalBegin, journalEnd } from '../run-journal.ts';
 import { diagnoseFailure, type FailureDiagnosis } from '../../reports/diagnosis.ts';
+import { clockOffset, deviceFacts, readDeviceLog } from '../../reports/device-log.ts';
 import { maskSecrets } from '../../reports/secrets.ts';
 
 export const MW_PINNED = '1.3.0';
@@ -179,7 +181,7 @@ async function resolveMobilewrightDeviceId(projectDir: string, serial: string, e
 // ---- JSON report -----------------------------------------------------------------------------
 
 interface PwAttachment { name: string; contentType?: string; body?: string; path?: string }
-interface PwResult { status: string; error?: { message?: string; stack?: string }; errors?: { message?: string; stack?: string }[]; attachments?: PwAttachment[] }
+interface PwResult { status: string; startTime?: string; duration?: number; error?: { message?: string; stack?: string }; errors?: { message?: string; stack?: string }[]; attachments?: PwAttachment[] }
 interface PwTest { projectName?: string; status: string; results: PwResult[] }
 interface PwSpec { title: string; file: string; line: number; tests: PwTest[] }
 interface PwSuite { title: string; file?: string; specs?: PwSpec[]; suites?: PwSuite[] }
@@ -195,7 +197,7 @@ export interface TestOutcome {
 
 export function parseReport(r: PwReport, files: string[] = []) {
   const outcomes: TestOutcome[] = [];
-  const failed: { title: string; file: string; message: string; stack: string }[] = [];
+  const failed: { title: string; file: string; message: string; stack: string; startedAt: number; durationMs: number }[] = [];
   const attachments: (PwAttachment & { test: string })[] = [];
   const walk = (s: PwSuite, trail: string[]) => {
     for (const sp of s.specs ?? []) {
@@ -211,7 +213,7 @@ export function parseReport(r: PwReport, files: string[] = []) {
         if (t.status !== 'unexpected') continue;
         const last = t.results[t.results.length - 1];
         const err = last?.error ?? last?.errors?.[0] ?? {};
-        failed.push({ title: redact(maskSecrets(title)), file: sp.file, message: ansi(err.message ?? 'failed').split('\n').filter(Boolean).slice(0, 3).join(' '), stack: ansi(err.stack ?? '') });
+        failed.push({ title: redact(maskSecrets(title)), file: sp.file, message: ansi(err.message ?? 'failed').split('\n').filter(Boolean).slice(0, 3).join(' '), stack: ansi(err.stack ?? ''), startedAt: Date.parse(last?.startTime ?? ''), durationMs: last?.duration ?? 0 });
       }
     }
     for (const c of s.suites ?? []) walk(c, c.file && !trail.length ? [] : [...trail, c.title]);
@@ -223,18 +225,26 @@ export function parseReport(r: PwReport, files: string[] = []) {
 
 /** The "// N. ..." step for a failure: the first stack frame that points into one of the run's test files. */
 export function failedStepTs(files: string[], stack: string): string | null {
+  return stepsUntilFailure(files, stack).at(-1) ?? null;
+}
+
+/** The recorded steps from the start of the test to the failing one (the last). */
+export function stepsUntilFailure(files: string[], stack: string): string[] {
   for (const m of stack.matchAll(/((?:[A-Za-z]:)?[^\s():]+\.(?:test|vortex-alt)\.ts):(\d+):\d+/g)) {
     const f = files.find((x) => path.resolve(x) === path.resolve(m[1]) || x.split(path.sep).join('/').endsWith(m[1].split(path.sep).join('/')));
     if (!f) continue;
     try {
-      const step = stepAbove(fs.readFileSync(f, 'utf8'), Number(m[2]), /^\s*test\(/, /^\s+\/\/ (\d+\. .*)$/);
-      return step ? redact(maskSecrets(step)) : null;
+      return stepsAbove(fs.readFileSync(f, 'utf8'), Number(m[2]), /^\s*test\(/, /^\s+\/\/ (\d+\. .*)$/).map((step) => redact(maskSecrets(step)));
     } catch {
-      return null;
+      return [];
     }
   }
-  return null;
+  return [];
 }
+
+/** The two clocks are compared over the cable, so they agree only roughly. */
+const CLOCK_SLACK_MS = 1500;
+const DEVICE_LOG_TIMEOUT_MS = 8000;
 
 // ---- runner ----------------------------------------------------------------------------------
 
@@ -246,7 +256,7 @@ export interface MwRunResult {
   signal: string | null;
   tests: { total: number; passed: number; flaky?: number; failed: number; skipped: number } | null;
   outcomes?: TestOutcome[];
-  failed: { test: string; message: string; step: string | null; details: string; diagnosis?: FailureDiagnosis }[];
+  failed: { test: string; message: string; step: string | null; /** recorded steps up to the failing one */ steps?: string[]; details: string; diagnosis?: FailureDiagnosis }[];
   artifacts: { type: string; file?: string; test?: string }[];
   sessionStartupMs?: number | null;
   cleanup: { step: string; ok: boolean; detail: string }[];
@@ -272,6 +282,8 @@ interface Run {
   timedOut: boolean;
   result: MwRunResult | null;
   simulated: boolean;
+  /** When each failed test ran (computer clock), in the order of `result.failed`. */
+  failedAt: { from: number; to: number }[];
   done: Promise<MwRunResult>;
 }
 
@@ -284,6 +296,8 @@ export interface MwRunnerDeps {
   index?: RunIndex;
   nodePath?: string;
   maxOutputChars?: number;
+  /** Reads the phone's log after a failure. Not used with a test driver unless given. */
+  adb?: Adb | null;
 }
 
 export class MobilewrightRunner {
@@ -291,7 +305,7 @@ export class MobilewrightRunner {
   #d: Required<MwRunnerDeps>;
 
   constructor(deps: MwRunnerDeps) {
-    this.#d = { testDriverModule: null, inspector: createProcessInspector(), index: new RunIndex(path.join(deps.runsDir, 'index.jsonl')), nodePath: process.execPath, maxOutputChars: 2_000_000, ...deps } as Required<MwRunnerDeps>;
+    this.#d = { testDriverModule: null, inspector: createProcessInspector(), index: new RunIndex(path.join(deps.runsDir, 'index.jsonl')), nodePath: process.execPath, maxOutputChars: 2_000_000, adb: deps.testDriverModule ? null : defaultAdb, ...deps } as Required<MwRunnerDeps>;
   }
 
   static resolveTestFile(testsDir: string, file: string): string {
@@ -303,7 +317,7 @@ export class MobilewrightRunner {
     return abs;
   }
 
-  async start(o: { testsDir: string; files: string[]; serial: string | null; deviceModel?: string | null; androidVersion?: string | null; deviceType?: string | null; timeoutMs: number; reportDir?: string; label?: string; /** false = not added to the run history (benchmark iterations) */ record?: boolean }): Promise<{ id: string }> {
+  async start(o: { testsDir: string; files: string[]; serial: string | null; /** App under test: needed to explain a failure from the phone's log. */ appPackage?: string | null; deviceModel?: string | null; androidVersion?: string | null; deviceType?: string | null; timeoutMs: number; reportDir?: string; label?: string; /** false = not added to the run history (benchmark iterations) */ record?: boolean }): Promise<{ id: string }> {
     if (!o.files.length) throw new RunError('NO_TESTS', 400, 'Nothing selected to run.');
     const files = o.files.map((f) => MobilewrightRunner.resolveTestFile(o.testsDir, f));
     if (!o.serial) throw new RunError('NO_DEVICE', 409, 'No device is selected. Connect the phone and refresh the screen first.');
@@ -335,7 +349,7 @@ export class MobilewrightRunner {
     let resolveDone!: (r: MwRunResult) => void;
     const run: Run = {
       id, record: o.record !== false, files, label, dir, serial: o.serial, status: 'starting', output: '', outputOffset: 0, child: null,
-      cancelRequested: false, timedOut: false, result: null, simulated,
+      cancelRequested: false, timedOut: false, result: null, simulated, failedAt: [],
       done: new Promise<MwRunResult>((r) => (resolveDone = r)),
     };
     this.#runs.set(id, run);
@@ -354,6 +368,9 @@ export class MobilewrightRunner {
     this.#append(run, `$ node ${args.map((a) => (a.includes(' ') ? JSON.stringify(a) : a)).join(' ')}\n`);
     if (simulated) this.#append(run, '[vortex] simulated device: the fake MobileWright driver is used (mock mode / tests). Results say nothing about a real phone.\n');
     if (env.config) this.#append(run, `[vortex] using your config ${env.config} (device, files, output folder and reporters are set for this run)\n`);
+
+    const adb = o.appPackage ? this.#d.adb : null;
+    const offset = adb ? clockOffset(adb, o.serial) : Promise.resolve(null);
 
     let child: ChildProcess;
     try {
@@ -376,11 +393,13 @@ export class MobilewrightRunner {
     }, o.timeoutMs);
 
     let finished = false;
-    const finish = (code: number | null, signal: NodeJS.Signals | null, spawnError?: Error) => {
+    const finish = async (code: number | null, signal: NodeJS.Signals | null, spawnError?: Error) => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
       const result = this.#finish(run, code, signal, startedAt, jsonFile, spawnError);
+      // while the phone is still ours; the outcome is already decided and does not change
+      if (adb && result.status === 'failed') await this.#explainFromPhone(run, result, adb, o.appPackage!, offset);
       journalEnd(this.#d.runsDir, id);
       release();
       result.cleanup.push({ step: 'release device', ok: true, detail: `${run.serial} is free again` });
@@ -395,9 +414,36 @@ export class MobilewrightRunner {
       if (run.record) this.#d.index.add({ id, engine: 'mobilewright', label, dir, status: result.status, summary: result.summary, startedAt, durationMs: result.durationMs });
       resolveDone(result);
     };
-    child.once('error', (e) => finish(null, null, e));
-    child.once('close', (code, signal) => finish(code, signal));
+    child.once('error', (e) => void finish(null, null, e));
+    child.once('close', (code, signal) => void finish(code, signal));
     return { id };
+  }
+
+  /** Adds what the phone logged (a crash, another app in front) to each failure. No log, no claim. */
+  async #explainFromPhone(run: Run, result: MwRunResult, adb: Adb, appPackage: string, offset: Promise<number | null>) {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const work = (async () => {
+        const shift = await offset;
+        const starts = run.failedAt.map((w) => w.from).filter(Number.isFinite);
+        if (shift === null || !starts.length) return null;
+        const lines = await readDeviceLog(adb, run.serial, Math.min(...starts) + shift - CLOCK_SLACK_MS);
+        return lines && { lines, shift };
+      })();
+      const log = await Promise.race([work, new Promise<null>((r) => { timer = setTimeout(() => r(null), DEVICE_LOG_TIMEOUT_MS); })]);
+      if (!log) return;
+      result.failed.forEach((f, i) => {
+        const w = run.failedAt[i];
+        if (!Number.isFinite(w?.from)) return;
+        const facts = deviceFacts(log.lines, appPackage, w.from + log.shift - CLOCK_SLACK_MS, w.to + log.shift + CLOCK_SLACK_MS);
+        const device = { ...facts, evidence: facts.evidence.map((l) => redact(maskSecrets(l))) };
+        f.diagnosis = diagnoseFailure({ message: f.message, details: f.details, category: result.category, status: result.status, appPackage, device });
+      });
+    } catch {
+      /* the failure keeps the diagnosis made from its message */
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   #append(run: Run, text: string) {
@@ -433,7 +479,8 @@ export class MobilewrightRunner {
     } catch {
       report = null;
     }
-    const failed = (report?.failed ?? []).map((f) => ({ test: f.title, message: redact(maskSecrets(f.message.slice(0, 500))), step: failedStepTs(run.files, f.stack), details: redact(maskSecrets(f.stack.slice(-4000))) }));
+    const failed = (report?.failed ?? []).map((f) => ({ test: f.title, message: redact(maskSecrets(f.message.slice(0, 500))), step: failedStepTs(run.files, f.stack), steps: stepsUntilFailure(run.files, f.stack), details: redact(maskSecrets(f.stack.slice(-4000))) }));
+    run.failedAt = (report?.failed ?? []).map((f) => ({ from: f.startedAt, to: f.startedAt + f.durationMs }));
     let status: RunStatus;
     let category: MwRunResult['category'] = null;
     let summary: string;
@@ -481,7 +528,7 @@ export class MobilewrightRunner {
     const savedCheckpoints = new Set<string>();
     for (const a of report?.attachments ?? []) {
       if (a.path) attachmentOwners.set(path.resolve(a.path), redact(maskSecrets(a.test)));
-      if (!/^checkpoint-[\w.-]+$/.test(a.name) || a.contentType !== 'image/png') continue;
+      if (!/^(?:checkpoint-[\w.-]+|failure-screen)$/.test(a.name) || a.contentType !== 'image/png') continue;
       try {
         const data = a.body ? Buffer.from(a.body, 'base64') : a.path ? fs.readFileSync(a.path) : null;
         if (data) {
@@ -489,7 +536,7 @@ export class MobilewrightRunner {
           for (let n = 2; savedCheckpoints.has(file); n++) file = `${a.name}-${n}.png`;
           savedCheckpoints.add(file);
           fs.writeFileSync(path.join(run.dir, file), data);
-          artifacts.push({ type: 'checkpoint', file, test: redact(maskSecrets(a.test)) });
+          artifacts.push({ type: a.name === 'failure-screen' ? 'screenshot' : 'checkpoint', file, test: redact(maskSecrets(a.test)) });
         }
       } catch {
         /* attachment not readable */

@@ -51,13 +51,9 @@ export class RunIndex {
 }
 
 /** "# N. ..." (Python) or "// N. ..." (TypeScript) comment above a line inside the test body. */
-export function stepAbove(fileText: string, line: number, bodyStart: RegExp, comment: RegExp): string | null {
+export function stepsAbove(fileText: string, line: number, bodyStart: RegExp, comment: RegExp): string[] {
   const lines = fileText.split(/\r?\n/);
   const start = lines.findIndex((l) => bodyStart.test(l));
-  if (start < 0 || line - 1 <= start) return null;
-  for (let i = Math.min(line - 1, lines.length - 1); i > start; i--) {
-    const m = comment.exec(lines[i]);
-    if (m) return m[1];
-  }
-  return null;
+  if (start < 0 || line - 1 <= start) return [];
+  return lines.slice(start + 1, line).flatMap((l) => comment.exec(l)?.[1] ?? []);
 }

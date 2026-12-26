@@ -1864,16 +1864,24 @@ function runResult(d) {
   const x = d.result;
   const shots = (x.artifacts || []).filter((a) => a.type === 'screenshot').map((a) => `<a href="/api/runs/${d.id}/artifact?file=${encodeURIComponent(a.file)}" target="_blank"><img src="/api/runs/${d.id}/artifact?file=${encodeURIComponent(a.file)}" alt="screenshot at failure"></a>`).join('');
   $('#rResult').innerHTML = `<div class="note ${['passed', 'skipped'].includes(x.status) ? '' : 'err'}"><div><span class="stat ${x.status}">${esc(x.status.toUpperCase())}</span> ${esc(x.summary)} <span class="mut">(${fmtMs(x.durationMs)}${x.exitCode !== null ? ', exit code ' + x.exitCode : ''}${x.category ? ', ' + esc(x.category) : ''})</span></div>` +
-    outcomesHtml(x.outcomes) + x.failed.map((f) => `<div style="margin-top:6px"><b>${esc(f.test)}</b>${f.step ? ' · failed at step <b>' + esc(f.step) + '</b>' : ''}<br><span class="warn">${esc(f.message)}</span>` + diagHtml(f.diagnosis) + '</div>').join('') +
+    outcomesHtml(x.outcomes) + x.failed.map((f, i) => `<div style="margin-top:6px"><b>${esc(f.test)}</b>${f.step ? ' · failed at step <b>' + esc(f.step) + '</b>' : ''}<br><span class="warn">${esc(f.message)}</span>` + diagHtml(f.diagnosis) + bugButton(d.id, i) + '</div>').join('') +
     (shots ? `<div class="shots">${shots}</div>` : '') +
     `<div class="row" style="margin-top:8px"><button data-openrep="${esc(d.id)}">Open report</button><a href="/api/reports/${encodeURIComponent(d.id)}/export.html">Download HTML report</a></div>` +
     (x.simulated ? '<div class="warn" style="margin-top:6px">Simulated device (mock mode): this result says nothing about a real phone.</div>' : '') +
     '<details style="margin-top:6px"><summary>Cleanup</summary>' + stepsHtml(x.cleanup) + '</details>' +
     `<div class="mut" style="margin-top:4px">Report folder: ${esc(d.dir)}</div></div>`;
 }
+const bugButton = (id, i) => `<div style="margin-top:6px"><button data-bug="${esc(id)}" data-bugn="${i}">Copy bug report</button></div>`;
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-bug]');
+  if (!b) return;
+  const r = await call('/api/reports/' + encodeURIComponent(b.dataset.bug));
+  if (!r.ok) return toast(r.data.error || 'The report could not be read.', true);
+  copyText(r.data.bugReports[b.dataset.bugn], 'Bug report copied. Read it, then attach the screenshot.');
+});
 function diagHtml(g) {
   if (!g) return '';
-  return `<div class="diagbox"><b>Likely cause: ${esc(g.title)}</b>${g.expected !== undefined ? `<br>expected <code>${esc(g.expected)}</code>, got <code>${esc(g.actual)}</code>` : ''}<br>${esc(g.hint)}</div>`;
+  return `<div class="diagbox"><b>Likely cause: ${esc(g.title)}</b>${g.expected !== undefined ? `<br>expected <code>${esc(g.expected)}</code>, got <code>${esc(g.actual)}</code>` : ''}<br>${esc(g.hint)}${g.evidence?.length ? `<br><b>The phone logged:</b>${g.evidence.map((l) => `<br><code>${esc(l)}</code>`).join('')}` : ''}</div>`;
 }
 $('#rResult').addEventListener('click', (e) => { const b = e.target.closest('[data-openrep]'); if (b) openReports(b.dataset.openrep); });
 
@@ -1910,7 +1918,7 @@ async function repShow(id) {
     ['Session startup', x.sessionStartupMs != null ? fmtMs(x.sessionStartupMs) : 'not measured'], ['Retry', m.retry ? `attempt ${m.retry.attempt} of ${m.retry.of}` + (d.retryNext ? ' (retried as ' + d.retryNext + ')' : '') : 'none']];
   $('#repDetail').innerHTML = `<div class="row" style="margin-bottom:6px"><b style="flex:1">${esc(m.label || x.label || id)}</b><a href="/api/reports/${encodeURIComponent(id)}/export.html">Export HTML</a> · <a href="/api/reports/${encodeURIComponent(id)}/export.json">Export JSON</a></div>` +
     '<dl class="kv">' + kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('') + '</dl>' +
-    outcomesHtml(x.outcomes) + (x.failed || []).map((ff) => `<div style="margin-top:8px"><b>${esc(ff.test)}</b>${ff.step ? ' · failed at step <b>' + esc(ff.step) + '</b>' : ''}<br><span class="warn">${esc(ff.message)}</span>${diagHtml(ff.diagnosis)}<details><summary>Error details</summary><pre class="log">${esc(ff.details)}</pre></details></div>`).join('') +
+    outcomesHtml(x.outcomes) + (x.failed || []).map((ff, i) => `<div style="margin-top:8px"><b>${esc(ff.test)}</b>${ff.step ? ' · failed at step <b>' + esc(ff.step) + '</b>' : ''}<br><span class="warn">${esc(ff.message)}</span>${diagHtml(ff.diagnosis)}${bugButton(id, i)}<details><summary>Error details</summary><pre class="log">${esc(ff.details)}</pre></details></div>`).join('') +
     (arts.some((a) => a.type === 'screenshot' || a.type === 'checkpoint') ? '<div class="shots">' + arts.filter((a) => a.type === 'screenshot' || a.type === 'checkpoint').map((a) => `<a href="${f(a.file)}" target="_blank" title="${esc(a.test || a.file)}"><img src="${f(a.file)}" alt="${esc(a.type)}"></a>`).join('') + '</div>' : '') +
     arts.filter((a) => a.type === 'page-source' || a.type === 'dom').map((a) => `<div><a href="${f(a.file)}" target="_blank">${a.type === 'dom' ? 'WebView DOM at failure' : 'Native hierarchy at failure'} (${esc(a.file)})</a></div>`).join('') +
     `<details style="margin-top:6px"><summary>Log</summary><pre class="log">${esc(d.log)}</pre></details><div class="mut" style="margin-top:4px">Folder: ${esc(d.dir)}</div>`;

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Say why a test failed using the phone's own log: app crashes, an app that stopped responding, a permission popup, the home screen or another app in front. **Copy bug report** copies the steps, expected and actual result, crash lines and device details.
+- Save a screenshot of the failing step. Reports had none with the current MobileWright, and its own screenshot is taken after the test has closed the app. Save an existing test again to get this.
 - Suggest the next step while recording: up to three likely steps, learned from the saved tests of the same app and read from the current screen. Choose one with a click or the **1**, **2** and **3** keys. It works offline and can be turned off in **Test settings**.
 - Redesign the Record screen: the phone on the left, what the chosen control offers in the middle, and the test on the right. The page is now light. **Choose** (blue) never touches the phone; **Tap live** (yellow) taps and records every click. Less-used tools moved to the two **More** menus and **Test settings**.
 - Show steps as plain sentences, with **Steps** and **Code** views. New steps go to a dashed line that **+** moves anywhere in the test.

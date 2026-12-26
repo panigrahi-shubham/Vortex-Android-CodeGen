@@ -1,7 +1,12 @@
 // Failure diagnostics: turns a failed test's message (and what Vortex knows about the run) into a cause and a next step.
 // Every rule matches text the frameworks actually print; when nothing matches, the answer is "unknown", not a guess.
 
+import type { DeviceFacts } from './device-log.ts';
+
 export type FailureKind =
+  | 'app-crashed'
+  | 'app-not-responding'
+  | 'permission-popup'
   | 'missing-secret'
   | 'assertion-mismatch'
   | 'count-mismatch'
@@ -23,6 +28,8 @@ export interface FailureDiagnosis {
   hint: string;
   expected?: string;
   actual?: string;
+  /** Lines the phone logged during the test. */
+  evidence?: string[];
 }
 
 export interface FailureInput {
@@ -33,11 +40,18 @@ export interface FailureInput {
   /** Foreground package when the test failed, when available, and the app under test. */
   foregroundPackage?: string | null;
   appPackage?: string | null;
+  /** What the phone logged during this test, when it could be read. */
+  device?: DeviceFacts | null;
 }
 
 const D = (kind: FailureKind, title: string, hint: string, extra: Partial<FailureDiagnosis> = {}): FailureDiagnosis => ({ kind, title, hint, ...extra });
 
 export function diagnoseFailure(f: FailureInput): FailureDiagnosis {
+  const found = causeOf(f);
+  return f.device?.evidence.length ? { ...found, evidence: f.device.evidence } : found;
+}
+
+function causeOf(f: FailureInput): FailureDiagnosis {
   // pytest tracebacks print the source of every frame, including Selenium's own error-mapping code (which contains
   // phrases such as "No such context found."). Only the error lines ("E   ...") of such a traceback are evidence.
   const d = f.details ?? '';
@@ -48,8 +62,14 @@ export function diagnoseFailure(f: FailureInput): FailureDiagnosis {
   if (f.category === 'server-lost') return D('server-lost', 'The automation service stopped during the run', 'Read the MobileWright run log and check the device connection. Close competing automation tools before retrying.');
   if (f.category === 'import-or-syntax') return D('load-error', 'The test file could not be loaded', 'A syntax error or a missing package: no step ran. If you edited the file, compare it with the .vortex-new version; otherwise run the install command for the framework.');
   if ((m = /Set the (VORTEX_SECRET_[A-Z0-9_]+) environment variable/.exec(text))) return D('missing-secret', `The secret ${m[1]} is not set`, `Set ${m[1]} in the environment that starts Vortex (or your CI) and run again. Vortex never stores the value.`);
-  if (f.foregroundPackage && f.appPackage && f.foregroundPackage !== f.appPackage) {
-    return D('app-left-foreground', `The app was not in the foreground (${f.foregroundPackage} was)`, 'The app crashed, was closed, or another app opened (a permission dialog, a browser for a link). Check the failure screenshot and the device log.');
+  if (f.device?.crashed) return D('app-crashed', 'The app crashed', 'This is a fault in the app, not in the test. Send the bug report to the developers: it has the crash lines from the phone.', { expected: 'the app keeps running', actual: 'the app crashed' });
+  if (f.device?.notResponding) return D('app-not-responding', 'The app stopped responding', 'The app froze for several seconds, so Android reported it. This is usually a fault in the app. Send the bug report to the developers.', { expected: 'the app answers taps and typing', actual: 'the app froze' });
+  const front = f.device?.front;
+  if (front?.kind === 'permission') return D('permission-popup', 'A permission popup was open', 'Android asked for a permission. If it did not ask while recording, allow it once on the phone and run again. If it always asks, record the popup as a step.');
+  if (front?.kind === 'home') return D('app-left-foreground', 'The home screen was open instead of the app', 'The app closed itself, or an earlier step such as Back left it. The phone logged no crash. Check the steps just before this one.');
+  const inFront = front?.pkg ?? f.foregroundPackage;
+  if (inFront && (front || (f.appPackage && inFront !== f.appPackage))) {
+    return D('app-left-foreground', `The app was not in the foreground (${inFront} was)`, 'Another app opened (for example a browser for a link) or the app was closed. Check the failure screenshot and the steps just before this one.');
   }
   if ((m = /expected screen (\S+), but the foreground activity is (\S+)/.exec(text))) return D('wrong-screen', 'A different screen was open', 'An earlier step did not lead where it did while recording (or the app changed). Check the screenshot; re-record the step if the navigation changed.', { expected: m[1], actual: m[2] });
   if (/no WebView context|chrome not reachable|No Chromedriver|webview_devtools_remote|no such context/i.test(text)) return D('webview', 'The WebView could not be reached', 'Inspect exposed text and IDs on this screen. If DOM access is unavailable in this build, use exposed controls or an explicit coordinate action.');

@@ -671,6 +671,8 @@ function testDefinition(rec: Recording, fixtures: string, steps: string[]): stri
   test.push('  let appClosed = false;', '  try {');
   if (!steps.length) test.push('    // no steps recorded yet');
   for (const line of steps) test.push(line ? '    ' + line : '');
+  // the runner's own failure screenshot is taken after the app was closed below
+  test.push('  } catch (error) {', '    // keep the screen as it was when the step failed', "    await device.screen.screenshot().then((body) => test.info().attach('failure-screen', { body, contentType: 'image/png' })).catch(() => {});", '    throw error;');
   test.push('  } finally {', '    if (!appClosed) await device.terminateApp(bundleId);', '  }', '});');
   if (!rec.scenarios) return test.join('\n');
   for (const line of test) lines.push(line ? '  ' + line : '');

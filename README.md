@@ -94,7 +94,7 @@ The colour behind the phone shows what a click does:
 2. New steps go to the dashed line, **New steps go here**. Press **+** on a step to move the line below it. Press **···** to edit, move, duplicate or add steps above it. **Undo** takes back changes to the step list; it does not undo anything on the phone.
 3. Press **Refresh** after using the phone by hand. Prefer controls with an ID or a label: **How the test finds it** shows the locator, its matches and other choices. Taps by picture or position are under **More ways**.
 4. Name the test and its module, add checks for the important results, then press **Run test**. It saves the test when needed and runs it. **Save** only saves.
-5. Use **Tests** to open or run a saved test, and **Results** to see its report.
+5. Use **Tests** to open or run a saved test, and **Results** to see its report. A failed run says why, including app crashes the phone logged, and **Copy bug report** gives a text ready to send.
 
 **More** under the phone has typing into the focused field, keyboard keys, other click actions (long-press, swipe, scroll to), app start and close, links and screenshots. **More** at the top has devices, the setup check, WebView and ADB. Script format, screen capture, app package and test data are in **Test settings**.
 
