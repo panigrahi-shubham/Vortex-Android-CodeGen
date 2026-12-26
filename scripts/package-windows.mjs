@@ -15,7 +15,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export const INCLUDE = [
   'package.json', 'package-lock.json', 'README.md', 'CHANGELOG.md', 'BASELINE_AUDIT.md',
-  'start-vortex.cmd', 'start-vortex.ps1', 'vortex.config.example.cmd',
+  'start-vortex.cmd', 'start-vortex.ps1', 'vortex.config.example.cmd', '.env.example',
   'src/', 'public/', 'samples/', 'docs/', 'examples/',
   'scripts/stockpilot-smoke.mjs',
   'test/fixtures/fake-mobilewright-driver.mjs', 'test/fixtures/webview-host.mjs',

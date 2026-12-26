@@ -1,6 +1,9 @@
 // Plain sentences for recorded steps: "Tap [Search]", "Check [Total] has text "5"". No DOM and no device here.
 import { conditionText } from './logic-tools.js';
 
+/** Can this step be "Skip if not shown"? It needs a tap, and an element to look for. The same rule is in src/model/recording.ts. */
+export const canBeOptional = (st) => ['tap', 'longpress', 'doubletap'].includes(st.type) && !!st.target?.parts && st.target.kind !== 'coordinate' && st.mode !== 'coord' && !st.visualTarget;
+
 const KEYS = { BACK: 'Back', HOME: 'Home', ENTER: 'Enter', APP_SWITCH: 'App switch' };
 const quote = (x) => `“${x ?? ''}”`;
 const seconds = (ms) => `${Math.round((ms || 0) / 100) / 10} s`;
@@ -12,6 +15,7 @@ const typed = (st) => (st.secretEnv ? '••••' : quote(st.args?.text));
  * tone: '' for actions, 'check', 'logic' or 'fail'.
  */
 export function stepText(st) {
+  if (st.optional && canBeOptional(st)) { const t = stepText({ ...st, optional: false }); return { ...t, tail: [t.tail, 'if it is shown'].filter(Boolean).join(' ') }; }
   const a = st.args || {}, title = st.title || '';
   const say = (verb, target = '', tail = '', tone = '') => ({ verb, target, tail, tone });
   switch (st.type) {

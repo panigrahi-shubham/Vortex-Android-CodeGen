@@ -136,6 +136,8 @@
   .dlg { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; overflow: auto; max-height: 86vh; }
   .dlg-hd { display: flex; align-items: center; gap: 10px; } .dlg-hd h2 { flex: 1; margin: 0; font-size: 16px; }
   .mut { color: var(--mut); }
+  .better { display: grid; gap: 8px; justify-items: start; } .better ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; width: 100%; }
+  .better li { display: grid; gap: 4px; justify-items: start; } .better li code { overflow-wrap: anywhere; } .better details ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
   .kv { display: grid; grid-template-columns: 150px 1fr; gap: 4px 12px; }
   .kv dt { color: var(--mut); } .kv dd { margin: 0; word-break: break-word; }
   .steps-report { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-family: Consolas, monospace; font-size: 12px; }
@@ -508,7 +510,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 import { setupScenarioEditor } from '/scenario-editor.js';
 import { editStep, duplicateStep, hitCandidates, ambiguousHit, reviewRecording, safeDraft } from '/recording-tools.js';
 import { isControl, OPENS, CONDITIONAL, blockDepths, blockEnd, blockStart, branches, canMove, conditionChoices, insertBlock, insideLoop, moveStep, openBlocks, parseRange, removeStep, unwrapBlock } from '/logic-tools.js';
-import { stepText, stepSentence, controlKind } from '/step-text.js';
+import { stepText, stepSentence, controlKind, canBeOptional } from '/step-text.js';
 import { learn, predictNext, signature } from '/next-step.js';
 import { findEditableInput } from '/input-controls.js';
 import { setupWebviewPanel } from '/webview-panel.js';
@@ -1129,14 +1131,46 @@ function sentenceHtml(st, i) {
     (st.visualTarget ? '<span class="mut">by picture</span>' : st.mode === 'coord' ? '<span class="mut">by position</span>' : '') + (st.context === 'WEBVIEW' ? '<span class="ctx web">web page</span>' : '') +
     (extra ? `<span class="mut">then ${extra} check${extra === 1 ? '' : 's'}</span>` : '');
 }
+// ---------- suggest a better locator: nothing changes until "Use this" ----------
+const better = new WeakMap(); // step -> { busy } or the last answer
+function betterHtml(st, i) {
+  if (!st.target || isControl(st) || st.args?.assertion === 'count') return '';
+  const b = better.get(st) || {};
+  if (b.busy) return '<div class="better" role="status">Looking for a better locator… <button data-better-stop="1">Cancel</button></div>';
+  const list = (b.locators || []).map((l, k) => `<li><code>${esc(l.code.replace(/^(?:screen|web)\./, ''))}</code><span class="mut">Strength ${l.score} of 100. ${esc(l.reason)}${l.source === 'rules' ? '' : ` Suggested by ${esc(l.source)}.`} Tested on the phone: matches only this control.</span>` +
+    (JSON.stringify(l.target.parts) === JSON.stringify(st.target.parts) ? '<b>In use</b>' : `<button data-better-use="${i}" data-k="${k}">Use this</button>`) + '</li>').join('');
+  return `<div class="better"><button data-better="${i}">Suggest better locator</button>${b.error || b.warning ? `<div class="warn">${esc(b.error || b.warning)}</div>` : ''}${list && `<ol>${list}</ol>`}` +
+    (b.notes?.length ? `<details><summary>What was tried</summary><ul>${b.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></details>` : '') + '</div>';
+}
+async function findBetter(st) {
+  better.set(st, { busy: true }); renderSteps();
+  const typed = [...steps.map((s) => s.args?.text), ...(scenarios || []).flatMap((row) => Object.values(row.values))].filter((v) => typeof v === 'string');
+  const r = await call('/api/locators/suggest', { step: st, typed }).catch(() => ({ ok: false, data: {} }));
+  better.set(st, r.ok ? r.data : { error: r.data.error || 'The recorder did not answer. Try again.' }); renderSteps();
+}
+function useBetter(i, k) {
+  const st = steps[i], answer = better.get(st), l = answer.locators[k];
+  change(() => {
+    const next = editStep(steps, i, { parts: l.target.parts });
+    next[i].target = l.target;
+    if (next[i].mode === 'coord') next[i].mode = 'name';
+    better.set(next[i], answer);
+    if (openMore.has(st)) openMore.add(next[i]);
+    if (newestStep === st) newestStep = next[i];
+    steps = next;
+  });
+  toast('Locator changed. Undo brings the old one back.');
+}
 function moreHtml(st, i) {
   const T = st.target, web = st.context === 'WEBVIEW', opener = OPENS.has(st.type), out = [];
   const b = (attrs, label, off = false) => `<button ${attrs} ${off ? 'disabled' : ''}>${label}</button>`;
   if (T?.expr) out.push(`<div class="expr">${esc(T.expr)}${web && T.parts?.frames ? ' in iframe ' + esc(T.parts.frames.join(' > ')) : ''}</div>`);
+  out.push(betterHtml(st, i));
   if (st !== newestStep && st.sugg?.length) out.push(`<div class="pre">${suggestions(st, i)}</div>`);
   const isTap = st.type === 'tap' && T && T.kind !== 'coordinate' && !web;
   if (isTap) out.push(`<label>Tap it <select data-style="${i}">${[['name', 'by name'], ['both', 'by name, else by position'], ['coord', 'by position']].map(([v, l]) => `<option value="${v}" ${(st.mode || 'both') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`);
   if (['tap', 'longpress', 'doubletap', 'type'].includes(st.type) && T && T.kind !== 'coordinate' && (!isTap || (st.mode || 'both') === 'name')) out.push(`<div class="pre"><label><input type="checkbox" data-pre="${i}" ${st.pre !== false ? 'checked' : ''}> Check that it is visible first</label></div>`);
+  if (canBeOptional(st)) out.push(`<div class="pre"><label title="For popups, permission questions and offers that do not always appear. The test waits up to 3 seconds (longer after a slow screen), then goes on without this step."><input type="checkbox" data-optional="${i}" ${st.optional ? 'checked' : ''}> Skip if not shown (popups)</label></div>`);
   if (st.type === 'type_focused' || st.type === 'type' && T && T.kind !== 'coordinate') out.push(`<div class="pre"><label><input type="checkbox" data-sens="${i}" ${st.secretEnv ? 'checked' : ''}> Secret text (password, code): never saved</label>${st.secretEnv ? `<div class="pg">The test reads it from <input class="secret-env" data-env="${i}" value="${esc(st.secretEnv)}"></div>` : ''}</div>`);
   if (st.asset && T?.kind === 'coordinate' && !web) out.push(`<div class="pre"><button data-vfind="${i}" title="Look for the recorded picture on the current screen">Find it on the screen</button>${st.visual ? ` <span class="${st.visual.found ? 'ok' : 'warn'}">${esc(st.visual.text)}</span>${!st.visualTarget && st.visual.found && (st.visual.x !== st.x || st.visual.y !== st.y) ? ` <button data-vuse="${i}">Use (${st.visual.x}, ${st.visual.y})</button>` : ''}` : ''}</div>`);
   if (!isControl(st)) { const scr = st.screen || { name: 'App', activity: null }; out.push(`<div class="pg" title="${esc(scr.activity || 'activity unknown')}">Screen name <input data-page="${i}" value="${esc(scr.name)}">${st.screenAfter && st.screenAfter.name !== scr.name ? ' then ' + esc(st.screenAfter.name) : ''}</div>`); }
@@ -1267,6 +1301,9 @@ $('#steps').addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset, has = (k) => d[k] !== undefined, i = Number(Object.values(d)[0]);
   if (has('guess')) return takeGuess(i);
+  if (has('better')) return findBetter(steps[i]);
+  if (has('betterStop')) { b.disabled = true; return call('/api/locators/cancel', {}); }
+  if (has('betterUse')) return useBetter(i, Number(d.k));
   if (has('edit')) return openStepEditor(i);
   if (has('at')) { at = i; renderSteps(); return revealMarker(); }
   if (has('more')) { if (openMore.has(steps[i])) openMore.delete(steps[i]); else openMore.add(steps[i]); return renderSteps(); }
@@ -1332,6 +1369,7 @@ $('#steps').addEventListener('change', (e) => { let secret = false; change(() =>
     steps[i].args = { ...steps[i].args, ms: Math.round(v * 1000) };
   } else if (has('style')) steps[i].mode = el.value;
   else if (has('pre')) steps[i].pre = el.checked;
+  else if (has('optional')) steps[i].optional = el.checked;
   else if (has('sg')) { const [k, j] = d.sg.split(':').map(Number); steps[k].sugg[j].on = el.checked; }
   else return false;
 });

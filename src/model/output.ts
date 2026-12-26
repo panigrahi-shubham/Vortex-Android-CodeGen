@@ -34,6 +34,7 @@ export class GenerationError extends Error {
 }
 
 export function describeEvent(e: RecordedEvent): string {
+  if (e.optional) return `${describeEvent({ ...e, optional: false })}, if it is shown`;
   const t = e.title ? ` "${e.title}"` : '';
   const a = e.action;
   switch (a.type) {

@@ -58,6 +58,8 @@ export function mwLocator(parts: LocatorParts | null | undefined, pkg: string, r
 
 /** Screens that took longer than this while recording get more than MobileWright's default 5 s wait. */
 const SLOW_SETTLE_MS = 3000;
+/** How long a step marked "Skip if not shown" waits for its element. */
+const OPTIONAL_WAIT_MS = 3000;
 
 /**
  * Upper limit for waits that follow a slow screen: three times the recorded time, from 10 to 30 s; 0 = runner default.
@@ -203,9 +205,18 @@ function webEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
 }
 
 function eventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
-  const lines = e.context === 'WEBVIEW' ? webEventLines(e, ctx, S) : nativeEventLines(e, ctx, S);
-  ctx.wait = nextWait(e, ctx.wait);
-  return lines;
+  const emit = (x: RecordedEvent) => (x.context === 'WEBVIEW' ? webEventLines(x, ctx, S) : nativeEventLines(x, ctx, S));
+  const L = e.optional && (e.context === 'WEBVIEW' ? S.webLoc : S.loc)(e.screen.name, e.target?.parts, e.title);
+  if (!L || 'error' in L) {
+    const lines = emit(e); // reports a locator error itself
+    ctx.wait = nextWait(e, ctx.wait);
+    return lines;
+  }
+  // "Skip if not shown": the test just looked for the element, so it is not checked a second time
+  const wait = Math.max(OPTIONAL_WAIT_MS, ctx.wait);
+  const [note, ...rest] = emit({ ...e, preCheck: false }).flatMap((l) => l.split('\n'));
+  ctx.wait = Math.max(ctx.wait, slowWait(e.observations.settleMs)); // a skipped step waited for nothing
+  return [note, `if (await ${L.code}.isVisible({ timeout: ${wait / 1000}_000 })) {`, ...rest.map((l) => (l ? '  ' + l : l)), '}'];
 }
 
 function nativeEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {

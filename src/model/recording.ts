@@ -24,6 +24,8 @@ export const CONTROL_TYPES: ControlType[] = ['if', 'else_if', 'else', 'end', 're
 export const CONDITION_TYPES: ControlType[] = ['if', 'else_if', 'repeat_while'];
 export const isControl = (type: string): type is ControlType => (CONTROL_TYPES as string[]).includes(type);
 export const ACTION_TYPES: ActionType[] = ['tap', 'longpress', 'doubletap', 'swipe', 'type', 'type_focused', 'adb_command', 'scroll_to', 'press', 'wait_visible', 'wait_hidden', 'sleep', 'assert', 'clear', 'hide_keyboard', 'launch_app', 'close_app', 'deep_link', 'wait_enabled', 'check_activity', 'checkpoint', ...CONTROL_TYPES];
+/** Can this step be "Skip if not shown"? It needs a tap, and an element to look for. */
+export const canBeOptional = (st: UiStep): boolean => ['tap', 'longpress', 'doubletap'].includes(st.type) && !!st.target?.parts && st.target.kind !== 'coordinate' && st.mode !== 'coord' && !st.visualTarget;
 /** Steps that act on an element and therefore need a locator. */
 export const NEEDS_TARGET: ActionType[] = ['tap', 'longpress', 'doubletap', 'type', 'scroll_to', 'wait_visible', 'wait_hidden', 'assert', 'clear', 'wait_enabled', 'if', 'else_if', 'repeat_while'];
 /** Limits that keep a recorded loop from running for ever. */
@@ -140,6 +142,8 @@ export interface RecordedEvent {
   tapStyle: 'both' | 'name' | 'coord';
   /** Check that the element is visible before acting. */
   preCheck: boolean;
+  /** "Skip if not shown": for popups that do not always appear. Only for taps on an element with a locator. */
+  optional?: boolean;
   /** Typed input. Secret values are never stored: only the environment variable that supplies them. */
   scenarioKey?: string;
   input: { text?: string; secretEnv?: string; dataKey?: string } | null;
@@ -205,6 +209,7 @@ export interface UiStep {
   x?: number;
   y?: number;
   pre?: boolean;
+  optional?: boolean;
   mode?: 'both' | 'name' | 'coord';
   args?: Record<string, unknown>;
   sugg?: { assertion: string; expected?: string | number; parts?: LocatorParts; kind?: string; title?: string; reason?: string; on?: boolean }[];
@@ -305,6 +310,7 @@ export function fromUiSteps(steps: UiStep[], meta: RecordingMeta): Recording {
       position: Number.isFinite(st.x) && Number.isFinite(st.y) ? { x: st.x!, y: st.y! } : null,
       tapStyle: st.context === 'WEBVIEW' ? 'name' : st.mode ?? (t?.kind === 'coordinate' ? 'coord' : 'both'),
       preCheck: st.pre !== false,
+      ...(st.optional && canBeOptional(st) ? { optional: true } : {}),
       input: ['type','type_focused'].includes(st.type)||st.type==='adb_command'&&secretEnv ? (secretEnv ? { secretEnv, ...(st.dataKey ? { dataKey: st.dataKey } : {}) } : { text: String(a.text ?? ''), ...(st.dataKey ? { dataKey: st.dataKey } : {}) }) : null,
       check: st.type === 'assert' || (CONDITION_TYPES as string[]).includes(st.type) ? { kind: String(a.assertion) as AssertionKind, ...(a.expected !== undefined ? { expected: a.expected as string | number } : {}) } : null,
       post: accepted.map((s) => toAssertion(s, 'suggested')),
@@ -450,6 +456,7 @@ export function toUiSteps(rec: Recording): UiStep[] {
       target: e.target ? { kind: e.target.kind, expr: null, parts: e.target.parts ?? undefined, quality: e.target.quality, warnings: e.target.warnings, viaAncestor: e.target.viaAncestor, evidence: e.target.evidence ?? undefined } : null,
       ...(e.position ? { x: e.position.x, y: e.position.y } : {}),
       pre: e.preCheck,
+      ...(e.optional ? { optional: true } : {}),
       mode: e.tapStyle,
       args,
       sugg,

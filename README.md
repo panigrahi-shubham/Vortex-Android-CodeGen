@@ -195,6 +195,35 @@ Vortex suggests only controls that are on the screen now and checks that are tru
 
 This uses fixed rules and counts, not an AI service, and your tests stay on your computer. Turn it off in **Test settings → Suggest the next step**.
 
+### Skip if not shown
+
+For a popup, a permission question or an offer that does not always appear. Open **···** on the tap that closes it and tick **Skip if not shown**. The test waits up to 3 seconds for the control, or 10 to 30 seconds right after a screen that was slow while recording. If it appears, the step runs; if not, the test goes on without it. Checks added to that step are skipped with it. It works for steps that use a locator, not for a position on the screen. Do not use it for a control that must be there, because the test would no longer notice that it is missing.
+
+### Suggest better locator
+
+Open **···** on a step, then **Suggest better locator**. Vortex shows up to three locators, best first, with a reason for each. Nothing changes until you choose **Use this**; **Undo** takes it back.
+
+1. Vortex tries its own rules first. If one gives a steady locator, that is the answer and no AI is asked.
+2. If not, and AI help is on, it asks Groq, then Claude Code, then Codex, and skips any that is not set up.
+3. It tests every suggestion on the live screen. A suggestion counts only if it matches exactly one control, the one you recorded. Generated names and long position chains are refused. **What was tried** lists what was refused and why.
+4. If nothing better is found, your locator stays and Vortex says so.
+
+The phone must show the screen of that step. If it has changed so much that Vortex cannot be certain which one you recorded, it asks you to go back or record the step again.
+
+**What to expect on Android.** With a release build, Vortex sees only what Android tells screen readers: an ID, a description and a text. When none of them is unique, no AI can find a locator either, so Vortex says so and asks nobody. The fix is an ID from the developers. For a web page inside the app, a debug build gives much more to work with: record the step through **More → Web page inside the app**.
+
+**Turn on AI help.** It is off by default. Copy `.env.example` to `.env` in the Vortex folder and set `VORTEX_LOCATOR_AI=on`.
+
+| Setting | Meaning |
+| --- | --- |
+| `VORTEX_LOCATOR_AI` | `on` or `off` (default) |
+| `VORTEX_LOCATOR_AI_ORDER` | who is asked, in order; default `groq,claude,codex` |
+| `GROQ_API_KEY`, `GROQ_MODEL` | needed for Groq only |
+
+Claude Code and Codex use the login you already have on this computer.
+
+**What is sent.** Only the recorded control, its parent and up to six neighbours, at most 6,000 characters. Phone numbers, emails, codes, tokens, web address queries and everything you typed while recording (from 3 characters) are hidden first. What a field contains is never read. Other text near the control, such as a name or a price, is sent, so keep AI help off for confidential apps. The programs run in an empty folder without tools, and stop after 60 seconds or when you press **Cancel**.
+
 ### If and repeat
 
 Add decisions and loops without writing code. Purple steps are logic, and the steps inside a block are indented. Every block is closed for you, and deleting or moving one keeps it whole.

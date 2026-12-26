@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Skip if not shown** for popups: tick it on a tap, and the test waits up to 3 seconds for the control, then goes on without the step.
+- **Suggest better locator** for one step: up to three locators, each tested on the phone. Vortex's own rules come first. AI help (Groq, Claude Code or Codex) is off by default and set in `.env`; see [the README](README.md#suggest-better-locator).
 - Say why a test failed using the phone's own log: app crashes, an app that stopped responding, a permission popup, the home screen or another app in front. **Copy bug report** copies the steps, expected and actual result, crash lines and device details.
 - Save a screenshot of the failing step. Reports had none with the current MobileWright, and its own screenshot is taken after the test has closed the app. Save an existing test again to get this.
 - Suggest the next step while recording: up to three likely steps, learned from the saved tests of the same app and read from the current screen. Choose one with a click or the **1**, **2** and **3** keys. It works offline and can be turned off in **Test settings**.
