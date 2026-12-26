@@ -106,6 +106,8 @@
   #addRow { display: flex; flex-wrap: wrap; gap: 8px; } #btnUndo { margin-left: auto; border-color: transparent; font-weight: 600; }
   #blockForm { border: 1px solid #cdc2ef; background: #efeafd; border-radius: 8px; padding: 14px; }
   #recordingReview { font-size: 15px; border-radius: 8px; background: #fff4dc; padding: 8px 14px; } #recordingReview summary { cursor: pointer; font-weight: 600; } #recordingReview p { margin: 6px 0; }
+  #recordingReview p { display: flex; gap: 6px 10px; align-items: center; } #recordingReview p span { flex: 1; min-width: 0; } #recordingReview button { flex: none; min-height: 34px; }
+  .step.failed { border-color: var(--bad); box-shadow: inset 4px 0 0 var(--bad); }
   #testSettings { border-top: 1px solid var(--line); margin-top: auto; font-size: 15px; } #testSettings > summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
   #testSettings .grid2 { padding: 4px 0 12px; } #testSettings .grid2 label { color: var(--txt); font-weight: 500; gap: 5px; }
   /* menus made of real buttons */
@@ -1195,8 +1197,9 @@ function rowHtml(st, i, depth) {
     return `<div class="step end" id="step-${i}"${pad}><div class="line"><span class="no">${i + 1}</span><span class="say">${start < 0 ? 'End without a block' : steps[start].type === 'if' ? 'End of If' : 'End of repeat'}</span><i></i>${tools('Add new steps after this block', start < 0 ? del : '')}</div></div>`;
   }
   const T = st.target, tone = stepText(st).tone, open = openMore.has(st);
-  const notes = [T?.kind === 'coordinate' && T.warnings?.[0], st.noChange && 'The screen did not change after this step. Check that it reached the right control.', st.comment].filter(Boolean);
-  return `<div class="step ${tone}" id="step-${i}"${pad}><div class="line"><span class="no">${i + 1}</span><span class="say">${sentenceHtml(st, i)}</span>` +
+  const failed = failedSteps.has(st);
+  const notes = [failed && 'Failed in the last run.', T?.kind === 'coordinate' && T.warnings?.[0], st.noChange && 'The screen did not change after this step. Check that it reached the right control.', st.comment].filter(Boolean);
+  return `<div class="step ${tone}${failed ? ' failed' : ''}" id="step-${i}"${pad}><div class="line"><span class="no">${i + 1}</span><span class="say">${sentenceHtml(st, i)}</span>` +
     tools(OPENS.has(st.type) || ['else', 'else_if'].includes(st.type) ? 'Add new steps inside' : 'Add new steps below', `<button data-more="${i}" aria-expanded="${open}" title="More" aria-label="More for step ${i + 1}">${ICON.more}</button>${del}`) + '</div>' +
     `<div class="notes warn">${notes.map(esc).join('<br>')}</div>` + (st === newestStep && st.sugg?.length ? `<div class="sugg">${suggestions(st, i)}</div>` : '') + (open ? `<div class="more">${moreHtml(st, i)}</div>` : '') + '</div>';
 }
@@ -1219,8 +1222,45 @@ function renderSteps(savedToFile = false) {
 function renderReview(){
   const panel=$('#recordingReview'), issues=reviewRecording(stepPayload());
   panel.hidden=!issues.length;
-  panel.innerHTML=`<summary>Things to check (${issues.length})</summary>`+issues.map(x=>`<p>Step ${x.step}: ${esc(x.message)}</p>`).join('');
+  panel.innerHTML=`<summary>Things to check (${issues.length})</summary>`+issues.map(x=>`<p><span>Step ${x.step}: ${esc(x.message)}</span>${x.fix==='optional'?`<button data-skip="${x.step-1}">Skip if not shown</button>`:''}<button data-goto="${x.step-1}">Go to step</button></p>`).join('');
 }
+$('#recordingReview').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.goto !== undefined) return showStep(Number(b.dataset.goto));
+  if (busy) return;
+  const i = Number(b.dataset.skip);
+  change(() => { const st = { ...steps[i], optional: true }; if (openMore.has(steps[i])) openMore.add(st); if (newestStep === steps[i]) newestStep = st; steps = steps.with(i, st); });
+  toast('Done. The test goes on if the popup does not appear.');
+});
+function showStep(i) {
+  setView('steps');
+  const row = document.getElementById('step-' + i);
+  row?.scrollIntoView({ block: 'center' });
+  row?.querySelector('[data-more]')?.focus({ preventScroll: true });
+}
+// ---------- from a failed run back to the step ----------
+let failedSteps = new WeakSet();
+/** Opens the step that failed. `label` is the numbered comment of the test. A test that changed since the run matches nothing, and nothing is claimed. */
+async function fixStep(id, label) {
+  const [module, cs] = id.split('/');
+  const r = await call('/api/project/recording?module=' + encodeURIComponent(module) + '&case=' + encodeURIComponent(cs));
+  if (!r.ok) return toast(r.data.error || 'The saved test could not be read.', true);
+  const n = r.data.labels.findIndex((l) => label === l || label === l + ' (web)');
+  if (n < 0) return toast('This test was changed after the run, so the step is not there any more. Run it again.', true);
+  const isOpen = () => savedSig !== null && lastSaved && lastSaved.module + '/' + lastSaved.case === id;
+  if (!isOpen()) { await openCase(module, cs); if (!isOpen()) return; }
+  // the open list can have changes that are not saved yet
+  const wanted = stepSentence(r.data.steps[n]), same = (st) => !!st && stepSentence(st) === wanted;
+  const matches = steps.filter(same);
+  const i = same(steps[n]) ? n : matches.length === 1 ? steps.indexOf(matches[0]) : -1;
+  if (i < 0) return toast('You changed this step after the run. Save the test and run it again.');
+  for (const dlg of ['#runDlg', '#repDlg']) if ($(dlg).open) $(dlg).close();
+  failedSteps = new WeakSet([steps[i]]);
+  openMore.add(steps[i]);
+  renderSteps();
+  showStep(i);
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-fixcase]'); if (b) fixStep(b.dataset.fixcase, b.dataset.fixlabel); });
 // ---------- the likely next steps ----------
 // Guesses come from the saved tests of this app and from the screen. They stay on this computer, and nothing happens until one is chosen.
 let guesses = [], flows = [], flowModel = learn(), flowsPkg = null, guessing = true;
@@ -1900,16 +1940,17 @@ function outcomesHtml(outcomes) {
 }
 function runResult(d) {
   const x = d.result;
+  if (x.status === 'passed' && steps.some((st) => failedSteps.has(st))) { failedSteps = new WeakSet(); renderSteps(); }
   const shots = (x.artifacts || []).filter((a) => a.type === 'screenshot').map((a) => `<a href="/api/runs/${d.id}/artifact?file=${encodeURIComponent(a.file)}" target="_blank"><img src="/api/runs/${d.id}/artifact?file=${encodeURIComponent(a.file)}" alt="screenshot at failure"></a>`).join('');
   $('#rResult').innerHTML = `<div class="note ${['passed', 'skipped'].includes(x.status) ? '' : 'err'}"><div><span class="stat ${x.status}">${esc(x.status.toUpperCase())}</span> ${esc(x.summary)} <span class="mut">(${fmtMs(x.durationMs)}${x.exitCode !== null ? ', exit code ' + x.exitCode : ''}${x.category ? ', ' + esc(x.category) : ''})</span></div>` +
-    outcomesHtml(x.outcomes) + x.failed.map((f, i) => `<div style="margin-top:6px"><b>${esc(f.test)}</b>${f.step ? ' · failed at step <b>' + esc(f.step) + '</b>' : ''}<br><span class="warn">${esc(f.message)}</span>` + diagHtml(f.diagnosis) + bugButton(d.id, i) + '</div>').join('') +
+    outcomesHtml(x.outcomes) + x.failed.map((f, i) => `<div style="margin-top:6px"><b>${esc(f.test)}</b>${f.step ? ' · failed at step <b>' + esc(f.step) + '</b>' : ''}<br><span class="warn">${esc(f.message)}</span>` + diagHtml(f.diagnosis) + bugButton(d.id, i, f) + '</div>').join('') +
     (shots ? `<div class="shots">${shots}</div>` : '') +
     `<div class="row" style="margin-top:8px"><button data-openrep="${esc(d.id)}">Open report</button><a href="/api/reports/${encodeURIComponent(d.id)}/export.html">Download HTML report</a></div>` +
     (x.simulated ? '<div class="warn" style="margin-top:6px">Simulated device (mock mode): this result says nothing about a real phone.</div>' : '') +
     '<details style="margin-top:6px"><summary>Cleanup</summary>' + stepsHtml(x.cleanup) + '</details>' +
     `<div class="mut" style="margin-top:4px">Report folder: ${esc(d.dir)}</div></div>`;
 }
-const bugButton = (id, i) => `<div style="margin-top:6px"><button data-bug="${esc(id)}" data-bugn="${i}">Copy bug report</button></div>`;
+const bugButton = (id, i, f) => `<div class="row" style="margin-top:6px">${f.case && f.step ? `<button class="primary" data-fixcase="${esc(f.case)}" data-fixlabel="${esc(f.step)}">Fix this step</button>` : ''}<button data-bug="${esc(id)}" data-bugn="${i}">Copy bug report</button></div>`;
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-bug]');
   if (!b) return;
@@ -1956,7 +1997,7 @@ async function repShow(id) {
     ['Session startup', x.sessionStartupMs != null ? fmtMs(x.sessionStartupMs) : 'not measured'], ['Retry', m.retry ? `attempt ${m.retry.attempt} of ${m.retry.of}` + (d.retryNext ? ' (retried as ' + d.retryNext + ')' : '') : 'none']];
   $('#repDetail').innerHTML = `<div class="row" style="margin-bottom:6px"><b style="flex:1">${esc(m.label || x.label || id)}</b><a href="/api/reports/${encodeURIComponent(id)}/export.html">Export HTML</a> · <a href="/api/reports/${encodeURIComponent(id)}/export.json">Export JSON</a></div>` +
     '<dl class="kv">' + kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('') + '</dl>' +
-    outcomesHtml(x.outcomes) + (x.failed || []).map((ff, i) => `<div style="margin-top:8px"><b>${esc(ff.test)}</b>${ff.step ? ' · failed at step <b>' + esc(ff.step) + '</b>' : ''}<br><span class="warn">${esc(ff.message)}</span>${diagHtml(ff.diagnosis)}${bugButton(id, i)}<details><summary>Error details</summary><pre class="log">${esc(ff.details)}</pre></details></div>`).join('') +
+    outcomesHtml(x.outcomes) + (x.failed || []).map((ff, i) => `<div style="margin-top:8px"><b>${esc(ff.test)}</b>${ff.step ? ' · failed at step <b>' + esc(ff.step) + '</b>' : ''}<br><span class="warn">${esc(ff.message)}</span>${diagHtml(ff.diagnosis)}${bugButton(id, i, ff)}<details><summary>Error details</summary><pre class="log">${esc(ff.details)}</pre></details></div>`).join('') +
     (arts.some((a) => a.type === 'screenshot' || a.type === 'checkpoint') ? '<div class="shots">' + arts.filter((a) => a.type === 'screenshot' || a.type === 'checkpoint').map((a) => `<a href="${f(a.file)}" target="_blank" title="${esc(a.test || a.file)}"><img src="${f(a.file)}" alt="${esc(a.type)}"></a>`).join('') + '</div>' : '') +
     arts.filter((a) => a.type === 'page-source' || a.type === 'dom').map((a) => `<div><a href="${f(a.file)}" target="_blank">${a.type === 'dom' ? 'WebView DOM at failure' : 'Native hierarchy at failure'} (${esc(a.file)})</a></div>`).join('') +
     `<details style="margin-top:6px"><summary>Log</summary><pre class="log">${esc(d.log)}</pre></details><div class="mut" style="margin-top:4px">Folder: ${esc(d.dir)}</div>`;

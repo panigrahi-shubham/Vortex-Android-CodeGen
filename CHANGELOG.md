@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix this step** after a failed run, and in Results: opens the saved test at the step that failed and marks it.
+- **Things to check** has a **Go to step** button, finds popups and permission questions (with **Skip if not shown** as one click), and says when a test has no checks.
 - **Skip if not shown** for popups: tick it on a tap, and the test waits up to 3 seconds for the control, then goes on without the step.
 - **Suggest better locator** for one step: up to three locators, each tested on the phone. Vortex's own rules come first. AI help (Groq, Claude Code or Codex) is off by default and set in `.env`; see [the README](README.md#suggest-better-locator).
 - Say why a test failed using the phone's own log: app crashes, an app that stopped responding, a permission popup, the home screen or another app in front. **Copy bug report** copies the steps, expected and actual result, crash lines and device details.

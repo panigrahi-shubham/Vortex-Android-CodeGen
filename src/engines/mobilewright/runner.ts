@@ -223,6 +223,14 @@ export function parseReport(r: PwReport, files: string[] = []) {
   return { attachments, outcomes, passed: st.expected, flaky: st.flaky, failedCount: st.unexpected, skipped: st.skipped, total: st.expected + st.flaky + st.unexpected + st.skipped, failed, errors: (r.errors ?? []).map((e) => ansi(e.message ?? '').trim()).filter(Boolean) };
 }
 
+/** "module/case" of a failed test file, so that the page can open its recording. Null for files outside a saved case. */
+export function caseOf(testsDir: string, files: string[], testFile: string): string | null {
+  const wanted = testFile.replaceAll('\\', '/');
+  const file = files.find((f) => f.replaceAll('\\', '/').endsWith('/' + wanted));
+  const parts = file ? path.relative(testsDir, file).split(path.sep) : [];
+  return parts.length > 2 && parts[0] !== '..' ? `${parts[0]}/${parts[1]}` : null;
+}
+
 /** The "// N. ..." step for a failure: the first stack frame that points into one of the run's test files. */
 export function failedStepTs(files: string[], stack: string): string | null {
   return stepsUntilFailure(files, stack).at(-1) ?? null;
@@ -256,7 +264,7 @@ export interface MwRunResult {
   signal: string | null;
   tests: { total: number; passed: number; flaky?: number; failed: number; skipped: number } | null;
   outcomes?: TestOutcome[];
-  failed: { test: string; message: string; step: string | null; /** recorded steps up to the failing one */ steps?: string[]; details: string; diagnosis?: FailureDiagnosis }[];
+  failed: { test: string; message: string; step: string | null; /** recorded steps up to the failing one */ steps?: string[]; /** saved case of the test, as module/case */ case?: string | null; details: string; diagnosis?: FailureDiagnosis }[];
   artifacts: { type: string; file?: string; test?: string }[];
   sessionStartupMs?: number | null;
   cleanup: { step: string; ok: boolean; detail: string }[];
@@ -270,6 +278,7 @@ interface Run {
   id: string;
   /** false: kept out of the run history (benchmark iterations) */
   record: boolean;
+  testsDir: string;
   files: string[];
   label: string;
   dir: string;
@@ -348,7 +357,7 @@ export class MobilewrightRunner {
 
     let resolveDone!: (r: MwRunResult) => void;
     const run: Run = {
-      id, record: o.record !== false, files, label, dir, serial: o.serial, status: 'starting', output: '', outputOffset: 0, child: null,
+      id, record: o.record !== false, testsDir: path.resolve(o.testsDir), files, label, dir, serial: o.serial, status: 'starting', output: '', outputOffset: 0, child: null,
       cancelRequested: false, timedOut: false, result: null, simulated, failedAt: [],
       done: new Promise<MwRunResult>((r) => (resolveDone = r)),
     };
@@ -479,7 +488,7 @@ export class MobilewrightRunner {
     } catch {
       report = null;
     }
-    const failed = (report?.failed ?? []).map((f) => ({ test: f.title, message: redact(maskSecrets(f.message.slice(0, 500))), step: failedStepTs(run.files, f.stack), steps: stepsUntilFailure(run.files, f.stack), details: redact(maskSecrets(f.stack.slice(-4000))) }));
+    const failed = (report?.failed ?? []).map((f) => ({ test: f.title, message: redact(maskSecrets(f.message.slice(0, 500))), step: failedStepTs(run.files, f.stack), steps: stepsUntilFailure(run.files, f.stack), case: caseOf(run.testsDir, run.files, f.file), details: redact(maskSecrets(f.stack.slice(-4000))) }));
     run.failedAt = (report?.failed ?? []).map((f) => ({ from: f.startedAt, to: f.startedAt + f.durationMs }));
     let status: RunStatus;
     let category: MwRunResult['category'] = null;

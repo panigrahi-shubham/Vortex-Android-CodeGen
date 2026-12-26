@@ -24,7 +24,7 @@ import { sameProcess } from '../runtime/process-inspector.ts';
 import { BenchmarkRunner, renderBenchHtml } from '../bench/benchmark.ts';
 import { assertPackage } from '../device.js';
 import { detectMobilewright, MobilewrightRunner } from '../engines/mobilewright/runner.ts';
-import { GenerationError, type Framework, type Variant } from '../model/output.ts';
+import { GenerationError, stepLabels, type Framework, type Variant } from '../model/output.ts';
 import { fromUiSteps, RecordingError, slug, type Recording, type UiStep } from '../model/recording.ts';
 import { buildCase, caseDir, listFlows, listProject, ProjectError, readCaseRecording, readManifest, saveCase, type CaseRef, type Mode } from '../project/project.ts';
 
@@ -455,7 +455,8 @@ export async function createVortex(o: VortexOptions) {
       } else if (!POST && p === '/api/project') out = { outDir: ctx.outDir(), ...listProject(ctx.outDir()) };
       else if (!POST && p === '/api/project/flows') out = { flows: listFlows(ctx.outDir(), url.searchParams.get('pkg') || '') };
       else if (!POST && p === '/api/project/recording') {
-        out = readCaseRecording(ctx.outDir(), { module: url.searchParams.get('module') || '', case: url.searchParams.get('case') || '' });
+        const saved = readCaseRecording(ctx.outDir(), { module: url.searchParams.get('module') || '', case: url.searchParams.get('case') || '' });
+        out = { ...saved, labels: stepLabels(saved.recording.events).map((l) => redact(maskSecrets(l))) }; // masked like the step in a run result
       } else if (!POST && p === '/api/mobilewright/env') out = { ...detectMobilewright(ctx.outDir()), simulated: o.mock };
       // ---- runs ----
       else if (POST && p === '/api/runs') {

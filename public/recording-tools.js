@@ -1,5 +1,6 @@
 // Shared, side-effect-free recording edits and review rules. No device commands live here.
 import { validateAdbArgs, adbTimeout } from './adb-tools.js';
+import { canBeOptional } from './step-text.js';
 import { blockEnd, blockProblems, CONDITIONAL, controlPatch, OPENS } from './logic-tools.js';
 const copy = value => structuredClone(value);
 const TYPES = new Set(['id','label','text','type','scoped','css','xpath']);
@@ -77,9 +78,20 @@ export function ambiguousHit(nodes,candidates) {
   const ancestor=(a,b)=>{let n=b;const seen=new Set();while(n&&n.parentId!==null&&!seen.has(n.parentId)){seen.add(n.parentId);if(n.parentId===a.id)return true;n=nodes.find(x=>x.id===n.parentId);}return false;};
   return candidates.slice(1).some(n=>!ancestor(n,selected)&&!ancestor(selected,n)&&(n.text||n.label||/EditText|TextField|Button/i.test(n.type)));
 }
+/** Buttons that answer a cookie banner, an offer or a tip. "Close" and "Allow" alone are left out: they are often part of the test. */
+const POPUP = /^(?:(?:accept|allow|reject|decline|deny)(?: all)?(?: the)? cookies|(?:accept|allow|reject|decline) all|(?:accept|allow|use) (?:only )?(?:necessary|essential)(?: cookies)?(?: only)?|got it|no,? thanks|no,? thank you|not now|maybe later|remind me later|ask me later|skip for now|dismiss|while using the app|only this time|don['’]t allow)[.!]?$/i;
+/** Android's own permission question. Its buttons have fixed IDs in every language. */
+const PERMISSION = /(?:^|:id\/)permission_(?:allow|deny)\w*button$/;
+const CHECKS = new Set(['assert','wait_visible','wait_hidden','wait_enabled','check_activity','if','else_if','repeat_while']);
+const TOUCHES = new Set(['tap','longpress','doubletap','type','type_focused','swipe','press']);
 export function reviewRecording(steps) {
   const issues=[];
+  const checks=s=>CHECKS.has(s.type)||s.post?.length>0||(s.sugg||[]).some(x=>x.on);
+  // one or two steps are a recording that has just begun
+  if(steps.filter(s=>TOUCHES.has(s.type)).length>2&&!steps.some(checks))issues.push({step:steps.length,code:'NO_CHECKS',message:'This test has no checks yet. It goes through the app, but does not notice a wrong result. Tick a suggested check, or add a check on what should be there.'});
   steps.forEach((s,i)=>{
+    const parts=s.target?.parts;
+    if(canBeOptional(s)&&!s.optional&&(POPUP.test(String(s.title||'').trim())||parts?.by==='id'&&PERMISSION.test(parts.value)))issues.push({step:i+1,code:'POPUP',fix:'optional',message:'This looks like a popup that may not appear every time. Then the test would fail here.'});
     if(s.type==='type_focused')issues.push({step:i+1,code:'FOCUSED_INPUT',message:'Quick type appends to the focused input. Verify focus and add a result assertion; OTP values must be fresh for each run.'});
     if(s.type==='adb_command')issues.push({step:i+1,code:'ADB_COMMAND',message:'This step runs the recorded ADB arguments on the selected device. Add an assertion for the intended result.'});
     const coordinate=s.target?.kind==='coordinate'||s.mode==='coord';

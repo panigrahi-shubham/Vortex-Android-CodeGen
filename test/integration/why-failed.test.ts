@@ -137,6 +137,28 @@ test('the page shows the reason and copies the report, after a run and from the 
     assert.match(text, /^Title: Expected 99 elements, found \d+ - /);
     const id = await page.locator('#rResult [data-bug]').getAttribute('data-bug');
     assert.equal(fs.readFileSync(path.join((await srv.api(`/api/reports/${id}`)).body.dir, 'bug-report-1.txt'), 'utf8'), text);
+
+    // straight to the step that failed: the test opens, and the step is marked
+    await page.locator('#rResult [data-fixcase="shop/role"]').click();
+    await page.locator('#steps .step.failed').waitFor();
+    assert.equal(await page.locator('#steps .step.failed').count(), 1);
+    assert.equal(await page.locator('#runDlg').evaluate((d: any) => d.open), false);
+    assert.equal(await page.locator('#step-4').evaluate((s: any) => s.classList.contains('failed')), true, 'step 5 is the one that failed');
+    assert.match(await page.locator('#step-4').innerText(), /Failed in the last run/);
+    assert.ok(await page.locator('#step-4 .more').isVisible(), 'its settings are open');
+    if (process.env.FIX_SHOT) await page.screenshot({ path: process.env.FIX_SHOT });
+    // an older run points at its step as well; a step that is gone is not guessed
+    await page.locator('#step-4 [data-del]').click();
+    await page.locator('#btnReports').click();
+    await page.locator('#repList .rr', { hasText: 'crashed run' }).click();
+    await page.locator('#repDetail [data-fixcase]').click();
+    await page.locator('#toast', { hasText: 'You changed this step after the run' }).waitFor();
+    await page.locator('#repDlg').evaluate((d: any) => d.close());
+    await page.locator('#btnUndo').click();
+    await page.locator('#btnReports').click();
+    await page.locator('#repList .rr', { hasText: 'crashed run' }).click();
+    await page.locator('#repDetail [data-fixcase]').click();
+    await page.locator('#step-4.failed').waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

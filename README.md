@@ -94,7 +94,7 @@ The colour behind the phone shows what a click does:
 2. New steps go to the dashed line, **New steps go here**. Press **+** on a step to move the line below it. Press **···** to edit, move, duplicate or add steps above it. **Undo** takes back changes to the step list; it does not undo anything on the phone.
 3. Press **Refresh** after using the phone by hand. Prefer controls with an ID or a label: **How the test finds it** shows the locator, its matches and other choices. Taps by picture or position are under **More ways**.
 4. Name the test and its module, add checks for the important results, then press **Run test**. It saves the test when needed and runs it. **Save** only saves.
-5. Use **Tests** to open or run a saved test, and **Results** to see its report. A failed run says why, including app crashes the phone logged, and **Copy bug report** gives a text ready to send.
+5. Use **Tests** to open or run a saved test, and **Results** to see its report. A failed run says why, including app crashes the phone logged, **Fix this step** opens the test at the step that failed, and **Copy bug report** gives a text ready to send.
 
 **More** under the phone has typing into the focused field, keyboard keys, other click actions (long-press, swipe, scroll to), app start and close, links and screenshots. **More** at the top has devices, the setup check, WebView and ADB. Script format, screen capture, app package and test data are in **Test settings**.
 
@@ -240,7 +240,7 @@ Add decisions and loops without writing code. Purple steps are logic, and the st
 | **Leave the repeat** | Shown under the steps when the dashed line is inside a repeat | Leaves the nearest repeat. Use it inside an If. |
 | **Fail with** | **Add fail message** under the steps | Stops the test with your message, for example under an Otherwise that must not happen. |
 
-To put steps you already have inside a block, tick **Put steps I already have inside** in the form and enter the first and last step. **··· → Edit…** changes the limit, wait time or text. **Things to check** appears above the steps when something needs attention, such as an empty repeat.
+To put steps you already have inside a block, tick **Put steps I already have inside** in the form and enter the first and last step. **··· → Edit…** changes the limit, wait time or text. **Things to check** appears above the steps when something needs attention, such as an empty repeat, a test without checks, or a button that looks like a popup. **Go to step** shows the step.
 
 Logic is exported in Plain and POM. Checks work on app controls, not on WebView page elements. The legacy single-file format does not support logic steps.
 
