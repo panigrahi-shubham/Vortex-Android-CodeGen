@@ -23,7 +23,7 @@ import { bugReports, loadReport, renderHtml, renderJson, reportFile, writeMeta, 
 import { sameProcess } from '../runtime/process-inspector.ts';
 import { BenchmarkRunner, renderBenchHtml } from '../bench/benchmark.ts';
 import { assertPackage } from '../device.js';
-import { detectMobilewright, MobilewrightRunner } from '../engines/mobilewright/runner.ts';
+import { detectMobilewright, MobilewrightRunner, MW_PINNED } from '../engines/mobilewright/runner.ts';
 import { GenerationError, stepLabels, type Framework, type Variant } from '../model/output.ts';
 import { fromUiSteps, RecordingError, slug, type Recording, type UiStep } from '../model/recording.ts';
 import { buildCase, caseDir, listFlows, listProject, ProjectError, readCaseRecording, readManifest, saveCase, type CaseRef, type Mode } from '../project/project.ts';
@@ -245,12 +245,12 @@ export async function createVortex(o: VortexOptions) {
     } catch {
       /* new case */
     }
-    const recording = fromUiSteps(steps, { id, name, module: ref.module, appPackage: String(body.pkg || ctx.pkg()), serial: ctx.serial(), screen: ctx.size(), createdAt, version, scenarios: body.scenarios as Recording['scenarios'] });
+    const recording = fromUiSteps(steps, { id, name, module: ref.module, appPackage: String(body.pkg || ctx.pkg()), serial: ctx.serial(), screen: ctx.size(), createdAt, version, scenarios: body.scenarios as Recording['scenarios'], launchValues: body.launchValues as Recording['app']['launchValues'] });
     return { ref, recording, frameworks, mode, target };
   }
 
   /** Entry files to run for a case, module or the whole project. */
-  function runTargets(outDir: string, engine: Framework, body: Record<string, unknown>): { files: string[]; reportDir: string; label: string; appPackage: string } {
+  function runTargets(outDir: string, engine: Framework, body: Record<string, unknown>): { files: string[]; reportDir: string; label: string; appPackage: string; launchValues: boolean } {
     const scope = String(body.scope ?? 'case');
     const { modules } = listProject(outDir);
     const pick = (c: (typeof modules)[number]['cases'][number]) => {
@@ -265,17 +265,18 @@ export async function createVortex(o: VortexOptions) {
       if (!c) throw new RunError('NOT_SAVED', 404, `No saved case ${ref.module}/${ref.case}.`);
       const files = pick(c);
       if (!files.length) throw new RunError('NO_TESTS', 404, `${ref.module}/${ref.case} has no saved MobileWright test${body.variant ? ` (${String(body.variant)})` : ''}. Save it with that framework selected.`);
-      const appPackage=readCaseRecording(outDir,ref).recording.app.package;assertPackage(appPackage);
-      return { files, reportDir: path.join(caseDir(outDir, ref), 'reports'), appPackage, label: `${ref.module}/${ref.case}${body.variant ? ` (${String(body.variant)})` : ''}` };
+      const app = readCaseRecording(outDir, ref).recording.app, appPackage = app.package; assertPackage(appPackage);
+      return { files, reportDir: path.join(caseDir(outDir, ref), 'reports'), appPackage, launchValues: !!app.launchValues, label: `${ref.module}/${ref.case}${body.variant ? ` (${String(body.variant)})` : ''}` };
     }
     const mods = scope === 'module' ? modules.filter((m) => m.module === String(body.module ?? '')) : scope === 'all' ? modules : [];
     if (scope !== 'module' && scope !== 'all') throw new RunError('BAD_SCOPE', 400, 'scope must be case, module or all.');
     const files = mods.flatMap((m) => m.cases.flatMap(pick));
     if (!files.length) throw new RunError('NO_TESTS', 404, `Nothing to run: no saved MobileWright tests in ${scope === 'module' ? `module "${String(body.module)}"` : 'the project'}.`);
-    const packages=new Set(mods.flatMap(m=>m.cases.filter(c=>pick(c).length).map(c=>readCaseRecording(outDir,{module:c.module,case:c.case}).recording.app.package)));
+    const apps = mods.flatMap((m) => m.cases.filter((c) => pick(c).length).map((c) => readCaseRecording(outDir, { module: c.module, case: c.case }).recording.app));
+    const packages = new Set(apps.map((a) => a.package));
     if(packages.size!==1)throw new RunError('MIXED_APP_BATCH',409,'Run cases for one app package at a time. This batch contains different app targets.');
     const appPackage=[...packages][0];assertPackage(appPackage);
-    return { files, reportDir: path.join(outDir, '.vortex-reports'), appPackage, label: scope === 'module' ? `module ${String(body.module)}` : 'all tests' };
+    return { files, reportDir: path.join(outDir, '.vortex-reports'), appPackage, launchValues: apps.some((a) => a.launchValues), label: scope === 'module' ? `module ${String(body.module)}` : 'all tests' };
   }
 
   function listTests(outDir: string) {
@@ -469,6 +470,10 @@ export async function createVortex(o: VortexOptions) {
         const allowAutomationSwitch = bool('resolveAutomationConflict');
         {
           const t = runTargets(ctx.outDir(), engine, body);
+          // Older runners start the app without the values and say nothing.
+          const runner = t.launchValues ? detectMobilewright(ctx.outDir()).version : null;
+          const [major, minor] = String(runner ?? '').split('.').map(Number);
+          if (runner && (major < 1 || (major === 1 && minor < 5))) throw new RunError('RUNNER_TOO_OLD', 409, `This test starts the app with launch values, which need MobileWright 1.5. The installed runner is ${runner}. Run: npm install -D --save-exact @mobilewright/test@${MW_PINNED}`);
           out = await startTracked(engine, { testsDir: ctx.outDir(), files: t.files, serial: ctx.serial(), appPackage: t.appPackage, timeoutMs, reportDir: t.reportDir, label: t.label, allowAutomationSwitch }, retries);
         }
       } else if (!POST && p === '/api/runs') {

@@ -319,7 +319,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
         </select></label>
       </div>
       <p style="margin:10px 0"><label title="Guessed from your saved tests of this app and from the screen. Nothing leaves this computer."><input type="checkbox" id="guessOn" checked> Suggest the next step</label></p>
-      <div class="row"><button id="btnScenarios">Test data</button><button id="btnClear">Remove all steps</button><span id="saveWhere" class="mut"></span></div>
+      <div class="row"><button id="btnScenarios">Test data</button><button id="btnLaunch" title="Start the app with values such as env=staging">Launch values</button><button id="btnClear">Remove all steps</button><span id="saveWhere" class="mut"></span></div>
       <p class="mut" style="margin:8px 0"><span id="captureTiming"></span> <span id="draftStatus" role="status"></span></p>
     </details>
   </section>
@@ -335,6 +335,17 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
     <div id="scenarioError" class="warn" role="status"></div>
     <div class="row"><button id="scenarioAdd">Add row from recording</button><button id="scenarioApply" class="primary">Apply scenarios</button><button id="scenarioRemove">Remove scenarios</button></div>
   </div>
+</dialog>
+
+<dialog id="launchDlg" aria-labelledby="launchTitle">
+  <form class="dlg" id="launchForm">
+    <div class="dlg-hd"><h2 id="launchTitle">Launch values</h2><button type="button" data-close>Cancel</button></div>
+    <p>Your app gets these each time the test starts it, for example to use a test server. Write one <b>name=value</b> on each line. Ask the developers of the app which names it reads.</p>
+    <textarea id="launchText" rows="5" style="width:100%;font-family:monospace" spellcheck="false" aria-label="Launch values, one name=value per line" placeholder="env=staging"></textarea>
+    <p class="mut">Do not put passwords here. The test file shows these values.</p>
+    <div id="launchError" class="warn" role="status"></div>
+    <div class="row"><button type="submit" class="primary" value="restart">Save and restart the app</button><button type="submit" value="save">Save only</button></div>
+  </form>
 </dialog>
 
 <dialog id="repDlg" class="wide" aria-labelledby="repTitle">
@@ -500,6 +511,8 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
       <li>Both can also go around steps you already have: tick <b>Put steps I already have inside</b>.</li>
       <li><b>Add fail message</b> stops the test with your own message, useful under Otherwise.</li>
     </ul>
+    <h3>Start the app with values</h3>
+    <p class="mut">If your app reads values when it starts, such as <b>env=staging</b>, write them in <b>Test settings</b>, <b>Launch values</b>. The test passes them each time it starts the app.</p>
     <h3>Keyboard shortcuts</h3>
     <table class="chk" id="keysTable"></table>
   </div>
@@ -517,6 +530,7 @@ import { learn, predictNext, signature } from '/next-step.js';
 import { findEditableInput } from '/input-controls.js';
 import { setupWebviewPanel } from '/webview-panel.js';
 import { ADB_PRESETS, parseAdbCommand, formatAdbCommand } from '/adb-tools.js';
+import { parseLaunchValues, formatLaunchValues } from '/launch-values.js';
 const $ = (s) => document.querySelector(s);
 const MODES = [
   ['tap', 'Tap'], ['longpress', 'Long-press'], ['doubletap', 'Double-tap'], ['swipe', 'Swipe'],
@@ -524,6 +538,7 @@ const MODES = [
 ];
 let S = null;              // latest screen payload
 let scenarios;
+let launchValues;          // { name: value } given to the app at every start, or undefined
 let newFileDraft = false;
 let saving = false;
 let loadingRecording = false;
@@ -1072,7 +1087,7 @@ document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#menu')
 // ---------- steps ----------
 // New steps go in at the marker (position `at`). Every change can be undone; an undo never touches the phone.
 const history = [];
-function remember() { history.push({ steps: structuredClone(steps), at, scenarios: structuredClone(scenarios), assets }); if (history.length > 100) history.shift(); }
+function remember() { history.push({ steps: structuredClone(steps), at, scenarios: structuredClone(scenarios), launchValues, assets }); if (history.length > 100) history.shift(); }
 /** Runs an edit of the step list as one change that Undo takes back. */
 function change(edit) { remember(); try { if (edit() === false) { history.pop(); return; } } catch (error) { history.pop(); throw error; } renderSteps(); regenerate(); }
 function replaceSteps(list) { steps = list; at = list.length; history.length = 0; newestStep = null; }
@@ -1092,7 +1107,7 @@ async function perform(body, step) {
   setBusy(true, 'Running on the phone and waiting for the screen to settle...');
   try {
     step.screen ||= screenOf(S);
-    const res = await api('/api/action', { ...body, screenId: S.screenId, capturePolicy:body.capturePolicy||$('#capturePolicy').value });
+    const res = await api('/api/action', { ...body, ...(body.kind === 'launch_app' ? { launchValues } : {}), screenId: S.screenId, capturePolicy:body.capturePolicy||$('#capturePolicy').value });
     if(res.preview){
       step.timings=res.timings;insertStep(step);applyPreview(res.preview);showNewest(step);regenerate();
       $('#captureTiming').textContent=`Action ${res.timings.actionMs} ms · preview ${res.timings.captureMs} ms · refresh controls before the next screen action`;
@@ -1421,7 +1436,7 @@ let PREVIEW = { files: [], active: null };
 const stepPayload = () => steps.map((s) => ({ ...s, post: (s.sugg || []).filter((x) => x.on) }));
 const frameworksOf = () => ['mobilewright'];
 function projectBody(extra) {
-  return { steps: stepPayload(), scenarios, name: $('#tname').value, module: $('#tmodule').value, pkg: $('#pkg').value || (S && S.pkg), frameworks: frameworksOf($('#fw').value), mode: $('#mode').value, target: $('#target').value, ...extra };
+  return { steps: stepPayload(), scenarios, launchValues, name: $('#tname').value, module: $('#tmodule').value, pkg: $('#pkg').value || (S && S.pkg), frameworks: frameworksOf($('#fw').value), mode: $('#mode').value, target: $('#target').value, ...extra };
 }
 setupScenarioEditor({
   getSteps: () => steps,
@@ -1456,6 +1471,8 @@ function syncControls() {
   const fw = $('#fw').value;
   $('#btnScenarios').hidden = fw === 'legacy' && !scenarios;
   $('#btnScenarios').textContent = scenarios ? 'Test data (' + scenarios.length + ' rows)' : 'Test data';
+  $('#btnLaunch').hidden = fw === 'legacy' && !launchValues;
+  $('#btnLaunch').textContent = launchValues ? 'Launch values (' + Object.keys(launchValues).length + ')' : 'Launch values';
   $('#modeWrap').style.display = fw === 'legacy' ? 'none' : '';
   $('#tmodule').closest('label').style.display = fw === 'legacy' ? 'none' : '';
   $('#targetWrap').style.display = fw !== 'legacy' && $('#mode').value === 'both' ? '' : 'none';
@@ -1470,7 +1487,7 @@ function regenerate() {
       // The original single-file format, unchanged (src/codegen.js).
       showIssues(null); $('#fileTabs').innerHTML = ''; $('#saveWhere').textContent = '';
       try {
-        const r = await api('/api/generate', { steps: stepPayload(), scenarios, name: $('#tname').value, pkg: $('#pkg').value || (S && S.pkg) });
+        const r = await api('/api/generate', { steps: stepPayload(), scenarios, launchValues, name: $('#tname').value, pkg: $('#pkg').value || (S && S.pkg) });
         if (revision !== previewRevision) return;
         PREVIEW = { files: [{ path: 'legacy.spec.ts', content: r.code }], active: 'legacy.spec.ts' };
         $('#code').value = r.code;
@@ -1536,7 +1553,24 @@ $('#blockForm').onsubmit = (e) => { e.preventDefault(); if (!busy && addBlock({ 
 $('#blockForm').onclick = (e) => { if (e.target.closest('[data-form-cancel]')) $('#blockForm').hidden = true; };
 $('#btnFail').onclick = () => { const i = at; addStep({ type: 'fail', title: '', args: { message: 'Describe what went wrong' } }); $(`[data-fail="${i}"]`)?.select(); };
 $('#btnBreak').onclick = () => addStep({ type: 'break', title: '', args: {} });
-$('#btnUndo').onclick = () => { const last = history.pop(); if (!last) return; ({ steps, at, scenarios, assets } = last); newestStep = null; renderSteps(); regenerate(); };
+$('#btnLaunch').onclick = () => { $('#launchText').value = formatLaunchValues(launchValues); $('#launchError').textContent = ''; $('#launchDlg').showModal(); };
+$('#launchForm').onsubmit = async (event) => {
+  event.preventDefault();
+  let values;
+  try { values = parseLaunchValues($('#launchText').value); } catch (error) { $('#launchError').textContent = error.message; return; }
+  if (event.submitter?.value === 'restart' && busy) { $('#launchError').textContent = 'Wait until the phone is ready, then try again.'; return; }
+  $('#launchDlg').close();
+  if (JSON.stringify(values) !== JSON.stringify(launchValues)) change(() => { launchValues = values; });
+  if (event.submitter?.value !== 'restart') return toast(values ? 'Launch values saved with this test.' : 'This test has no launch values.');
+  setBusy(true, 'Restarting the app...');
+  try {
+    const res = await api('/api/action', { kind: 'restart_app', launchValues, capturePolicy: $('#capturePolicy').value });
+    if (!res.screen) { screenStale = true; return toast(res.warning, true); }
+    S = res.screen; screenStale = !!S.stale; render();
+    toast(values ? 'The app was restarted with the launch values. This is not a step.' : 'The app was restarted. This is not a step.');
+  } catch (error) { toast(error.message, true); } finally { setBusy(false); }
+};
+$('#btnUndo').onclick = () => { const last = history.pop(); if (!last) return; ({ steps, at, scenarios, launchValues, assets } = last); newestStep = null; renderSteps(); regenerate(); };
 $('#btnClear').onclick = () => { if (steps.length) { change(() => { steps = []; at = 0; assets = []; scenarios = undefined; }); toast('All steps removed. Undo brings them back.'); } };
 function setView(view) {
   for (const [id, name] of [['Steps', 'steps'], ['Code', 'code']]) { $('#view' + id).setAttribute('aria-pressed', name === view); $('#' + name + 'View').hidden = name !== view; }
@@ -1558,7 +1592,7 @@ $('#newFileForm').onsubmit = event => {
   event.preventDefault();
   const name = $('#newFileName').value.trim();
   if (!name) { $('#newFileName').focus(); return; }
-  replaceSteps([]); assets = []; scenarios = undefined;
+  replaceSteps([]); assets = []; scenarios = undefined; launchValues = undefined;
   newFileDraft = true; lastSaved = null; savedSig = null;
   try { localStorage.removeItem('vortex.lastSaved'); } catch {}
   restoreOffered = true;
@@ -1570,7 +1604,7 @@ $('#newFileForm').onsubmit = event => {
   renderSteps(); regenerate();
 };
 async function currentFiles(){
-  if($('#fw').value==='legacy')return [{path:'legacy.spec.ts',content:(await api('/api/generate',{steps:stepPayload(),scenarios,name:$('#tname').value,pkg:$('#pkg').value||S?.pkg})).code,role:'entry'}];
+  if($('#fw').value==='legacy')return [{path:'legacy.spec.ts',content:(await api('/api/generate',{steps:stepPayload(),scenarios,launchValues,name:$('#tname').value,pkg:$('#pkg').value||S?.pkg})).code,role:'entry'}];
   const result=await api('/api/project/preview',projectBody());
   if(result.issues?.length)throw Error('Fix the generation issues before copying a script.');
   return result.files||[];
@@ -1730,7 +1764,7 @@ function persistDraft(data){
 function autosave(savedToFile) {
   if (!restoreOffered) return; // do not overwrite an older recording before the user has answered the restore prompt
   if (!steps.length && !newFileDraft) return clearAutosave();
-  const data = safeDraft({ steps, assets, scenarios, newFileDraft, pkg:$('#pkg').value||S?.pkg, device:S?.device||'', capturePolicy:$('#capturePolicy').value, name: $('#tname').value, module: $('#tmodule').value, savedAt: new Date().toISOString(), savedToFile: !!savedToFile });
+  const data = safeDraft({ steps, assets, scenarios, launchValues, newFileDraft, pkg:$('#pkg').value||S?.pkg, device:S?.device||'', capturePolicy:$('#capturePolicy').value, name: $('#tname').value, module: $('#tmodule').value, savedAt: new Date().toISOString(), savedToFile: !!savedToFile });
   try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(data)); }
   catch { try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ ...data, assets: [] })); } catch { /* storage unavailable */ } }
   clearTimeout(draftTimer);draftTimer=setTimeout(()=>persistDraft(data),450);
@@ -1752,7 +1786,7 @@ async function offerRestore() {
     try {
       if (data.pkg) { await api('/api/config', { pkg: data.pkg }); $('#pkg').value = data.pkg; }
       newFileDraft = data.newFileDraft === true;
-      replaceSteps(data.steps); scenarios = data.scenarios; assets = data.assets || []; $('#tname').value = data.name || 'recorded flow'; if (data.module) $('#tmodule').value = data.module;
+      replaceSteps(data.steps); scenarios = data.scenarios; launchValues = data.launchValues; assets = data.assets || []; $('#tname').value = data.name || 'recorded flow'; if (data.module) $('#tmodule').value = data.module;
       if (data.capturePolicy) $('#capturePolicy').value = data.capturePolicy;
       restoreOffered = true; $('#restoreBanner').style.display = 'none'; renderSteps(); regenerate(); toast('Restored ' + steps.length + ' steps.');
       refresh();
@@ -1901,7 +1935,7 @@ async function openCase(module, cs) {
   if (!r.ok) return toast(r.data.error || 'Could not open', true);
   const d = r.data;
   newFileDraft = false;
-  replaceSteps(d.steps); scenarios = d.recording.scenarios; assets = d.assets || [];
+  replaceSteps(d.steps); scenarios = d.recording.scenarios; launchValues = d.recording.app.launchValues; assets = d.assets || [];
   $('#tname').value = d.recording.name; $('#tmodule').value = module;
   if (d.manifest) {
     $('#fw').value = 'mobilewright';

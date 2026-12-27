@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { parseTree, appNodes } from './tree.js';
 import { validateAdbArgs, adbTransportArgs, adbTimeout } from '../public/adb-tools.js';
+import { checkLaunchValues } from '../public/launch-values.js';
 
 const KEYCODES = { BACK: 4, HOME: 3, ENTER: 66, APP_SWITCH: 187, RECENT: 187, DELETE: 67, TAB: 61, SEARCH: 84 };
 
@@ -165,7 +166,14 @@ export async function createRealDevice({ serial, mobilecliDevice = '', treeCmd =
       const out = (await adb(['shell', 'dumpsys', 'input_method'])).toString();
       if (/mInputShown=true/.test(out)) await adb(['shell', 'input', 'keyevent', '4']);
     },
-    launchApp: (pkg) => adb(['shell', 'monkey', '-p', assertPackage(pkg), '-c', 'android.intent.category.LAUNCHER', '1']),
+    async launchApp(pkg, values) {
+      const extras = checkLaunchValues(values);
+      if (!extras) return adb(['shell', 'monkey', '-p', assertPackage(pkg), '-c', 'android.intent.category.LAUNCHER', '1']);
+      // Same start as MobileWright's launchApp with args, so the recording sees what the test will see.
+      const found = (await adb(['shell', 'cmd', 'package', 'resolve-activity', '--brief', assertPackage(pkg)])).toString();
+      const out = (await adb(['shell', 'am', 'start', '--activity-clear-task', ...launchExtras(extras), '-n', launcherComponent(found, pkg)])).toString();
+      if (/^Error/m.test(out)) throw new Error('The phone could not open the app: ' + out.trim().split('\n').pop());
+    },
     closeApp: (pkg) => adb(['shell', 'am', 'force-stop', assertPackage(pkg)]),
     openUrl: (url, pkg) => adb(['shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-d', `'${assertDeepLink(url)}'`, assertPackage(pkg)]),
     // Foreground activity ("package/.Activity"), used to name pages. null when it cannot be read.
@@ -178,6 +186,18 @@ export async function createRealDevice({ serial, mobilecliDevice = '', treeCmd =
     },
   };
   return dev;
+}
+
+/** `am start` arguments for launch values, quoted for the phone's shell. */
+export function launchExtras(values) {
+  return Object.entries(values).flatMap(([name, value]) => ['--es', name, `'${value.replace(/'/g, `'"'"'`)}'`]);
+}
+
+/** The app's start screen from `cmd package resolve-activity --brief` output. */
+export function launcherComponent(out, pkg) {
+  const line = String(out).trim().split(/\r?\n/).pop().trim();
+  if (!line.startsWith(pkg + '/') || !/^[\w.]+\/[\w.]+$/.test(line.replaceAll('$', ''))) throw new Error(`Could not find the start screen of ${pkg}. Check that the app is installed.`);
+  return line.replaceAll('$', '\\$');
 }
 
 export function assertPackage(pkg) {

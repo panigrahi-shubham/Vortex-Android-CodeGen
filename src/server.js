@@ -16,6 +16,7 @@ import { observeCompletedAction } from './action-result.js';
 import { createDraftStore } from './draft-store.js';
 import { isEditableControl } from '../public/input-controls.js';
 import { validateAdbArgs, adbTimeout } from '../public/adb-tools.js';
+import { checkLaunchValues } from '../public/launch-values.js';
 import { captureEvidence } from './capture-evidence.js';
 import { performDomAction } from '../public/webview-action.js';
 
@@ -303,6 +304,7 @@ async function action(body) {
     if (!state.screenId || !body.screenId) throw Object.assign(new Error('Refresh and supply the current screen before a device action.'),{httpStatus:409,code:'STALE_SCREEN'});
     if (![body.x,body.y].every(Number.isFinite) || body.x<0 || body.y<0 || body.x>=state.size.width || body.y>=state.size.height) throw Object.assign(new Error('The action coordinates are outside the captured screen.'),{httpStatus:400,code:'BAD_COORDINATES'});
   }
+  const launchValues = checkLaunchValues(body.launchValues); // before anything happens on the phone
   switch (body.kind) {
     case 'adb_command': {
       let args;
@@ -334,7 +336,8 @@ async function action(body) {
     case 'key': await dev.key(body.key); break;
     case 'clear': await dev.clearText(body.x, body.y, body.length); break;
     case 'hide_keyboard': await dev.hideKeyboard(); break;
-    case 'launch_app': await dev.launchApp(opts.pkg); break;
+    case 'launch_app': await dev.launchApp(opts.pkg, launchValues); break;
+    case 'restart_app': await dev.closeApp(opts.pkg); await dev.launchApp(opts.pkg, launchValues); break; // not a recorded step
     case 'close_app': await dev.closeApp(opts.pkg); break;
     case 'deep_link': await dev.openUrl(body.url, opts.pkg); break;
     case 'scroll': {
@@ -530,6 +533,10 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200,{'Content-Type':MIME['.js'],'Cache-Control':'no-store'});
       return res.end(fs.readFileSync(path.join(ROOT,'public','recording-tools.js')));
     }
+    if (req.method === 'GET' && url.pathname === '/launch-values.js') {
+      res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' });
+      return res.end(fs.readFileSync(path.join(ROOT, 'public', 'launch-values.js')));
+    }
     if(req.method==='GET'&&url.pathname==='/adb-tools.js'){
       res.writeHead(200,{'Content-Type':MIME['.js'],'Cache-Control':'no-store'});
       return res.end(fs.readFileSync(path.join(ROOT,'public','adb-tools.js')));
@@ -579,7 +586,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/generate') {
       const b = await readBody(req);
       if (b.scenarios !== undefined || b.steps?.some(step => step.scenarioKey)) return json(res, 400, { error: 'Scenarios require Plain or POM project output.' });
-      return json(res, 200, { code: generate(b.steps || [], { name: b.name || 'recorded flow', bundleId: b.pkg || opts.pkg, size: state.size }) });
+      return json(res, 200, { code: generate(b.steps || [], { name: b.name || 'recorded flow', bundleId: b.pkg || opts.pkg, size: state.size, launchValues: b.launchValues }) });
     }
     if (req.method === 'POST' && url.pathname === '/api/debug') {
       // Saves exactly what the phone exposes right now (full tree + screenshot) so element problems can be diagnosed.
