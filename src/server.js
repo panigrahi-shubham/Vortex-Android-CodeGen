@@ -14,7 +14,7 @@ import { acquireRecorderOwner } from './recorder-owner.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { observeCompletedAction } from './action-result.js';
 import { createDraftStore } from './draft-store.js';
-import { isEditableControl } from './input-controls.js';
+import { isEditableControl } from '../public/input-controls.js';
 import { validateAdbArgs, adbTimeout } from '../public/adb-tools.js';
 import { captureEvidence } from './capture-evidence.js';
 import { performDomAction } from '../public/webview-action.js';
@@ -56,6 +56,8 @@ let vortex = null;
 let connectionDevices;
 let webviews;
 let webviewRead;
+let locatorAi;
+let locatorSearch = null; // AbortController of the running "Suggest better locator"
 let mockWebHost;
 let webActionJournal;
 let liveWebviewRpc;
@@ -76,6 +78,7 @@ async function initialize() {
   liveWebviewRpc = createMobilecliRpc(() => mobilecliBinary(localMobilecli()));
   webviewRead = runMobilecliRead;
   webviews = createWebviewInspector(readWebview);
+  locatorAi = { ...(await import('./locator-ai/config.ts')), ...(await import('./locator-ai/android.ts')) };
   const { createVortex } = await import('./vortex/index.ts');
   vortex = await createVortex({ root: ROOT, stateDir: opts.stateDir, mock: opts.mock, log });
   } catch (e) {
@@ -198,6 +201,26 @@ async function capture(settledRaw) {
     state={...state,nodes:[],raw:[],invalid:true,screenId:randomUUID()};
     throw error;
   }
+}
+
+// "Suggest better locator": reads the phone, changes nothing on it, and leaves the picture in the recorder as it is.
+async function suggestLocator(body, signal) {
+  const step = body.step;
+  if (!step || typeof step !== 'object' || typeof step.type !== 'string') throw Object.assign(new Error('Choose a step first.'), { httpStatus: 400 });
+  const config = locatorAi.readConfig(ROOT);
+  const found = await locatorAi.suggestForStep({
+    step, pkg: opts.pkg, signal,
+    exclusive: withRecorder,
+    async readScreen() {
+      const dev = await getDevice();
+      const raw = await readTree(dev);
+      return { nodes: annotatedApp(raw), activity: await Promise.resolve(dev.activity?.()).catch(() => null) };
+    },
+    webviews: { list: () => webviews.list(), evaluate: (id, script) => readWebview(['eval', id, script]) },
+    providers: locatorAi.makeProviders(config),
+    secrets: (Array.isArray(body.typed) ? body.typed : []).filter((v) => typeof v === 'string'),
+  });
+  return { ...found, notes: [...config.problems, ...found.notes], locators: found.locators.map(({ code, score, reason, source, target }) => ({ code, score, reason, source, target })) };
 }
 
 async function previewCapture(dev){
@@ -488,7 +511,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 501, { error: vortexUnavailable, code: 'UNAVAILABLE' });
     }
     // A recorder action must not drive the phone while a test run owns it.
-    if (['/api/screen','/api/action','/api/preview'].includes(url.pathname) && vortex) {
+    if (['/api/screen','/api/action','/api/preview','/api/locators/suggest'].includes(url.pathname) && vortex) {
       try {
         vortex.assertDeviceFree(currentSerial());
       } catch (e) {
@@ -499,13 +522,9 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': MIME['.html'] });
       return res.end(fs.readFileSync(path.join(ROOT, 'public', 'index.html')));
     }
-    if (req.method === 'GET' && ['/webview-panel.js', '/scenario-editor.js', '/logic-tools.js'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/webview-panel.js', '/scenario-editor.js', '/logic-tools.js', '/step-text.js', '/next-step.js', '/input-controls.js'].includes(url.pathname)) {
       res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' });
       return res.end(fs.readFileSync(path.join(ROOT, 'public', path.basename(url.pathname))));
-    }
-    if (req.method === 'GET' && url.pathname === '/input-controls.js') {
-      res.writeHead(200,{'Content-Type':MIME['.js'],'Cache-Control':'no-store'});
-      return res.end(fs.readFileSync(path.join(ROOT,'src','input-controls.js')));
     }
     if (req.method === 'GET' && url.pathname === '/recording-tools.js') {
       res.writeHead(200,{'Content-Type':MIME['.js'],'Cache-Control':'no-store'});
@@ -544,6 +563,18 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/action') {
       const body = await readBody(req);
       return json(res, 200, await withRecorder(() => action(body)));
+    }
+    if (req.method === 'POST' && url.pathname === '/api/locators/suggest') {
+      const body = await readBody(req);
+      if (!locatorAi) return json(res, 501, { error: vortexUnavailable });
+      if (locatorSearch) return json(res, 409, { error: 'Vortex is already looking for a locator. Wait for it, or cancel it.' });
+      const search = (locatorSearch = new AbortController());
+      res.on('close', () => search.abort()); // the page was closed or reloaded
+      try { return json(res, 200, await suggestLocator(body, search.signal)); } finally { locatorSearch = null; }
+    }
+    if (req.method === 'POST' && url.pathname === '/api/locators/cancel') {
+      locatorSearch?.abort();
+      return json(res, 200, {});
     }
     if (req.method === 'POST' && url.pathname === '/api/generate') {
       const b = await readBody(req);
@@ -645,6 +676,7 @@ async function shutdown(sig) {
   if (shuttingDown) return;
   shuttingDown = true;
   log(`${sig} received, shutting down`);
+  locatorSearch?.abort();
   try {
     if (mockWebHost) await mockWebHost.close();
     if (liveWebviewRpc) await liveWebviewRpc.close();

@@ -14,24 +14,6 @@ const CONDITION_TEXT = {
 };
 export const conditionText = (args = {}) => (CONDITION_TEXT[args.assertion] || (() => ''))(args.expected);
 
-/** One-line header for a control step card. */
-export function logicSummary(st) {
-  const a = st.args || {};
-  const who = st.title ? `"${st.title}" ` : '';
-  const wait = a.waitMs ? ` (waits up to ${a.waitMs / 1000} s)` : '';
-  switch (st.type) {
-    case 'if': return `IF ${who}${conditionText(a)}${wait}`;
-    case 'else_if': return `ELSE IF ${who}${conditionText(a)}${wait}`;
-    case 'else': return 'ELSE';
-    case 'end': return 'END';
-    case 'repeat': return `REPEAT ${a.times ?? 2} times`;
-    case 'repeat_while': return `REPEAT ${a.until ? 'UNTIL' : 'WHILE'} ${who}${conditionText(a)} (at most ${a.maxLoops ?? 20} passes)`;
-    case 'break': return 'EXIT LOOP';
-    case 'fail': return `FAIL: ${a.message || ''}`;
-    default: return st.type;
-  }
-}
-
 /** Indent level of every step: block contents one level in; Else / Else if / End line up with their If. */
 export function blockDepths(steps) {
   let depth = 0;
@@ -67,7 +49,7 @@ export function blockProblems(steps) {
       issues.push({ step: n, code: 'BREAK_OUTSIDE_LOOP', message: 'Exit loop only works inside a Repeat block.' });
     }
   });
-  for (const b of open) issues.push({ step: b.step, code: 'OPEN_BLOCK', message: `This ${b.type === 'if' ? 'If' : 'Repeat'} has no End yet. Record the steps it contains, then add End.` });
+  for (const b of open) issues.push({ step: b.step, code: 'OPEN_BLOCK', message: `This ${b.type === 'if' ? 'If' : 'Repeat'} has no End yet. Open its options and choose Close the block.` });
   return issues;
 }
 
@@ -93,15 +75,108 @@ export function parseRange(text, steps) {
   return { from, to };
 }
 
-/** Adds a block. With a range, `start` goes before the first step and End after the last; without, both go at the end. */
-export function insertBlock(steps, start, range, screen) {
-  const next = structuredClone(steps);
-  const end = { type: 'end', title: '', args: {}, ...(screen ? { screen } : {}) };
-  if (!range) { next.push(start, end); return next; }
-  next.splice(range.to, 0, end);
+const BRANCH = new Set(['else', 'else_if']);
+
+/** Index of the End that closes the If / Repeat at `i`, or -1 when the block is still open. */
+export function blockEnd(steps, i) {
+  let depth = 0;
+  for (let j = i; j < steps.length; j++) {
+    if (OPENS.has(steps[j].type)) depth++;
+    else if (steps[j].type === 'end' && --depth === 0) return j;
+  }
+  return -1;
+}
+/** Index of the If / Repeat that the End at `i` closes, or -1 for an End without a block. */
+export function blockStart(steps, i) {
+  let depth = 0;
+  for (let j = i; j >= 0; j--) {
+    if (steps[j].type === 'end') depth++;
+    else if (OPENS.has(steps[j].type) && --depth === 0) return j;
+  }
+  return -1;
+}
+/** The first Otherwise / Otherwise if / End after `i` that belongs to the same block as the steps right after `i`. */
+function branchEnd(steps, i) {
+  let depth = 0;
+  for (let j = i + 1; j < steps.length; j++) {
+    const { type } = steps[j];
+    if (depth === 0 && (type === 'end' || BRANCH.has(type))) return j;
+    if (OPENS.has(type)) depth++; else if (type === 'end') depth--;
+  }
+  return steps.length;
+}
+/** The blocks that are open just before position `at`, outermost first. */
+export function openBlocks(steps, at) {
+  const open = [];
+  for (const st of steps.slice(0, at)) { if (OPENS.has(st.type)) open.push(st.type); else if (st.type === 'end') open.pop(); }
+  return open;
+}
+export const insideLoop = (steps, at) => openBlocks(steps, at).some((type) => type !== 'if');
+
+/** Where the branches of the If at `i` end: { otherwise: index of its Otherwise or -1, end: index of its End or -1 }. */
+export function branches(steps, i) {
+  let j = i;
+  for (;;) {
+    j = branchEnd(steps, j);
+    if (j >= steps.length) return { otherwise: -1, end: -1 };
+    if (steps[j].type === 'end') return { otherwise: -1, end: j };
+    if (steps[j].type === 'else') return { otherwise: j, end: blockEnd(steps, i) };
+  }
+}
+
+/**
+ * Adds a block that is always closed. Without a range it goes in at `at`, empty; with a range it wraps those steps.
+ * `otherwise` adds an Otherwise branch. Returns the new list and where the next step should go.
+ */
+export function insertBlock(steps, start, { at = steps.length, range = null, otherwise = false, screen } = {}) {
+  const extra = screen ? { screen } : {};
+  const tail = [...(otherwise ? [{ type: 'else', title: '', args: {}, ...extra }] : []), { type: 'end', title: '', args: {}, ...extra }];
+  const next = [...steps];
+  if (!range) { next.splice(at, 0, start, ...tail); return { steps: next, at: at + 1 }; }
+  next.splice(range.to, 0, ...tail);
   next.splice(range.from - 1, 0, start);
+  return { steps: next, at: range.to + 2 }; // inside Otherwise when there is one, else after End
+}
+
+/**
+ * Deletes a step so that the blocks stay whole: an If / Repeat goes with everything inside it, an Otherwise with its own branch.
+ * Returns the new list and the insertion position that matches `at`.
+ */
+export function removeStep(steps, i, at = steps.length) {
+  let count = 1;
+  if (OPENS.has(steps[i].type)) { const end = blockEnd(steps, i); if (end >= 0) count = end - i + 1; }
+  else if (BRANCH.has(steps[i].type)) count = branchEnd(steps, i) - i;
+  const next = [...steps];
+  next.splice(i, count);
+  return { steps: next, count, at: at <= i ? at : Math.max(i, at - count) };
+}
+
+/** Takes the If / Repeat and its End away and keeps the steps inside. null when it has other branches or no End. */
+export function unwrapBlock(steps, i, at = steps.length) {
+  const end = blockEnd(steps, i);
+  if (end < 0 || branchEnd(steps, i) !== end) return null;
+  return { steps: steps.filter((_, j) => j !== i && j !== end), at: at - (at > i ? 1 : 0) - (at > end ? 1 : 0) };
+}
+
+/** Moves a step one place up (-1) or down (1). An If / Repeat moves with its whole block; an Otherwise stays inside its If. */
+export function moveStep(steps, i, offset) {
+  const next = [...steps], st = steps[i];
+  if (!st) return next;
+  const end = OPENS.has(st.type) ? blockEnd(steps, i) : i, last = end < 0 ? i : end;
+  let from = offset < 0 ? i - 1 : last + 1, to = from; // the neighbour that changes places with this step
+  if (!steps[from]) return next;
+  if (BRANCH.has(st.type)) {
+    const beside = steps[from].type;
+    if (BRANCH.has(beside)) return next;
+    if (offset < 0) { if (OPENS.has(beside)) return next; if (beside === 'end') from = blockStart(steps, from); }
+    else { if (beside === 'end') return next; if (OPENS.has(beside)) to = blockEnd(steps, to); }
+    if (from < 0 || to < 0) return next;
+  }
+  const beside = next.splice(from, to - from + 1);
+  next.splice(offset < 0 ? from + (last - i + 1) : i, 0, ...beside);
   return next;
 }
+export const canMove = (steps, i, offset) => moveStep(steps, i, offset).some((st, j) => st !== steps[j]);
 
 /** Condition choices for a selected control, the same checks the Assert menu offers. */
 export function conditionChoices(node, countOfId = 0) {

@@ -30,7 +30,7 @@ export interface Report {
     durationMs: number;
     tests?: Record<string, number> | null;
     outcomes?: import('../engines/mobilewright/runner.ts').TestOutcome[];
-    failed?: { test: string; message: string; step: string | null; details: string; diagnosis?: { kind: string; title: string; hint: string; expected?: string; actual?: string } }[];
+    failed?: { test: string; message: string; step: string | null; steps?: string[]; details: string; diagnosis?: { kind: string; title: string; hint: string; expected?: string; actual?: string; evidence?: string[] } }[];
     artifacts?: { type: string; file?: string; test?: string }[];
     sessionStartupMs?: number | null;
     exitCode?: number | null;
@@ -124,7 +124,7 @@ export function renderHtml(r: Report): string {
   };
   const arts = res.artifacts ?? [];
   const failed = (res.failed ?? []).map((f) => `<div class="fail"><b>${esc(f.test)}</b>${f.step ? ` · failed at step <b>${esc(f.step)}</b>` : ''}<div class="msg">${esc(safeText(f.message))}</div>` +
-    (f.diagnosis ? `<div class="diag"><b>${esc(f.diagnosis.title)}</b>${f.diagnosis.expected !== undefined ? `<br>expected: <code>${esc(f.diagnosis.expected)}</code> · actual: <code>${esc(f.diagnosis.actual)}</code>` : ''}<br>${esc(f.diagnosis.hint)}</div>` : '') +
+    (f.diagnosis ? `<div class="diag"><b>${esc(f.diagnosis.title)}</b>${f.diagnosis.expected !== undefined ? `<br>expected: <code>${esc(f.diagnosis.expected)}</code> · actual: <code>${esc(f.diagnosis.actual)}</code>` : ''}<br>${esc(f.diagnosis.hint)}${f.diagnosis.evidence?.length ? `<br>The phone logged:<pre>${esc(f.diagnosis.evidence.join('\n'))}</pre>` : ''}</div>` : '') +
     `<details><summary>Error details</summary><pre>${esc(safeText(f.details))}</pre></details></div>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Vortex run ${esc(r.id)}</title>
 <style>body{font:14px/1.45 system-ui,Segoe UI,sans-serif;margin:0;padding:20px;color:#1c2430;background:#f6f7fb}h1{font-size:20px;margin:0 0 4px}.st{font-weight:700;text-transform:uppercase}.passed{color:#1f7a3a}.failed,.error,.timeout,.interrupted{color:#b42318}.no-tests,.cancelled{color:#a15c07}
@@ -141,6 +141,34 @@ ${arts.filter((a) => a.type === 'page-source' && a.file).map((a) => `<details><s
 ${arts.filter((a) => a.type === 'dom' && a.file).map((a) => `<details><summary>WebView DOM at failure (${esc(a.file)})</summary><pre>${textFile(a.file!)}</pre></details>`).join('')}
 <details${res.status === 'passed' ? '' : ' open'}><summary>Log</summary><pre>${esc(r.log)}</pre></details>
 </body></html>`;
+}
+
+/** One ready-to-send text per failed test. The device's serial number is left out. */
+export function bugReports(r: Report): string[] {
+  const m = r.meta;
+  const list = (items: string[]) => items.map((i) => `- ${i}`).join('\n');
+  return (r.result.failed ?? []).map((f) => {
+    const g = f.diagnosis;
+    const known = g && g.kind !== 'unknown';
+    const title = known ? g.title : 'The test failed';
+    const step = f.step?.replace(/^\d+\. /, '');
+    const steps = f.steps?.length ? f.steps : f.step ? [f.step] : [];
+    const shots = (r.result.artifacts ?? []).filter((a) => a.type === 'screenshot' && a.file && (!a.test || a.test === f.test)).map((a) => `${path.basename(r.dir)}/${a.file}`);
+    return safeText([
+      `Title: ${title}${step ? ` - ${step}` : ''}`,
+      steps.length ? `Steps to reproduce\n${steps.map((s, i) => s + (i === steps.length - 1 ? '   <-- failed here' : '')).join('\n')}` : '',
+      g?.expected !== undefined || g?.actual !== undefined ? `Expected: ${g.expected ?? 'not recorded'}\nActual: ${g.actual ?? 'not recorded'}` : '',
+      g?.evidence?.length ? `The phone logged\n${list(g.evidence)}` : '',
+      `Where\n${list([
+        ...(m?.appPackage ? [`App: ${m.appPackage}${m.appVersion ? ` ${m.appVersion}` : ''}${m.buildType === 'unknown' ? '' : `, ${m.buildType} build`}`] : []),
+        ...(m?.device ? [`Phone: ${m.device.model ?? 'unknown model'}, Android ${m.device.androidVersion ?? '?'}${m.device.simulated ? ' (simulated)' : ''}`] : []),
+        `Test: ${f.test}`,
+        `When: ${r.result.startedAt}`,
+      ])}`,
+      shots.length ? `Please attach\n${list(shots)}` : '',
+      `Error text\n${f.message}`,
+    ].filter(Boolean).join('\n\n') + '\n');
+  });
 }
 
 /** Machine-readable export: the run record plus meta, with text masked. */

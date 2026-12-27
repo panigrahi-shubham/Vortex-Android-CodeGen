@@ -12,7 +12,7 @@
 const DYN = /[₹$€£]\s?\d|\b\d{1,2}:\d{2}|(^|[\s,(])\d+([.,]\d+)*\s+[a-z%]|^\d+([.,]\d+)*$|\d+\s?%/i;
 export const isDynamic = (s) => DYN.test(s || '');
 
-import { isEditableControl } from './input-controls.js';
+import { isEditableControl } from '../public/input-controls.js';
 
 const norm = (s) => String(s || '').trim().toLowerCase();
 

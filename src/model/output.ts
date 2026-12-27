@@ -33,7 +33,11 @@ export class GenerationError extends Error {
   }
 }
 
+/** The comment above each step in a generated test starts with this text. */
+export const stepLabels = (events: RecordedEvent[]): string[] => events.map((e) => `${e.seq}. ${describeEvent(e).replace(/\r?\n/g, ' ').replace(/\*\//g, '* /')}`);
+
 export function describeEvent(e: RecordedEvent): string {
+  if (e.optional) return `${describeEvent({ ...e, optional: false })}, if it is shown`;
   const t = e.title ? ` "${e.title}"` : '';
   const a = e.action;
   switch (a.type) {

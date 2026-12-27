@@ -21,6 +21,7 @@ test('New file protects previous cases, restores unsaved files, and saves indepe
       await page.locator('#btnSleep').click();
       await page.locator('#tmodule').fill('checkout');
       await page.locator('#tname').fill('Original');
+      await page.locator('#testSettings > summary').click();
       await page.locator('#mode').selectOption('both');
       await page.locator('#btnSave').click();
       await page.locator('#saveDlg [data-close]').click();
@@ -65,6 +66,7 @@ test('New file protects previous cases, restores unsaved files, and saves indepe
       await page.locator('#saveDlg [data-close]').click();
       assert.equal(JSON.parse(fs.readFileSync(path.join(out, 'checkout', 'second', 'recording.json'), 'utf8')).events.length, 2);
 
+      await page.locator('#testSettings > summary').click();
       await page.locator('#fw').selectOption('legacy');
       const legacy = path.join(out, 'existing.spec.ts');
       fs.writeFileSync(legacy, '// hand-edited test');

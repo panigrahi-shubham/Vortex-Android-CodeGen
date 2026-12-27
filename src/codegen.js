@@ -74,6 +74,10 @@ function describe(st) {
 }
 
 function stepLines(st, n, used, size, helper) {
+  if (st.optional && st.target?.expr && st.target.kind !== 'coordinate' && st.mode !== 'coord') {
+    const [note, ...rest] = stepLines({ ...st, optional: false, pre: false }, n, used, size, helper);
+    return [`${note}, if it is shown`, `if (await ${st.target.expr}.isVisible({ timeout: 3_000 })) {`, ...rest.map((l) => '  ' + l), '}'];
+  }
   const out = [`// ${n}. ${describe(st)}`];
   const T = st.target;
   const E = T?.expr;

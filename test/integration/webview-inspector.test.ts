@@ -52,7 +52,7 @@ test('browser records a visual tap and DOM steps, saves and replays Plain and PO
     const page = await browser.newPage({ viewport: { width: 1800, height: 1200 } });
     const errors: string[] = []; page.on('pageerror', (e: Error) => errors.push(e.message));
     await page.goto(srv.base);
-    await page.locator('#btnWebview').click();
+    await page.locator('#btnTools').click(); await page.locator('#btnWebview').click();
     await page.locator('#wvVisual').click();
     assert.equal(await page.locator('#tapStyle').inputValue(), 'visual');
     await page.waitForFunction("document.querySelector('#shot').complete && document.querySelector('#shot').naturalWidth > 0");
@@ -60,7 +60,7 @@ test('browser records a visual tap and DOM steps, saves and replays Plain and PO
     await page.locator('#ov').click({ position: { x: 320 / 1080 * shot.width, y: 589 / 2400 * shot.height } });
     await page.waitForFunction("document.querySelectorAll('#steps .step').length===1");
     assert.match(await page.locator('#step-0').innerText(), /visual/i);
-    await page.locator('#btnWebview').click();
+    await page.locator('#btnTools').click(); await page.locator('#btnWebview').click();
     await page.waitForFunction("document.querySelectorAll('#wvPages option').length===2");
     await page.locator('#wvPages').selectOption('sample-insights');
     await page.locator('#wvInspect').click();
@@ -85,7 +85,7 @@ test('browser records a visual tap and DOM steps, saves and replays Plain and PO
     await page.screenshot({ path: '/tmp/vortex-v4-webview.png', fullPage: true });
     await page.locator('#wvDlg [data-close]').click();
     await page.locator('#tname').fill('dom subscribe'); await page.locator('#tmodule').fill('v4');
-    await page.locator('#mode').selectOption('both'); await page.locator('#target').selectOption('pom');
+    await page.locator('#testSettings > summary').click(); await page.locator('#mode').selectOption('both'); await page.locator('#target').selectOption('pom');
     await page.locator('#btnSave').click();
     await page.waitForFunction("document.querySelector('#saveDlg').open");
     const saved = (await srv.api('/api/project/recording?module=v4&case=dom-subscribe')).body;

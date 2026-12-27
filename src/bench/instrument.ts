@@ -29,13 +29,8 @@ export function instrumentTs(original: string, marksFile: string): Instrumented 
   if (tests.length !== 1) throw new InstrumentError(`Expected one test in the Plain MobileWright file, found ${tests.length}.`);
   const t = tests[0];
   const lastImport = lines.reduce((acc, l, i) => (/^import /.test(l) ? i : acc), -1);
-  let endAt = -1;
-  for (let i = lines.length - 1; i > t; i--) {
-    if (/^ {2}\} finally \{$/.test(lines[i])) {
-      endAt = i;
-      break;
-    }
-  }
+  // the steps end where the test handles a failure (catch) or, in tests saved by older versions, closes the app
+  let endAt = lines.findIndex((l, i) => i > t && /^ {2}\} (?:catch \(error\)|finally) \{$/.test(l));
   if (endAt < 0) for (let i = lines.length - 1; i > t; i--) if (/^\}\);\s*$/.test(lines[i])) {
     endAt = i;
     break;

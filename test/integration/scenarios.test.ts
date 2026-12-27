@@ -33,6 +33,7 @@ test('edit, validate, save and replay Market Insights scenarios in both formats'
       const page = await browser.newPage();
       await page.goto(srv.base);
       await page.locator('#btnRestore').click();
+      await page.locator('#testSettings > summary').click();
       await page.locator('#mode').selectOption('both');
       await page.locator('#btnScenarios').click();
       await page.locator('#scenarioBindings [data-index="1"]').fill('email');

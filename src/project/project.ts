@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { generateMobilewrightPlain, generateMobilewrightPom } from '../engines/mobilewright/ts-codegen.ts';
 import type { Framework, GeneratedFile, GenerationIssue, Variant } from '../model/output.ts';
-import { migrateRecording, RecordingError, toUiSteps, type Recording } from '../model/recording.ts';
+import { migrateRecording, RecordingError, toUiSteps, type UiStep, type Recording } from '../model/recording.ts';
 
 export type Mode = 'plain' | 'pom' | 'both';
 
@@ -346,6 +346,26 @@ export function listProject(outDir: string): { modules: { module: string; cases:
     if (cases.length) modules.push({ module: m, cases });
   }
   return { modules };
+}
+
+/**
+ * The steps of the saved tests of one app, newest first, for guessing the next step.
+ * Pictures and suggested checks are left out; a recording that cannot be read is skipped.
+ */
+export function listFlows(outDir: string, appPackage: string, limit = 200): { ref: string; name: string; steps: UiStep[] }[] {
+  const cases = listProject(outDir).modules.flatMap((m) => m.cases).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const flows: { ref: string; name: string; steps: UiStep[] }[] = [];
+  for (const c of cases) {
+    if (flows.length >= limit) break;
+    try {
+      const rec = migrateRecording(JSON.parse(fs.readFileSync(path.join(caseDir(outDir, { module: c.module, case: c.case }), 'recording.json'), 'utf8')));
+      if (rec.app.package !== appPackage) continue;
+      flows.push({ ref: `${c.module}/${c.case}`, name: rec.name, steps: toUiSteps(rec).map(({ sugg: _sugg, asset: _asset, ...step }) => step) });
+    } catch {
+      /* unreadable recording: the other tests still help */
+    }
+  }
+  return flows;
 }
 
 export function readCaseRecording(outDir: string, ref: CaseRef) {

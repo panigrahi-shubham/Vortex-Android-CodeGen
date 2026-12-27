@@ -58,7 +58,7 @@ test('V5 browser runs and records actions, recovers a lost response once, and re
     await page.locator('#inspectSearch').fill('home_market_card'); await page.locator('#inspectList button').first().click(); await page.locator('[data-ins-action="tap"]').click();
     const count = async (n: number) => page.waitForFunction(`document.querySelectorAll('#steps .step').length===${n}`);
     await count(1);
-    await page.locator('#btnWebview').click(); await page.waitForFunction("document.querySelectorAll('#wvPages option').length===2");
+    await page.locator('#btnTools').click(); await page.locator('#btnWebview').click(); await page.waitForFunction("document.querySelectorAll('#wvPages option').length===2");
     await page.locator('#wvPages').selectOption('sample-insights'); await page.locator('#wvInspect').click(); await page.locator('#wvNodes button').first().waitFor();
     await page.locator('#wvExecution').selectOption('live');
     const choose = async (query: string, nth = 0) => { await page.locator('#wvSearch').fill(query); await page.locator('#wvNodes button').nth(nth).click(); };
@@ -93,7 +93,7 @@ test('V5 browser runs and records actions, recovers a lost response once, and re
     await page.screenshot({ path: '/tmp/vortex-v5-live.png', fullPage: true });
     await page.locator('#wvDlg [data-close]').click();
     await page.locator('#tname').fill('live subscribe'); await page.locator('#tmodule').fill('v5');
-    await page.locator('#mode').selectOption('both'); await page.locator('#target').selectOption('pom'); await page.locator('#btnSave').click();
+    await page.locator('#testSettings > summary').click(); await page.locator('#mode').selectOption('both'); await page.locator('#target').selectOption('pom'); await page.locator('#btnSave').click();
     await page.waitForFunction("document.querySelector('#saveDlg').open");
     const recording = (await srv.api('/api/project/recording?module=v5&case=live-subscribe')).body.recording;
     assert.ok(!JSON.stringify(recording).includes(privateValue)); assert.equal(recording.events[1].input.secretEnv, 'VORTEX_SECRET_LOGIN');

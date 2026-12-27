@@ -19,14 +19,14 @@ import { RunIndex } from '../engines/run-index.ts';
 import { parsePackageInfo } from '../runtime/package-info.ts';
 import { redact } from '../runtime/log-file.ts';
 import { maskSecrets } from '../reports/secrets.ts';
-import { loadReport, renderHtml, renderJson, reportFile, writeMeta, type RunMeta } from '../reports/report.ts';
+import { bugReports, loadReport, renderHtml, renderJson, reportFile, writeMeta, type RunMeta } from '../reports/report.ts';
 import { sameProcess } from '../runtime/process-inspector.ts';
 import { BenchmarkRunner, renderBenchHtml } from '../bench/benchmark.ts';
 import { assertPackage } from '../device.js';
 import { detectMobilewright, MobilewrightRunner } from '../engines/mobilewright/runner.ts';
-import { GenerationError, type Framework, type Variant } from '../model/output.ts';
+import { GenerationError, stepLabels, type Framework, type Variant } from '../model/output.ts';
 import { fromUiSteps, RecordingError, slug, type Recording, type UiStep } from '../model/recording.ts';
-import { buildCase, caseDir, listProject, ProjectError, readCaseRecording, readManifest, saveCase, type CaseRef, type Mode } from '../project/project.ts';
+import { buildCase, caseDir, listFlows, listProject, ProjectError, readCaseRecording, readManifest, saveCase, type CaseRef, type Mode } from '../project/project.ts';
 
 export interface VortexOptions {
   root: string;
@@ -150,7 +150,7 @@ export async function createVortex(o: VortexOptions) {
   async function startTracked(engine: Engine, args: { testsDir: string; files?: string[]; file?: string; serial: string | null; appPackage: string; timeoutMs: number; reportDir?: string; label?: string; allowAutomationSwitch?: boolean }, retries: number, attempt = 1, previous: string | null = null): Promise<{ id: string }> {
     const label = args.label && attempt > 1 ? `${args.label} (retry ${attempt - 1})` : args.label;
     const mwDevice = args.serial && !o.mock ? await devices.details(args.serial).catch(() => null) : null;
-    const started = await mwRunner.start({ testsDir: args.testsDir, files: args.files ?? [], serial: args.serial,
+    const started = await mwRunner.start({ testsDir: args.testsDir, files: args.files ?? [], serial: args.serial, appPackage: args.appPackage,
           deviceModel: mwDevice?.model, androidVersion: mwDevice?.androidVersion,
           deviceType: mwDevice ? (mwDevice.isEmulator ? 'emulator' : 'real') : null,
           timeoutMs: args.timeoutMs, reportDir: args.reportDir, label });
@@ -164,6 +164,7 @@ export async function createVortex(o: VortexOptions) {
         try {
           fs.writeFileSync(path.join(run.dir, 'report.html'), renderHtml(rep));
           fs.writeFileSync(path.join(run.dir, 'report.json'), renderJson(rep));
+          bugReports(rep).forEach((text, i) => fs.writeFileSync(path.join(run.dir, `bug-report-${i + 1}.txt`), text));
         } catch {
           /* ignore */
         }
@@ -393,7 +394,7 @@ export async function createVortex(o: VortexOptions) {
           res.end(ext === '.png' ? fs.readFileSync(f) : redact(maskSecrets(fs.readFileSync(f, 'utf8'))));
           return true;
         }
-        out = { ...rep, retryNext: retryNext.get(rep.id) ?? null };
+        out = { ...rep, bugReports: bugReports(rep), retryNext: retryNext.get(rep.id) ?? null };
       }
       // ---- devices ----
       else if (!POST && p === '/api/devices') {
@@ -452,8 +453,10 @@ export async function createVortex(o: VortexOptions) {
         });
         out = { ref: inp.ref, ...r };
       } else if (!POST && p === '/api/project') out = { outDir: ctx.outDir(), ...listProject(ctx.outDir()) };
+      else if (!POST && p === '/api/project/flows') out = { flows: listFlows(ctx.outDir(), url.searchParams.get('pkg') || '') };
       else if (!POST && p === '/api/project/recording') {
-        out = readCaseRecording(ctx.outDir(), { module: url.searchParams.get('module') || '', case: url.searchParams.get('case') || '' });
+        const saved = readCaseRecording(ctx.outDir(), { module: url.searchParams.get('module') || '', case: url.searchParams.get('case') || '' });
+        out = { ...saved, labels: stepLabels(saved.recording.events).map((l) => redact(maskSecrets(l))) }; // masked like the step in a run result
       } else if (!POST && p === '/api/mobilewright/env') out = { ...detectMobilewright(ctx.outDir()), simulated: o.mock };
       // ---- runs ----
       else if (POST && p === '/api/runs') {

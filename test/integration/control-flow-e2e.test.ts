@@ -98,3 +98,22 @@ test('a While loop that never ends stops at its pass limit and fails clearly', {
   assert.equal(result.status, 'failed', result.summary);
   assert.match(result.failed[0].message, /Step 1: stopped after 2 passes because "Search" is visible stayed true/);
 });
+
+// Given a popup button that may be missing, When run, Then the step runs with it, is skipped without it, and an unmarked step still fails.
+test('"Skip if not shown" runs the step when the element is there and skips it when it is not', { skip }, async () => {
+  const button = byId(load('home.json'), 'home_my_products_button').target!;
+  const missing = { ...button, parts: { by: 'id' as const, value: `${PKG}:id/rate_us_later_button` } };
+  const rec = (optional: boolean) => fromUiSteps([
+    { type: 'tap', title: 'Later', target: missing, mode: 'name', optional, screen: HOME },
+    { type: 'tap', title: 'My Products', target: button, mode: 'name', optional: true, screen: HOME },
+    { type: 'press', title: 'Back', args: { key: 'BACK' }, screen: HOME },
+  ], { id: 'rec-optional', name: 'popup', module: 'logic', appPackage: PKG, serial: 'mock-device', screen: SIZE, version: 'test' });
+  const e = save(rec(true), 'popup');
+  for (const f of [e.plain, e.pom]) {
+    const { result, ops, output } = await run(f);
+    assert.equal(result.status, 'passed', `${f}: ${result.summary}\n${output.slice(-2500)}`);
+    assert.deepEqual(ops.filter((o) => o.op === 'tap').map((o) => o.id?.split('/').pop()), ['home_my_products_button'], f);
+  }
+  const { result } = await run(save(rec(false), 'popup-needed').plain);
+  assert.equal(result.status, 'failed', 'a normal step still fails when its element is missing');
+});

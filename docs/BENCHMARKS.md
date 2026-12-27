@@ -1,6 +1,6 @@
 # MobileWright benchmarks
 
-Tools > Benchmarks repeats one saved MobileWright case on the selected device. Choose iterations, warm-up count and whether to reset the app. Reset force-stops and relaunches the app outside the timed test; it does not erase data. Repeated tests may repeat their changes.
+More > Speed benchmarks repeats one saved MobileWright case on the selected device. Choose iterations, warm-up count and whether to reset the app. Reset force-stops and relaunches the app outside the timed test; it does not erase data. Repeated tests may repeat their changes.
 
 The analyzer instruments a copy of the Plain test, preserving original actions/assertions. It records runner wall time, available step/action/assertion timing marks, launch preamble and optional adb discovery timing. Unmeasured phases remain unavailable rather than estimated. Results include samples, medians, spread, variation, per-step summaries, notes and HTML/JSON exports. Warm-ups are excluded from measured summaries.
 

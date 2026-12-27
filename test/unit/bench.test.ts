@@ -56,7 +56,10 @@ test('instrumentation: marks every step in MobileWright, native and WebView, and
   }
   const web = instrumentTs(generateMobilewrightPlain(webSampleRecording({ iframe: false }), { caseSlug: 'c', size: SIZE }).files[0].content, '/m');
   assert.equal(web.webviewBlocks, 1);
-  assert.match(web.content, /__vortexMark\('end'\);\n {2}\} finally \{/);
+  assert.match(web.content, /__vortexMark\('end'\);\n {2}\} catch \(error\) \{/);
+  // tests saved before the failure screenshot was added have only a finally block
+  const older = instrumentTs("import { test } from 'x';\ntest('a', async () => {\n  try {\n    // 1. Tap\n    await tap();\n  } finally {\n    await close();\n  }\n});\n", '/m');
+  assert.match(older.content, /__vortexMark\('end'\);\n {2}\} finally \{/);
   assert.throws(() => instrumentTs("test('a', async () => {\n});\ntest('b', async () => {\n});\n", '/m'), /found 2/);
 });
 
