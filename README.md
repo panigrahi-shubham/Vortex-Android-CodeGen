@@ -1,6 +1,6 @@
 # Vortex Android Recorder
 
-**V6.0.0-beta.1 · MobileWright 1.3.0**
+**V6.0.0-beta.1 · MobileWright 1.5.0**
 
 Inspect Android screens, record actions, and generate TypeScript tests in Plain or Page Object Model (POM) format. Use the recorder with a connected Android device or try the Market Insights sample in mock mode.
 
@@ -8,9 +8,10 @@ Inspect Android screens, record actions, and generate TypeScript tests in Plain 
 
 - **New test** starts a named recording in the current module and export format. You can recover the draft after reloading. The first save checks for name collisions.
 - **Suggested next steps** guess what you will do next from your saved tests and the current screen. [How it works](#suggested-next-steps)
+- **Launch values** start the app with values such as `env=staging`, while recording and in the test. [How it works](#launch-values)
 - **Test data** lets you bind inputs and expected results to named rows. Plain and POM generate one test per row from the same recorded steps. [Market Insights example](#named-test-scenarios)
 - **Run reports** show which row failed and the recorded step when available. First-attempt passes and passes on retry have separate counts in the run details and exported reports.
-- **MobileWright 1.3.0** is now a pinned development dependency. Running `npm ci` installs the runner and its TypeScript definitions for Plain and POM replay.
+- **MobileWright 1.5.0** is now a pinned development dependency. Running `npm ci` installs the runner and its TypeScript definitions for Plain and POM replay.
 
 ## What you can do
 
@@ -29,7 +30,7 @@ Inspect Android screens, record actions, and generate TypeScript tests in Plain 
 | Node.js | **22.18 or newer**; Node.js 24 recommended |
 | Android platform-tools | `adb` available on `PATH` for physical-device work |
 | Android device | USB debugging or an already-paired, reachable Wi-Fi debugging connection |
-| Replay runner | **`@mobilewright/test@1.3.0`** in the output folder or a parent project |
+| Replay runner | **`@mobilewright/test@1.5.0`** in the output folder or a parent project |
 | Mock WebView / integration tests | Playwright and Chromium; see [Verification](#verification) |
 
 Replay uses the installed runner; Vortex does not download one on demand. Real WebView inspection and live recording require an app that exposes an inspectable page and the default Mobilecli hierarchy owner. A debuggable APK label alone does not establish DOM access.
@@ -52,7 +53,7 @@ After running `npm ci` in the repository root, check the connected device. The d
 adb devices -l
 ```
 
-If you use an output project outside this checkout, or previously installed a runner directly in `generated`, run `npm install --save-dev --save-exact @mobilewright/test@1.3.0` in that project. Vortex uses the nearest installed runner.
+If you use an output project outside this checkout, or previously installed a runner directly in `generated`, run `npm install --save-dev --save-exact @mobilewright/test@1.5.0` in that project. Vortex uses the nearest installed runner.
 
 Start Vortex with your app package and a serial reported as `device` by ADB.
 
@@ -243,6 +244,16 @@ Add decisions and loops without writing code. Purple steps are logic, and the st
 To put steps you already have inside a block, tick **Put steps I already have inside** in the form and enter the first and last step. **··· → Edit…** changes the limit, wait time or text. **Things to check** appears above the steps when something needs attention, such as an empty repeat, a test without checks, or a button that looks like a popup. **Go to step** shows the step.
 
 Logic is exported in Plain and POM. Checks work on app controls, not on WebView page elements. The legacy single-file format does not support logic steps.
+
+### Launch values
+
+Some apps read values when they start, for example to use a test server or to skip the tour. Ask the developers of your app which names it reads. On Android they are string extras of the start intent.
+
+1. Open **Test settings → Launch values** and write one `name=value` on each line, such as `env=staging`.
+2. Choose **Save and restart the app** to record against the app started that way. The restart is not a step.
+3. Record, save and run as usual. The test passes the values each time it starts the app.
+
+The values are saved with the test and visible in its code, so do not put passwords there. The names and values are up to your app: if it does not read them, nothing changes and there is no error. Running such a test needs MobileWright 1.5 or newer; Vortex says so when an older one is installed.
 
 ### Named test scenarios
 

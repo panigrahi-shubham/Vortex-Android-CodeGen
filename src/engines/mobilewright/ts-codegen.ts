@@ -1,7 +1,7 @@
 // MobileWright TypeScript generation from the shared recording model: Plain (one standalone spec) and
 // POM (pages, fixtures, data and a spec that reads like the recorded flow).
 //
-// Written against @mobilewright/test 1.3.0 and checked against its type definitions and runner:
+// Written against @mobilewright/test 1.5.0 and checked against its type definitions and runner:
 //  - getByText / getByLabel match EXACTLY by default, so `.nth(i)` uses the position among exact matches;
 //  - checks use the retrying matchers (toBeHidden, toBeDisabled, toHaveText, toContainText, toBeChecked,
 //    toBeSelected, toHaveCount, and `.not`), never one-shot reads;
@@ -19,7 +19,7 @@ import type { AssertionKind, LocatorParts, RecordedEvent, Recording, WebViewRef 
 import { validateAdbArgs, adbTransportArgs, adbTimeout } from '../../../public/adb-tools.js';
 
 export const MW_FORMAT = 'vortex-mobilewright v2';
-export const MW_VERIFIED_WITH = '@mobilewright/test 1.3.0';
+export const MW_VERIFIED_WITH = '@mobilewright/test 1.5.0';
 
 export const HARDWARE_BUTTONS = ['HOME', 'BACK', 'POWER', 'VOLUME_UP', 'VOLUME_DOWN', 'ENTER', 'DPAD_UP', 'DPAD_DOWN', 'DPAD_LEFT', 'DPAD_RIGHT', 'DPAD_CENTER', 'APP_SWITCH', 'LOCK'];
 const KEY_ALIASES: Record<string, string> = { RECENT: 'APP_SWITCH', RECENTS: 'APP_SWITCH' };
@@ -122,8 +122,16 @@ interface Style {
   value(e: RecordedEvent, screen: string, parts: LocatorParts, title: string): string;
 }
 
+/** Without launch values the line and the file stay as they were. */
+const launchLine = (rec: Recording) => (rec.app.launchValues ? 'await device.launchApp(bundleId, { args: launchValues });' : 'await device.launchApp(bundleId);');
+const launchConst = (rec: Recording) => (rec.app.launchValues
+  ? ['// The app gets these each time the test starts it (string extras of its start intent).', 'const launchValues = {', ...Object.entries(rec.app.launchValues).map(([name, value]) => `  ${ts(name)}: ${ts(value)},`), '};']
+  : []);
+
 interface Ctx {
   pkg: string;
+  /** The line that starts the app. */
+  launch: string;
   size: { width: number; height: number } | null;
   issues: GenerationIssue[];
   variant: 'plain' | 'pom';
@@ -354,7 +362,7 @@ function nativeEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
       issue('Vortex does not yet export a dedicated hide-keyboard action. Record "Back" instead if that closes the keyboard in your app.');
       break;
     case 'launch_app':
-      out.push('await device.launchApp(bundleId);', 'appClosed = false;');
+      out.push(ctx.launch, 'appClosed = false;');
       break;
     case 'close_app':
       out.push('await device.terminateApp(bundleId);', 'appClosed = true;');
@@ -678,7 +686,7 @@ function testDefinition(rec: Recording, fixtures: string, steps: string[]): stri
   if (rec.events.some((e) => slowWait(e.observations.settleMs))) test.push('  test.slow(); // slow screens while recording: allow three times the usual test time');
   // launchApp only brings an open app forward, on whatever screen it was left
   test.push('  await device.terminateApp(bundleId); // start from a freshly opened app');
-  if (rec.events[0]?.action.type !== 'launch_app') test.push('  await device.launchApp(bundleId);');
+  if (rec.events[0]?.action.type !== 'launch_app') test.push('  ' + launchLine(rec));
   test.push('  let appClosed = false;', '  try {');
   if (!steps.length) test.push('    // no steps recorded yet');
   for (const line of steps) test.push(line ? '    ' + line : '');
@@ -693,7 +701,7 @@ function testDefinition(rec: Recording, fixtures: string, steps: string[]): stri
 
 export function generateMobilewrightPlain(rec: Recording, o: MwOptions): { files: GeneratedFile[]; issues: GenerationIssue[] } {
   const pkg = rec.app.package;
-  const ctx: Ctx = { pkg, size: o.size, issues: [], variant: 'plain', uses: new Set(), wait: 0 };
+  const ctx: Ctx = { pkg, launch: launchLine(rec), size: o.size, issues: [], variant: 'plain', uses: new Set(), wait: 0 };
   const S: Style = {
     loc: (_s, parts) => mwLocator(parts, pkg, 'screen'),
     act: (kind, _s, parts, _t, opt) => {
@@ -723,7 +731,7 @@ export function generateMobilewrightPlain(rec: Recording, o: MwOptions): { files
   if (ctx.uses.has('visualTap')) out.push(...visualImports('./visual/replay'));
   const mwTypes = [...(ctx.uses.has('tapOrAt') ? ['Locator'] : []), ...(ctx.uses.has('coordinateGuard') ? ['Screen'] : []), ...(ctx.uses.has('webLocator') ? ['MobileWebViewLocator', 'MobileWebViewPage'] : [])];
   if (mwTypes.length) out.push(`import type { ${mwTypes.join(', ')} } from 'mobilewright';`);
-  out.push('', 'test.use({ autoAppLaunch: false });', '', `const bundleId = ${ts(pkg)};`);
+  out.push('', 'test.use({ autoAppLaunch: false });', '', `const bundleId = ${ts(pkg)};`, ...launchConst(rec));
   if (b.some(line => /\bid\(/.test(line))) out.push('const id = (name: string) => `${bundleId}:id/${name}`;');
   out.push('');
   if (ctx.uses.has('tapOrAt')) out.push(...TAP_OR_AT, '');
@@ -751,7 +759,7 @@ const webVar = (p: PagePlan) => camel([...p.words, 'web', 'page']);
 export function generateMobilewrightPom(rec: Recording, o: MwOptions): { files: GeneratedFile[]; issues: GenerationIssue[] } {
   const pkg = rec.app.package;
   const reg = new PageRegistry();
-  const ctx: Ctx = { pkg, size: o.size, issues: [], variant: 'pom', uses: new Set(), wait: 0 };
+  const ctx: Ctx = { pkg, launch: launchLine(rec), size: o.size, issues: [], variant: 'pom', uses: new Set(), wait: 0 };
   const usedPages = new Set<PagePlan>();
   const webReg = new PageRegistry();
   const data = new Map<string, string>(); // key -> event id
@@ -958,7 +966,7 @@ export function generateMobilewrightPom(rec: Recording, o: MwOptions): { files: 
   for (const p of webPages) imports.push(`import { ${webClass(p)} } from '../pages/${webClass(p)}';`);
   const dataNames = [hasData ? 'data' : '', hasSecrets ? 'secrets' : ''].filter(Boolean);
   if (dataNames.length) imports.push(`import { ${dataNames.join(', ')} } from '../${dataFile}';`);
-  const spec = [...header(rec, 'POM', o.size), ...imports, '', 'test.use({ autoAppLaunch: false });', ''];
+  const spec = [...header(rec, 'POM', o.size), ...imports, '', 'test.use({ autoAppLaunch: false });', '', ...(rec.app.launchValues ? [...launchConst(rec), ''] : [])];
   if(ctx.uses.has('adbCommand'))spec.push(...ADB_HELPER,'');
   if (ctx.uses.has('condition')) spec.push(...CONDITION_HELPER, '');
   const fixtures = ['device', ...(usesScreen ? ['screen'] : []), ...used.map(pageVar)];

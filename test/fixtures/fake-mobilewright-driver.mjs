@@ -206,8 +206,8 @@ export default class FakeMobilewrightDriver {
   async setFoldState() {}
 
   // ---- apps ----
-  async launchApp(bundleId) {
-    this.#log('launchApp', { bundleId });
+  async launchApp(bundleId, opts) {
+    this.#log('launchApp', { bundleId, ...(opts?.args ? { args: opts.args } : {}) });
     this.appRunning = true;
     this.#go('home');
   }

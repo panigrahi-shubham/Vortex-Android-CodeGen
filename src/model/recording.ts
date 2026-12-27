@@ -8,6 +8,7 @@
 // Saving keeps the previous file in recording.history/.
 
 import { validVisualTarget, type VisualTarget } from '../visual/replay.ts';
+import { checkLaunchValues } from '../../public/launch-values.js';
 
 export const RECORDING_SCHEMA = 'vortex.recording';
 export const RECORDING_VERSION = 2;
@@ -175,7 +176,8 @@ export interface Recording {
   createdAt: string;
   updatedAt: string;
   generator: { name: 'vortex-android-recorder'; version: string };
-  app: { package: string };
+  /** launchValues: passed to the app each time the test starts it (MobileWright 1.5 `args`). Never for passwords: the test file shows them. */
+  app: { package: string; launchValues?: Record<string, string> };
   device: { serial: string | null; screen: { width: number; height: number } | null };
   events: RecordedEvent[];
   scenarios?: ScenarioRow[];
@@ -247,11 +249,13 @@ export interface RecordingMeta {
   screen: { width: number; height: number } | null;
   createdAt?: string;
   scenarios?: ScenarioRow[];
+  launchValues?: Record<string, string>;
   version: string;
 }
 
 export function fromUiSteps(steps: UiStep[], meta: RecordingMeta): Recording {
   const now = new Date().toISOString();
+  const launchValues = checkLaunchValues(meta.launchValues);
   const events = steps.map((st, i): RecordedEvent => {
     if (!ACTION_TYPES.includes(st.type as ActionType)) throw new RecordingError(`step ${i + 1}: unknown action "${st.type}"`);
     const a = st.args ?? {};
@@ -333,7 +337,7 @@ export function fromUiSteps(steps: UiStep[], meta: RecordingMeta): Recording {
     createdAt: meta.createdAt ?? now,
     updatedAt: now,
     generator: { name: 'vortex-android-recorder', version: meta.version },
-    app: { package: meta.appPackage },
+    app: { package: meta.appPackage, ...(launchValues ? { launchValues } : {}) },
     device: { serial: meta.serial, screen: meta.screen },
     events,
     migratedFrom: null,
@@ -493,6 +497,7 @@ export function migrateRecording(input: unknown, meta?: Partial<RecordingMeta>):
       serial: meta?.serial ?? null,
       screen: meta?.screen ?? null,
       scenarios: Array.isArray(obj) ? meta?.scenarios : obj.scenarios ?? meta?.scenarios,
+      launchValues: meta?.launchValues,
       version: meta?.version ?? 'unknown',
     });
     return { ...rec, migratedFrom: 0 };
@@ -523,6 +528,7 @@ export function validateRecording(r: Recording): Recording {
     if (e && e.webview === undefined) (e as RecordedEvent).webview = null;
   });
   if (problems.length) throw new RecordingError(`invalid recording: ${problems.join(', ')}`);
+  checkLaunchValues(r.app.launchValues);
   validateBlocks(r.events);
   validateScenarios(r);
   return r;

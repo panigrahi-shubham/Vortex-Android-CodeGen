@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Launch values**: start the app with values such as `env=staging`, while recording and in every test run. See [the README](README.md#launch-values). Tests without launch values keep the same code.
+- Upgrade the replay and development runner to `@mobilewright/test@1.5.0` (Mobilecli 1.0.30, Playwright 1.66.1). Run `npm ci` after updating, and install the same version in output projects outside this folder.
 - **Fix this step** after a failed run, and in Results: opens the saved test at the step that failed and marks it.
 - **Things to check** has a **Go to step** button, finds popups and permission questions (with **Skip if not shown** as one click), and says when a test has no checks.
 - **Skip if not shown** for popups: tick it on a tap, and the test waits up to 3 seconds for the control, then goes on without the step.
