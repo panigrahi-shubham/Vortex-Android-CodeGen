@@ -13,14 +13,17 @@ export function setupAiPanel(app) {
   let mine = { id: null, state: null };
   let handedOver = null; // signature of the steps the AI already has
   let asked = new Set();
-  let acted = 0;
+  let acted = null; // actions of the AI that this page knows about
+  let used = false; // it acted, and this page has not yet compared its picture
+  let old = false; // the picture is from before the last action
   const title = document.title;
 
   async function post(op, body = {}) {
+    const held = app.screen();
     const r = await fetch('/api/agent/window/' + op, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Vortex-Window': token }, body: JSON.stringify(body) });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error(data.error || r.statusText), { status: r.status });
-    return data;
+    return { ...data, held };
   }
 
   function begin(clear) {
@@ -45,10 +48,16 @@ export function setupAiPanel(app) {
   function update(next) {
     view = next;
     // The AI used this phone. The person must see the screen as it is now before they allow something on it.
-    if (view.acted > acted) app.old();
-    const fresh = view.approvals.some((a) => !asked.has(a.id));
-    if (view.acted > acted && (fresh || view.approvals.length)) { if (app.idle()) { acted = view.acted; app.show(); } }
-    else if (!view.approvals.length) acted = view.acted;
+    if (acted !== null && view.acted > acted) used = true;
+    acted = view.acted;
+    // Only a picture that did not change while Vortex was asked can be compared. A refreshed one is not old.
+    if (app.idle() && view.held && view.held === app.screen()) {
+      const current = view.held === view.screen;
+      if (current) old = false;
+      else if (used) { old = true; app.old(); }
+      used = false;
+    }
+    if (old && view.approvals.length && app.idle()) { old = false; app.show(); }
     const rec = view.recording;
     if (!rec) mine = { id: null, state: null };
     else if (mine.id !== rec.id) {

@@ -145,6 +145,8 @@ test('the person approves, records and stays in charge; the AI writes and runs t
     // ---- a risky tap: refused, then allowed once
     const products = await ai.call('do_action', { action: 'tap', element: ref(await ai.call('get_screen'), '"My Products"') });
     const del = ref(products, '"Delete"');
+    // The window notices the action before the question comes: it must still show the new screen with the question.
+    await page.locator('#webStatus', { hasText: 'The AI used the phone' }).waitFor();
     const first = ai.call('do_action', { action: 'tap', element: del, why: 'Checking the delete question' });
     await strip.getByText('wants to: Tap "Delete", next to "').waitFor();
     assert.match(await strip.innerText(), /next to "[^"]*Carbon/, 'the person sees which product');
@@ -170,7 +172,11 @@ test('the person approves, records and stays in charge; the AI writes and runs t
       await page.locator('#steps .step', { hasText: value }).waitFor();
     };
     await ai.call('do_action', { action: 'open_app', pictures: 'none' });
+    // Refreshed before the window noticed the action: a fresh picture stays usable.
     await page.locator('#btnRefresh').click();
+    await page.waitForFunction("!document.body.classList.contains('busy')");
+    await page.waitForTimeout(2000);
+    assert.doesNotMatch(await page.locator('#webStatus').innerText(), /AI used the phone/);
     await typeIn('my own step');
     const started = await ai.call('start_recording', { name: 'Find a buyer' });
     assert.equal(started.own.status, 'recording', started.text);

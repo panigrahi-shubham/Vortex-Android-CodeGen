@@ -2337,6 +2337,8 @@ $('#bCancel').onclick = async () => { if (BENCH) await call('/api/bench/' + enco
     old() { if (!screenStale && S) { discardDeviceTargets(); $('#webStatus').textContent = 'The AI used the phone. Press Refresh to see it now.'; } },
     recorded: () => safeDraft({ steps: stepPayload(), assets, scenarios, launchValues, size: S ? { width: S.width, height: S.height } : null }),
     signature: recordingSignature,
+    /** The picture this page shows; null while there is none. */
+    screen: () => S?.screenId ?? null,
   });
   // First visit on a real setup: show what is missing once (afterwards it is one click away in the guide bar).
   setupLoad().then((d) => {

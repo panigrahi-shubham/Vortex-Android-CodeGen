@@ -52,6 +52,8 @@ export interface AgentDeps {
   selectRecorder(serial: string, app: string): Promise<void>;
   /** The recorder's picture is old after the AI used the same phone. */
   phoneUsed(serial: string): void;
+  /** The screen that the recorder may act on now; null when it must be read again. */
+  recorderScreen(): string | null;
   openWindow(): void;
   log(...a: unknown[]): void;
   adb?: Adb;
@@ -577,6 +579,7 @@ export function createAgent(d: AgentDeps) {
       recording: recording && { id: recording.id, client: recording.client, name: recording.name, app: recording.app, serial: recording.serial, status: recording.status },
       showUnreadable: settings().showUnreadable,
       acted: acted.serial === d.recorder.serial() ? acted.count : 0,
+      screen: d.recorderScreen(),
     };
   }
   function fromWindow(op: string, req: IncomingMessage, body: Body): unknown {

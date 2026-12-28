@@ -107,6 +107,7 @@ async function initialize() {
       invalidateConnectionScreen();
     }),
     phoneUsed: (serial) => { if (serial === currentSerial()) { webviews.invalidate(); invalidateConnectionScreen(); } },
+    recorderScreen: () => (state.invalid ? null : state.screenId ?? null),
     openWindow, log,
   });
   } catch (e) {
