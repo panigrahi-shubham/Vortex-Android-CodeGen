@@ -150,6 +150,10 @@
   .grid2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 14px; }
   .grid2 label { display: flex; flex-direction: column; gap: 3px; color: var(--mut); }
   .grid2 label.chk { flex-direction: row; align-items: center; gap: 8px; color: var(--txt); }
+  #scenarioBindings .bind { display: grid; grid-template-columns: minmax(0, 1fr) 190px 150px; gap: 8px; align-items: center; padding: 3px 0; } #scenarioBindings .bind span { overflow-wrap: anywhere; }
+  #scenarioTable { overflow-x: auto; margin: 0 -4px 8px; padding: 4px; } #scenarioTable p { margin: 4px 0; } #scenarioJson { margin: 10px 0; }
+  table.data { border-collapse: collapse; } table.data th { text-align: left; font-weight: 600; padding: 4px 8px 4px 0; } table.data td { padding: 3px 8px 3px 0; } table.data input { width: 100%; min-width: 150px; }
+  @media (max-width: 700px) { #scenarioBindings .bind { grid-template-columns: 1fr; } }
   table.devs { width: 100%; border-collapse: collapse; font-size: 12.5px; }
   table.devs th, table.devs td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   table.devs th { color: var(--mut); font-weight: 600; }
@@ -327,13 +331,16 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 
 <dialog id="scenarioDialog" class="wide" aria-labelledby="scenarioTitle">
   <div class="dlg">
-    <div class="dlg-hd"><h2 id="scenarioTitle">Test scenarios</h2><button data-close>Cancel</button></div>
-    <p>Give each input or expected result you want to vary a column name. Leave other fields blank to use the recording.</p>
+    <div class="dlg-hd"><h2 id="scenarioTitle">Test data</h2><button data-close>Cancel</button></div>
+    <p>Run the same steps several times with different values. Each row below becomes one test.</p>
+    <h3>1. Which values change?</h3>
     <div id="scenarioBindings"></div>
-    <p><label for="scenarioRows">Named data rows (JSON)</label></p>
-    <textarea id="scenarioRows" rows="10" style="width:100%;font-family:monospace" spellcheck="false"></textarea>
+    <h3>2. One row for each test</h3>
+    <div id="scenarioTable"></div>
+    <div class="row"><button id="scenarioAdd">Add a row</button></div>
+    <details id="scenarioJson"><summary>Edit as JSON</summary><textarea id="scenarioRows" rows="8" style="width:100%;font-family:monospace" spellcheck="false" aria-label="Rows as JSON"></textarea></details>
     <div id="scenarioError" class="warn" role="status"></div>
-    <div class="row"><button id="scenarioAdd">Add row from recording</button><button id="scenarioApply" class="primary">Apply scenarios</button><button id="scenarioRemove">Remove scenarios</button></div>
+    <div class="row"><button id="scenarioApply" class="primary">Use this data</button><button id="scenarioRemove">Remove test data</button></div>
   </div>
 </dialog>
 
@@ -353,12 +360,12 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
     <div class="dlg-hd"><h2 id="repTitle">Results</h2><button id="repRefresh">Refresh</button><button data-close>Close</button></div>
     <div id="repRecovered"></div>
     <div class="row">
-      <select id="repFw"><option value="">All frameworks</option><option value="mobilewright">MobileWright</option></select>
+      <select id="repFw" hidden><option value="">All frameworks</option><option value="mobilewright">MobileWright</option></select>
       <select id="repSt"><option value="">All results</option><option value="passed">Passed</option><option value="failed">Failed</option><option value="error">Error</option><option value="interrupted">Interrupted</option><option value="cancelled">Cancelled</option><option value="timeout">Timeout</option><option value="no-tests">No tests</option></select>
       <input id="repQ" type="text" placeholder="Search test or device" style="width:220px">
       <span id="repCount" class="mut"></span>
     </div>
-    <div class="rep-grid"><div id="repList"></div><div id="repDetail" class="note">Select a run.</div></div>
+    <div class="rep-grid"><div id="repList"></div><div id="repDetail" class="note" hidden></div></div>
   </div>
 </dialog>
 
@@ -382,13 +389,13 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
   <div class="dlg">
     <div class="dlg-hd"><h2 id="runTitle">Tests</h2><button id="rRefresh">Refresh</button><button data-close>Close</button></div>
     <div id="mwEnv" class="note">Checking MobileWright...</div>
-    <div><div class="mod-hd"><h3>Saved test cases</h3><label class="mut" title="Run a failed test again (automation failures only); every attempt keeps its own report">Retries on failure <select id="rRetries"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></label><button data-runall="mobilewright">Run all MobileWright</button></div><div id="rProject"></div></div>
-    <details id="rLooseWrap"><summary>Loose files from earlier versions</summary><div id="rTests"></div></details>
     <div id="rActive" style="display:none">
-      <div class="row"><h3 style="flex:1">Current run <span id="rStatus" class="stat"></span></h3><button id="rCancel">Cancel run</button></div>
-      <pre id="rOut" class="log" style="max-height:300px"></pre>
+      <div class="row"><h3 style="flex:1"><span id="rHead">Running now</span> <span id="rStatus" class="stat"></span></h3><button id="rCancel">Cancel run</button></div>
       <div id="rResult"></div>
+      <details id="rLog" open><summary>Log</summary><pre id="rOut" class="log" style="max-height:300px"></pre></details>
     </div>
+    <div><div class="mod-hd"><h3>Saved test cases</h3><label class="mut" title="Run a failed test again (automation failures only); every attempt keeps its own report">Retries on failure <select id="rRetries"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></label><button data-runall="mobilewright">Run all tests</button></div><div id="rProject"></div></div>
+    <details id="rLooseWrap"><summary>Loose files from earlier versions</summary><div id="rTests"></div></details>
     <details><summary>History</summary><div id="rHistory"></div></details>
   </div>
 </dialog>
@@ -426,13 +433,13 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 
 <dialog id="devDlg" aria-labelledby="devTitle">
   <div class="dlg">
-    <div class="dlg-hd"><h2 id="devTitle">Device connection</h2><button id="devRefresh">Refresh</button><button data-close>Close</button></div>
-    <p>USB devices must be connected to the machine running Vortex. For Wi-Fi debugging, pair on that host first, then enter the connection address below.</p>
-    <form id="devConnectForm"><label>Wi-Fi ADB address <input id="devEndpoint" placeholder="192.168.1.40:5555" maxlength="260" required></label> <button id="devConnect" type="submit">Connect</button></form>
-    <p><label>Mobilecli alias (optional) <input id="devAlias" maxlength="128" placeholder="Use only when different from ADB serial"></label></p>
+    <div class="dlg-hd"><h2 id="devTitle">Phone connection</h2><button id="devRefresh">Refresh</button><button data-close>Close</button></div>
+    <p><b>USB:</b> connect the phone to this computer. <b>Wi-Fi:</b> pair the phone with this computer first, then enter the address the phone shows.</p>
+    <form id="devConnectForm"><label>Wi-Fi address <input id="devEndpoint" placeholder="192.168.1.40:5555" maxlength="260" required></label> <button id="devConnect" type="submit">Connect</button></form>
+    <p><label>Second name of the phone (rarely needed) <input id="devAlias" maxlength="128" title="The Mobilecli ID, only when it differs from the ADB serial" placeholder="Mobilecli ID"></label></p>
     <div id="devStatus" class="note" role="status" aria-live="polite"></div>
-    <button id="devRecover" disabled>Recover selected device</button>
-    <p class="mut">Selection applies to this recorder session. Recovery keeps recorded steps and requires a fresh screen before more actions.</p>
+    <button id="devRecover" disabled>Reconnect this phone</button>
+    <p class="mut">Your recorded steps are kept when you change or reconnect the phone. Press Refresh on the main screen afterwards.</p>
     <div id="devList">Loading...</div>
     <div id="devDetails"></div>
   </div>
@@ -471,7 +478,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
     <input id="textInputValue" type="text" autocomplete="off" style="width:100%">
     <p id="textInputHint" class="mut"></p>
     <p id="quickPreviewRow" hidden><label><input id="quickPreview" type="checkbox" checked> Fast screenshot preview; refresh controls afterward</label></p>
-    <div class="row"><button value="cancel" formnovalidate>Cancel</button><button value="submit" class="primary">Type on phone</button></div>
+    <div class="row"><button type="button" data-close>Cancel</button><button value="submit" class="primary">Type on phone</button></div>
   </form>
 </dialog>
 
@@ -525,7 +532,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 import { setupScenarioEditor } from '/scenario-editor.js';
 import { editStep, duplicateStep, hitCandidates, ambiguousHit, reviewRecording, safeDraft } from '/recording-tools.js';
 import { isControl, OPENS, CONDITIONAL, blockDepths, blockEnd, blockStart, branches, canMove, conditionChoices, insertBlock, insideLoop, moveStep, openBlocks, parseRange, removeStep, unwrapBlock } from '/logic-tools.js';
-import { stepText, stepSentence, controlKind, canBeOptional } from '/step-text.js';
+import { stepText, stepSentence, controlKind, plainTitle, canBeOptional } from '/step-text.js';
 import { learn, predictNext, signature } from '/next-step.js';
 import { findEditableInput } from '/input-controls.js';
 import { setupWebviewPanel } from '/webview-panel.js';
@@ -708,7 +715,7 @@ function renderInspectorList() {
   // Buttons, fields and texts first; layout areas are rarely what a test needs.
   const area = (n) => /^(Area|List)$/.test(controlKind(n.type));
   if (!q) nodes.sort((a, b) => area(a) - area(b));
-  $('#inspectList').innerHTML = nodes.slice(0, 300).map(n => `<button data-inspect-node="${n.id}" title="${esc(titleOf(n))}">${esc(titleOf(n))}<small>${esc(controlKind(n.type))}${n.identifier ? ' · ' + esc(tail(n.identifier)) : ''}</small></button>`).join('') || `<p class="mut">${S && !S.stale && !S.previewOnly ? 'No control matches.' : 'The controls on the phone screen are listed here.'}</p>`;
+  $('#inspectList').innerHTML = nodes.slice(0, 300).map(n => `<button data-inspect-node="${n.id}" title="${esc(plainTitle(titleOf(n)))}">${esc(plainTitle(titleOf(n)))}<small>${esc(controlKind(n.type))}${n.identifier ? ' · ' + esc(tail(n.identifier)) : ''}</small></button>`).join('') || `<p class="mut">${S && !S.stale && !S.previewOnly ? 'No control matches.' : 'The controls on the phone screen are listed here.'}</p>`;
   if (nodes.length > 300) $('#inspectList').insertAdjacentHTML('beforeend', '<p class="mut">Showing 300 controls. Type a name to find more.</p>');
 }
 function inspectorChoices(n) {
@@ -767,7 +774,7 @@ function renderPanel() {
   const chooser = overlaps.length > 1 ? `<label class="form"><span>${unclear ? '<b>Several controls overlap here.</b> Which one do you mean?' : 'Controls at this point'}</span><select id="overlapChoice">${overlaps.slice(0, 40).map((o) => `<option value="${o.id}" ${o.id === n?.id ? 'selected' : ''}>${esc(titleOf(o).slice(0, 60))} · ${esc(controlKind(o.type))}</option>`).join('')}</select></label>` : '';
   const act = (kind, label, on = true) => on ? `<button data-ins-action="${kind}">${label}</button>` : '';
   const state = n ? [n.enabled === false && 'disabled', n.checked === true && 'checked', n.selected === true && 'selected'].filter(Boolean) : [];
-  let html = `<div class="who"><div><h2>${n ? esc(titleOf(n)) : 'A spot without a control'}</h2><p>${n ? esc([controlKind(n.type), ...state].join(', ')) : 'The app does not describe what is here.'}</p></div><button class="icon" data-ins-action="close" aria-label="Close">${ICON.close}</button></div>` + (unclear ? chooser : '');
+  let html = `<div class="who"><div><h2>${n ? esc(plainTitle(titleOf(n))) : 'A spot without a control'}</h2><p>${n ? esc([controlKind(n.type), ...state].join(', ')) : 'The app does not describe what is here.'}</p></div><button class="icon" data-ins-action="close" aria-label="Close">${ICON.close}</button></div>` + (unclear ? chooser : '');
   if (panelForm) html += formHtml(panelForm, n);
   else {
     const input = shown && findInput(n), typeable = !!input?.target?.parts && !input.target.viaAncestor && input.target.kind !== 'coordinate';
@@ -1593,7 +1600,7 @@ $('#newFileForm').onsubmit = event => {
   const name = $('#newFileName').value.trim();
   if (!name) { $('#newFileName').focus(); return; }
   replaceSteps([]); assets = []; scenarios = undefined; launchValues = undefined;
-  newFileDraft = true; lastSaved = null; savedSig = null;
+  newFileDraft = true; lastSaved = null; savedSig = null; openedCase = '';
   try { localStorage.removeItem('vortex.lastSaved'); } catch {}
   restoreOffered = true;
   $('#restoreBanner').style.display = 'none';
@@ -1670,6 +1677,7 @@ function recordingSignature() {
   return JSON.stringify([projectBody(), $('#fw').value]);
 }
 // Returns true when everything was written. `quiet` skips the result dialog unless a file needs a decision.
+let openedCase = ''; // the saved test these steps belong to; saving over any other one asks first
 async function saveRecording(replace, quiet = false) {
   if (saving || loadingRecording) return false;
   saving = true;
@@ -1684,7 +1692,17 @@ async function saveRecording(replace, quiet = false) {
       const r = await api('/api/save', { name: body.name, code: current.code, assets: attached, createOnly: body.createOnly });
       toast('Saved: ' + r.file);
     } else {
-      const r = await call('/api/project/save', { ...body, assets: attached, replace });
+      const save = (extra) => call('/api/project/save', { ...body, assets: attached, replace, ...extra });
+      let r = await save({ openedCase });
+      if (r.data.code === 'CASE_EXISTS') {
+        const taken = /^The case (\S+) already/.exec(r.data.error)?.[1] || `${body.module}/${body.name}`;
+        if (!confirm(`You already have a saved test named ${taken}. Replace it with this recording?\n\nTo keep it, choose Cancel and give this test another name.`)) {
+          toast(`Not saved: ${taken} already exists. Type another test name, then save.`, true);
+          $('#tname').focus(); $('#tname').select();
+          return false;
+        }
+        r = await save({ createOnly: false });
+      }
       if (!showProjectSave(r, quiet)) return false;
     }
     if (body.name === $('#tname').value && body.module === $('#tmodule').value && format === $('#fw').value) newFileDraft = false;
@@ -1721,6 +1739,7 @@ function showProjectSave(r, quiet) {
   }
   $('#saveTitle').textContent = d.conflicts.length ? 'Saved, with files to review' : 'Saved';
   lastSaved = { module: d.ref.module, case: d.ref.case, frameworks: projectBody().frameworks };
+  openedCase = d.ref.module + '/' + d.ref.case;
   try { localStorage.setItem('vortex.lastSaved', JSON.stringify(lastSaved)); } catch {}
   html = `<div class="row" style="margin-bottom:8px">${lastSaved.frameworks.map((f) => `<button class="primary" data-runnow="${f}">Run test</button>`).join('')}</div>` + html;
   $('#saveBody').innerHTML = html;
@@ -1764,7 +1783,7 @@ function persistDraft(data){
 function autosave(savedToFile) {
   if (!restoreOffered) return; // do not overwrite an older recording before the user has answered the restore prompt
   if (!steps.length && !newFileDraft) return clearAutosave();
-  const data = safeDraft({ steps, assets, scenarios, launchValues, newFileDraft, pkg:$('#pkg').value||S?.pkg, device:S?.device||'', capturePolicy:$('#capturePolicy').value, name: $('#tname').value, module: $('#tmodule').value, savedAt: new Date().toISOString(), savedToFile: !!savedToFile });
+  const data = safeDraft({ steps, assets, scenarios, launchValues, newFileDraft, openedCase, pkg:$('#pkg').value||S?.pkg, device:S?.device||'', capturePolicy:$('#capturePolicy').value, name: $('#tname').value, module: $('#tmodule').value, savedAt: new Date().toISOString(), savedToFile: !!savedToFile });
   try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(data)); }
   catch { try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ ...data, assets: [] })); } catch { /* storage unavailable */ } }
   clearTimeout(draftTimer);draftTimer=setTimeout(()=>persistDraft(data),450);
@@ -1785,7 +1804,7 @@ async function offerRestore() {
     loadingRecording = true;
     try {
       if (data.pkg) { await api('/api/config', { pkg: data.pkg }); $('#pkg').value = data.pkg; }
-      newFileDraft = data.newFileDraft === true;
+      newFileDraft = data.newFileDraft === true; openedCase = data.openedCase || '';
       replaceSteps(data.steps); scenarios = data.scenarios; launchValues = data.launchValues; assets = data.assets || []; $('#tname').value = data.name || 'recorded flow'; if (data.module) $('#tmodule').value = data.module;
       if (data.capturePolicy) $('#capturePolicy').value = data.capturePolicy;
       restoreOffered = true; $('#restoreBanner').style.display = 'none'; renderSteps(); regenerate(); toast('Restored ' + steps.length + ' steps.');
@@ -1826,19 +1845,18 @@ async function runsLoad(refreshEnv) {
   if (mw.ok) {
     const m = mw.data;
     $('#mwEnv').className = 'note ' + (m.ok ? '' : 'warn');
-    $('#mwEnv').innerHTML = (m.ok ? `MobileWright: @mobilewright/test ${esc(m.version || '?')} in <code>${esc(m.projectDir)}</code>` + (m.config ? ` · config <code>${esc(m.config.split(/[\\/]/).pop())}</code>` : '')
+    $('#mwEnv').innerHTML = (m.ok ? `<details><summary>MobileWright ${esc(m.version || '?')} is ready</summary>Used from <code>${esc(m.projectDir)}</code>` + (m.config ? ` with <code>${esc(m.config.split(/[\\/]/).pop())}</code>` : '') + '</details>'
       : '<b>MobileWright is not ready:</b> ' + esc(m.problems.join(' ')) + (m.installCommand ? `<br>In your MobileWright project run: <code>${esc(m.installCommand)}</code>` : '')) +
-      (m.simulated ? '<br><span class="warn">Mock mode: MobileWright runs use a simulated device (sample screens). Results say nothing about a real phone.</span>' : '');
+      (m.simulated ? '<div class="warn">Practice mode: tests run on a simulated phone. Results say nothing about a real phone.</div>' : '');
   } else { $('#mwEnv').className = 'note err'; $('#mwEnv').textContent = mw.data.error || 'MobileWright check failed'; }
   if (proj.ok) {
     const mods = proj.data.modules;
-    const fwName = { mobilewright: 'MobileWright' };
-    $('#rProject').innerHTML = mods.length ? mods.map((m) => `<div class="mod-hd"><h3>${esc(m.module)}</h3><button data-runmod="${esc(m.module)}" data-engine="mobilewright">Run module: MobileWright</button></div>` +
+    $('#rProject').innerHTML = mods.length ? mods.map((m) => `<div class="mod-hd"><h3>${esc(m.module)}</h3><button data-runmod="${esc(m.module)}" data-engine="mobilewright">Run all in ${esc(m.module)}</button></div>` +
       m.cases.map((c) => `<div class="case"><div class="hd"><b>${esc(c.name)}</b><span class="mut">${esc(c.case)} · ${esc(c.mode)}${c.target ? ', runs ' + esc(c.target) : ''} · ${esc(fmtTime(c.updatedAt))}</span><button data-open="${esc(c.module)}/${esc(c.case)}">Open</button></div>` +
         (c.pendingReview.length ? `<div class="warn">${c.pendingReview.length} file(s) have a newer generated version (.vortex-new) to review.</div>` : '') +
-        c.entries.filter((e) => e.framework === 'mobilewright').map((e) => `<div class="entry"><span class="badge">${esc(fwName[e.framework])} ${esc(e.variant)}</span><span class="f">${esc(e.path)}${e.discoverable ? '' : ' <span class="mut">(not run by default)</span>'}${e.exists ? '' : ' <span class="warn">missing</span>'}</span>` +
+        c.entries.filter((e) => e.framework === 'mobilewright').map((e) => `<div class="entry"><span class="badge">${e.variant === 'pom' ? 'Page objects' : 'Plain'}</span><span class="f">${esc(e.path)}${e.discoverable ? '' : ' <span class="mut">(not run by default)</span>'}${e.exists ? '' : ' <span class="warn">missing</span>'}</span>` +
           (e.exists ? `<button class="primary" data-runcase="${esc(c.module)}/${esc(c.case)}" data-engine="${esc(e.framework)}" data-variant="${esc(e.variant)}">Run</button>` : '') + '</div>').join('') + '</div>').join('')).join('')
-      : `<div class="mut">No saved test cases in ${esc(proj.data.outDir)} yet. Record steps, then press "Save to project".</div>`;
+      : `<div class="mut">No saved test cases in ${esc(proj.data.outDir)} yet. Record some steps, then press Save.</div>`;
   }
   if (tests.ok) {
     $('#rLooseWrap').style.display = tests.data.tests.length ? '' : 'none';
@@ -1911,7 +1929,8 @@ async function startRun(body, resolvedConflict = false) {
     }
     toast((r.data.error || 'Could not start') + (r.data.details && r.data.details.installCommand ? ' Run: ' + r.data.details.installCommand : ''), true); return;
   }
-  RUN = { id: r.data.id, next: 0 }; $('#rOut').textContent = ''; $('#rResult').innerHTML = ''; runPoll();
+  RUN = { id: r.data.id, next: 0 }; $('#rOut').textContent = ''; $('#rResult').innerHTML = ''; $('#rLog').open = true; runPoll();
+  $('#rActive').scrollIntoView({ block: 'nearest' });
   } finally {
     if (!resolvedConflict) RUN_STARTING = false;
   }
@@ -1943,6 +1962,7 @@ async function openCase(module, cs) {
   }
   $('#runDlg').close();
   lastSaved = { module, case: cs, frameworks: ['mobilewright'] };
+  openedCase = module + '/' + cs;
   savedSig = recordingSignature();
   try { localStorage.setItem('vortex.lastSaved', JSON.stringify(lastSaved)); } catch {}
   renderSteps(true); regenerate();
@@ -1958,11 +1978,12 @@ async function runPoll() {
   if (d.output) { const out = $('#rOut'); out.textContent += d.output; out.scrollTop = 1e9; }
   RUN.next = d.next;
   $('#rStatus').textContent = d.status; $('#rStatus').className = 'stat ' + d.status;
-  $('#rCancel').disabled = !!d.result;
+  $('#rCancel').hidden = $('#rCancel').disabled = !!d.result; $('#rHead').textContent = d.result ? 'Last run' : 'Running now';
   if (d.result) {
     runResult(d);
     if (d.retryNext) { toast('Failed: running it again (retry, with its own report).'); RUN = { id: d.retryNext, next: 0 }; $('#rOut').textContent += '\n[vortex] retrying in a new run ' + d.retryNext + '\n'; runTimer = setTimeout(runPoll, 700); return; }
     if (d.result.status === 'failed' && Number($('#rRetries').value) > 0 && !RUN.waitedRetry) { RUN.waitedRetry = true; runTimer = setTimeout(runPoll, 1200); return; } // the retry may start a moment later
+    $('#rLog').open = !['passed', 'failed'].includes(d.result.status); // a pass or an explained failure needs no log
     RUN = null; runsLoad(); return;
   }
   runTimer = setTimeout(runPoll, 700);
@@ -1999,7 +2020,7 @@ function diagHtml(g) {
 $('#rResult').addEventListener('click', (e) => { const b = e.target.closest('[data-openrep]'); if (b) openReports(b.dataset.openrep); });
 
 // ---------- Reports (Milestone 5) ----------
-let REPS = [];
+let REPS = [], REP_ID = null;
 async function openReports(selectId) {
   if (!$('#repDlg').open) $('#repDlg').showModal();
   const r = await call('/api/reports');
@@ -2007,18 +2028,24 @@ async function openReports(selectId) {
   REPS = r.data.reports;
   $('#repRecovered').innerHTML = r.data.recovered.length ? `<div class="note warn"><b>Cleaned up after ${r.data.recovered.length} run(s) interrupted by a recorder stop:</b>` + r.data.recovered.map((x) => `<div>${esc(x.label)}: ${esc(x.detail.join('; ') || 'nothing left to clean')}</div>`).join('') + '</div>' : '';
   repList();
-  if (selectId) repShow(selectId);
+  // show a result at once: the one asked for, the one already open, or the newest
+  const id = selectId || (REPS.some((h) => h.id === REP_ID) ? REP_ID : REPS[0]?.id);
+  $('#repDetail').hidden = !id;
+  if (id) repShow(id);
 }
 function repList() {
   const fw = $('#repFw').value, st = $('#repSt').value, q = $('#repQ').value.trim().toLowerCase();
   const list = REPS.filter((h) => (!fw || h.engine === fw) && (!st || h.status === st) && (!q || (h.file + ' ' + (h.device ? h.device.model + ' ' + h.device.serial : '')).toLowerCase().includes(q)));
-  $('#repCount').textContent = list.length + ' run(s)';
-  $('#repList').innerHTML = list.map((h) => `<div class="rr" data-rep="${esc(h.id)}"><span class="stat ${esc(h.status)}">${esc(h.status)}</span> <b>${esc(h.file)}</b> <span class="badge">MobileWright</span><br><span class="mut">${esc(fmtTime(h.startedAt))} · ${fmtMs(h.durationMs)}${h.device ? ' · ' + esc(h.device.model || h.device.serial) + ' Android ' + esc(h.device.androidVersion || '?') : ''}${h.retry ? ' · attempt ' + h.retry.attempt + '/' + h.retry.of : ''}</span></div>`).join('') || '<div class="mut" style="padding:10px">No runs match.</div>';
+  $('#repCount').textContent = list.length + (list.length === 1 ? ' run' : ' runs');
+  $('#repList').innerHTML = list.map((h) => `<div class="rr" data-rep="${esc(h.id)}"><span class="stat ${esc(h.status)}">${esc(h.status)}</span> <b>${esc(h.file)}</b><br><span class="mut">${esc(fmtTime(h.startedAt))} · ${fmtMs(h.durationMs)}${h.device ? ' · ' + esc(h.device.model || h.device.serial) + ' Android ' + esc(h.device.androidVersion || '?') : ''}${h.retry ? ' · attempt ' + h.retry.attempt + '/' + h.retry.of : ''}</span></div>`).join('') || '<div class="mut" style="padding:10px">' + (REPS.length ? 'No runs match.' : 'No runs yet. Record some steps, then press Run test.') + '</div>';
+  document.querySelector(`#repList [data-rep="${CSS.escape(REP_ID || '')}"]`)?.classList.add('on');
 }
 async function repShow(id) {
+  REP_ID = id; $('#repDetail').hidden = false;
   document.querySelectorAll('#repList .rr').forEach((x) => x.classList.toggle('on', x.dataset.rep === id));
   $('#repDetail').innerHTML = 'Loading...';
   const r = await call('/api/reports/' + encodeURIComponent(id));
+  if (REP_ID !== id) return; // another run was chosen meanwhile
   if (!r.ok) { $('#repDetail').innerHTML = `<div class="note err">${esc(r.data.error)}</div>`; return; }
   const d = r.data, x = d.result, m = d.meta || {};
   const f = (name) => '/api/reports/' + encodeURIComponent(id) + '/file?name=' + encodeURIComponent(name);

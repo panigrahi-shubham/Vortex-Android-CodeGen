@@ -40,6 +40,7 @@ test('edit, validate, save and replay Market Insights scenarios in both formats'
       await page.locator('#scenarioBindings [data-index="3"]').fill('expected');
       await page.locator('#scenarioAdd').click();
       assert.equal(JSON.parse(await page.locator('#scenarioRows').inputValue())[0].values.email, 'buyer@example.com');
+      await page.locator('#scenarioJson > summary').click();
       await page.locator('#scenarioRows').fill(JSON.stringify([{ name: 'Incomplete', values: { expected: 'x' } }]));
       await page.locator('#scenarioApply').click();
       await page.waitForFunction("document.querySelector('#scenarioError').textContent.includes('Missing')");

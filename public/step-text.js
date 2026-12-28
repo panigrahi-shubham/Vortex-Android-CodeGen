@@ -16,7 +16,7 @@ const typed = (st) => (st.secretEnv ? '••••' : quote(st.args?.text));
  */
 export function stepText(st) {
   if (st.optional && canBeOptional(st)) { const t = stepText({ ...st, optional: false }); return { ...t, tail: [t.tail, 'if it is shown'].filter(Boolean).join(' ') }; }
-  const a = st.args || {}, title = st.title || '';
+  const a = st.args || {}, title = plainTitle(st.title || '');
   const say = (verb, target = '', tail = '', tone = '') => ({ verb, target, tail, tone });
   switch (st.type) {
     case 'tap': return say('Tap', title);
@@ -53,6 +53,11 @@ export function stepText(st) {
 }
 /** The whole sentence as text, for messages and screen readers. */
 export const stepSentence = (st) => { const t = stepText(st); return [t.verb, t.target && `"${t.target}"`, t.tail].filter(Boolean).join(' '); };
+
+// Class names only: an ordinary word such as "Button" or "View" can be the real text of a control.
+const CLASS_NAME = /^(EditText|AutoCompleteTextView|MultiAutoCompleteTextView|TextView|ImageView|ImageButton|CheckBox|RadioButton|RecyclerView|ListView|ScrollView|HorizontalScrollView|GridView|WebView|ViewGroup|CardView|(Frame|Linear|Relative|Constraint|Coordinator)Layout)$/;
+/** A control without a name is recorded under its class. Show that in plain words; the recording and the test keep the class. */
+export const plainTitle = (title) => (CLASS_NAME.test(title) ? controlKind(title) : title);
 
 /** What a tester would call a control class: android.widget.EditText -> "Text field". */
 export function controlKind(type = '') {
