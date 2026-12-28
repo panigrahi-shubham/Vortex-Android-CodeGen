@@ -258,8 +258,8 @@ The values are saved with the test and visible in its code, so do not put passwo
 ### Named test scenarios
 
 1. Record the Market Insights flow. Open the page, fill the email field, tap **Subscribe**, and record a text assertion on the status message.
-2. Open **Test settings → Test data**. Enter `email` beside the fill step and `expected` beside the status assertion. Leave the tap unbound so every row uses the recorded action.
-3. Use **Add row from recording** to start with the recorded values, or paste these rows into **Named data rows (JSON)**.
+2. Open **Test settings → Test data**. Press **Change per row** beside the email step and beside the status check, and name the columns `email` and `expected`. Steps you leave alone use the recorded value in every row.
+3. Press **Add a row**. It starts with the recorded values: change them in the table. Or paste these rows under **Edit as JSON**.
 
 ```json
 [
@@ -268,7 +268,7 @@ The values are saved with the test and visible in its code, so do not put passwo
 ]
 ```
 
-4. Choose **Apply scenarios**, save the project, and run the case from **Tests**. Each row gets its own test in Plain and POM. If an assertion fails, the report shows the row name and the recorded step. A pass on retry appears separately from a first-attempt pass.
+4. Choose **Use this data**, save the project, and run the case from **Tests**. Each row gets its own test in Plain and POM. If an assertion fails, the report shows the row name and the recorded step. A pass on retry appears separately from a first-attempt pass.
 
 Each row needs a unique name and a value for every bound column. Text and contains assertions accept strings. Count assertions take nonnegative integers. For a sensitive input, mark the recorded step sensitive and use an environment reference such as `{ "env": "VORTEX_SECRET_EMAIL" }` in its column. The generated test checks every row's required variables before starting the first test.
 

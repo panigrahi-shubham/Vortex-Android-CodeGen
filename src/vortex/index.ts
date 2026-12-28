@@ -448,7 +448,8 @@ export async function createVortex(o: VortexOptions) {
           }
         }
         const r = saveCase(ctx.outDir(), inp.ref, {
-          createOnly: body.createOnly === true,
+          // the recorder names the test it has open: any other existing one is not replaced without asking
+          createOnly: body.createOnly === true || (typeof body.openedCase === 'string' && body.openedCase !== `${inp.ref.module}/${inp.ref.case}`),
           recording: inp.recording, files: b.files, assets, mode: inp.mode, target: inp.mode === 'both' ? inp.target : null, frameworks: inp.frameworks,
           replace: Array.isArray(body.replace) ? (body.replace as unknown[]).map(String) : [], generator,
         });

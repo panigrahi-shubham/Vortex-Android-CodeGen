@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A saved test is never replaced without asking.** Saving a recording under the name of another saved test, for example the default "recorded flow", now asks first. Before, the older test was replaced.
+- **Enter** in "Type into it" types the text on the phone. Before, it cancelled and the text was lost.
+- **Test data** is a table: choose which values change, then add one row for each test. The JSON is still there under **Edit as JSON**.
+- **Results** opens the newest run. In **Tests**, the running test and its result are at the top, and the log closes when the result explains itself.
+- Suggested checks no longer show the same sentence twice, and controls without a name are shown as "Text field" instead of "EditText". Generated tests are unchanged.
 - **Launch values**: start the app with values such as `env=staging`, while recording and in every test run. See [the README](README.md#launch-values). Tests without launch values keep the same code.
 - Upgrade the replay and development runner to `@mobilewright/test@1.5.0` (Mobilecli 1.0.30, Playwright 1.66.1). Run `npm ci` after updating, and install the same version in output projects outside this folder.
 - **Fix this step** after a failed run, and in Results: opens the saved test at the step that failed and marks it.
