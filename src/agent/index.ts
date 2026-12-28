@@ -1,0 +1,644 @@
+// The API behind the MCP server (src/mcp): what a connected AI may do with a phone, a recording and a test.
+// It runs inside the one Vortex that owns the phone, so the person's window and the AI never fight over it.
+// Vortex calls no AI from here. The connected AI asks; Vortex shows evidence, does one action at a time and runs tests.
+
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import path from 'node:path';
+import { assertPackage } from '../device.js';
+import { DeviceBusyError, type DeviceLeases } from '../devices/device-lease.ts';
+import { defaultAdb, type Adb, type AdbDevice } from '../devices/device-manager.ts';
+import type { MobilewrightRunner } from '../engines/mobilewright/runner.ts';
+import { describeEvent, GenerationError } from '../model/output.ts';
+import { fromUiSteps, type AssertionKind, type Recording, type RecordedEvent, type UiStep } from '../model/recording.ts';
+import { atomicWrite, caseDir, listProject, readCaseRecording, readManifest, type CaseRef } from '../project/project.ts';
+import { clockOffset } from '../reports/device-log.ts';
+import { redact } from '../runtime/log-file.ts';
+import type { TreeNode } from '../tree.js';
+import type { RecorderContext } from '../vortex/index.ts';
+import type { createWebviewInspector } from '../webview-inspector.ts';
+import { readLogs } from './logs.ts';
+import { hasMask, mask, maskId } from './privacy.ts';
+import { riskOfSwipe, riskOfTap, riskySteps, rowOf, touched, type Risk } from './risk.ts';
+import { findAgain, look, samePlace, type Look, type Phone } from './screen.ts';
+import { AgentError, Approvals, Sessions, type Session } from './sessions.ts';
+
+export const AGENT_API = 1;
+/** Clients stop a tool after about a minute (Codex: 60 s), so a question to the person must return before that. */
+const APPROVAL_WAIT_MS = 30_000;
+const MAX_JOB_WAIT_MS = 45_000;
+const SETTLE_MS = 5000;
+const CHECKS: AssertionKind[] = ['visible', 'hidden', 'enabled', 'disabled', 'text', 'contains', 'checked', 'unchecked', 'count'];
+const SOURCES = ['story', 'business_rules', 'person', 'unconfirmed'] as const;
+
+type Body = Record<string, unknown>;
+type Json = (res: ServerResponse, code: number, obj: unknown) => void;
+
+export interface AgentDeps {
+  mock: boolean;
+  stateDir: string;
+  /** Address of the Vortex window. */
+  url: string;
+  leases: DeviceLeases;
+  runner: MobilewrightRunner;
+  recorder: RecorderContext;
+  listDevices(): Promise<AdbDevice[]>;
+  phone(serial: string): Promise<Phone>;
+  webviews(serial: string): ReturnType<typeof createWebviewInspector>;
+  saveProject(body: Body, ctx: RecorderContext): { ref: CaseRef } & Body;
+  startRun(body: Body, ctx: RecorderContext): Promise<{ id: string }>;
+  /** Points the recorder window at this phone and app. */
+  selectRecorder(serial: string, app: string): Promise<void>;
+  /** The recorder's picture is old after the AI used the same phone. */
+  phoneUsed(serial: string): void;
+  openWindow(): void;
+  log(...a: unknown[]): void;
+  adb?: Adb;
+}
+
+interface StoredRecording {
+  id: string; name: string; module: string; app: string; serial: string; createdAt: string;
+  size: { width: number; height: number } | null;
+  steps: UiStep[]; assets: unknown[]; scenarios?: Recording['scenarios']; launchValues?: Record<string, string>;
+}
+
+interface ActiveRecording { id: string; session: string; client: string; name: string; app: string; serial: string; status: 'recording' | 'stopping'; startedAt: string }
+
+const text = (v: unknown, name: string, max = 200): string => {
+  if (typeof v !== 'string' || !v.trim() || v.length > max) throw new AgentError('BAD_INPUT', `${name} must be a text of 1 to ${max} characters.`, 400);
+  return v.trim();
+};
+const optional = (v: unknown, name: string, max = 200): string | null => (v === undefined || v === null || v === '' ? null : text(v, name, max));
+const mayFail = <T>(job: () => T, fallback: T): T => { try { return job(); } catch { return fallback; } };
+
+export function createAgent(d: AgentDeps) {
+  const adb = d.adb ?? defaultAdb;
+  const dir = path.join(d.stateDir, 'agent');
+  const sessions = new Sessions();
+  const approvals = new Approvals();
+  /** Given to the Vortex page only. The AI tools have no way to answer a question that is meant for the person. */
+  const windowToken = randomBytes(24).toString('hex');
+  let recording: ActiveRecording | null = null;
+  let delivered: (() => void)[] = [];
+  let latest: string | null = null;
+  let windowState = { at: 0, visible: false, steps: 0 };
+  let openedAt = 0;
+  /** Counts the actions of the AI, so that the window knows when its picture is old. */
+  let acted: { serial: string; count: number } = { serial: '', count: 0 };
+
+  // ---- settings that only the person changes, in the Vortex window ----
+  const settingsFile = path.join(dir, 'settings.json');
+  const settings = (): { showUnreadable: string[] } => {
+    const s = mayFail(() => JSON.parse(fs.readFileSync(settingsFile, 'utf8')) as { showUnreadable?: unknown }, {});
+    return { showUnreadable: Array.isArray(s.showUnreadable) ? s.showUnreadable.filter((x): x is string => typeof x === 'string') : [] };
+  };
+
+  // ---- sessions and phones ----
+  function session(body: Body): Session {
+    const s = sessions.touch(body.session);
+    if (!s) throw new AgentError('NO_SESSION', 'This connection to Vortex has ended.', 401);
+    return s;
+  }
+  function locked(s: Session): { serial: string; app: string } {
+    if (!s.serial || !s.app) throw new AgentError('NOT_LOCKED', 'Call lock_device first, with the phone and the app you want to test.');
+    return { serial: s.serial, app: s.app };
+  }
+  /** While the person records, the phone is theirs. */
+  function notRecording(serial: string) {
+    if (recording?.serial === serial) throw new AgentError('PERSON_RECORDS', 'The person is recording on this phone now. Wait until they say that they are done, then call stop_recording.');
+  }
+  /** One job at a time on a phone. Waits for a recorder action, but not for a test run. */
+  async function withPhone<T>(serial: string, label: string, job: (phone: Phone) => Promise<T>): Promise<T> {
+    const phone = await d.phone(serial);
+    const until = Date.now() + 10_000;
+    for (;;) {
+      let release: () => void;
+      try { release = d.leases.acquire(serial, { kind: 'agent', id: randomUUID(), label }); }
+      catch (e) {
+        if (!(e instanceof DeviceBusyError) || e.owner.kind === 'run' || Date.now() > until) throw e;
+        await new Promise((r) => setTimeout(r, 150));
+        continue;
+      }
+      try { return await job(phone); } finally { release(); }
+    }
+  }
+  const phoneClock = async (serial: string): Promise<number | null> => {
+    if (d.mock) return null;
+    const offset = await clockOffset(adb, serial);
+    return offset === null ? null : Date.now() + offset;
+  };
+  const front = async (phone: Phone) => (await phone.activity().catch(() => null))?.split('/')[0] ?? null;
+
+  async function listDevices(s: Session) {
+    const list = await d.listDevices();
+    return {
+      practice_mode: d.mock, vortex_window: d.url,
+      devices: list.map((x) => {
+        const owner = sessions.owner(x.serial);
+        const busy = d.leases.holder(x.serial);
+        return { serial: x.serial, model: x.model, ready: x.state === 'device', state: x.state, connection: x.transport,
+          locked_by: owner ? (owner === s ? 'you' : owner.client) : null, app: owner === s ? s.app : null,
+          busy_with: recording?.serial === x.serial ? 'the person is recording' : busy?.kind === 'run' ? `test run ${mask(busy.label)}` : null };
+      }),
+      note: d.mock ? 'Practice mode: this is a simulated phone with sample screens. Results say nothing about a real phone.' : null,
+    };
+  }
+
+  async function lock(s: Session, body: Body) {
+    const list = (await d.listDevices()).filter((x) => x.state === 'device');
+    const wanted = optional(body.serial, 'serial', 128);
+    if (!wanted && list.length !== 1) throw new AgentError(list.length ? 'CHOOSE_DEVICE' : 'NO_DEVICE', list.length ? `Several phones are ready: ${list.map((x) => x.serial).join(', ')}. Give the serial of one.` : 'No phone is ready. Connect it, unlock it and allow USB debugging.');
+    const serial = wanted ?? list[0].serial;
+    if (!list.some((x) => x.serial === serial)) throw new AgentError('NO_DEVICE', `The phone ${serial} is not ready. Call list_devices to see its state.`);
+    let app = optional(body.app, 'app', 200);
+    if (app) mayBePackage(app);
+    else {
+      app = await front(await d.phone(serial));
+      if (!app || /launcher|systemui|\.home$/i.test(app)) throw new AgentError('NO_APP', 'No app is open on the phone. Give the package name of the app you want to test, for example com.stockpilot.b2b.');
+    }
+    sessions.lock(s, serial, app);
+    s.logsSince = await phoneClock(serial);
+    return { locked: serial, app, note: 'Only this session can use this phone through Vortex now. Call release_device when you have finished.' };
+  }
+  function mayBePackage(app: string) {
+    try { assertPackage(app); } catch { throw new AgentError('BAD_INPUT', `"${mask(app)}" is not an app package name. Example: com.stockpilot.b2b`, 400); }
+  }
+
+  function release(s: Session) {
+    const serial = s.serial;
+    approvals.drop(s.id);
+    if (recording?.session === s.id) recording = null;
+    sessions.release(s);
+    return { released: serial };
+  }
+
+  // ---- screen ----
+  const take = (phone: Phone, app: string, picture: boolean, settleMs = SETTLE_MS) => look(phone, { app, picture, settleMs, showUnreadable: settings().showUnreadable });
+
+  function shown(l: Look, picture: boolean) {
+    return {
+      screen_id: l.seen.id,
+      activity: l.activity ? maskId(l.activity) : null,
+      picture: picture ? l.picture : null,
+      ...(l.otherApp ? { other_app: l.otherApp, note: `Another app (${l.otherApp}) is in front. Vortex shows only the app under test. Use do_action "back" or "open_app" to return.` } : {}),
+      elements: l.elements,
+      ...(l.more ? { more_elements: l.more } : {}),
+      ...(l.hidden ? { hidden_private_areas: l.hidden } : {}),
+      ...(l.covered ? { covered_web_areas: l.covered, covered_note: 'A web page in the app gives no readable text (usual in a release build), so Vortex covered it: it cannot know what is private there. The person can allow it for this app in the Vortex window, under "Connected AI".' } : {}),
+      ...(l.settled ? {} : { still_changing: true }),
+      settle_ms: l.settleMs,
+    };
+  }
+
+  /** The page inside a WebView, when the app lets it be inspected (usually only debug builds). */
+  async function webPage(serial: string, l: Look) {
+    const native = l.seen.nodes;
+    if (!native.some((n) => /WebView$/i.test(n.type))) return null;
+    try {
+      const inspector = d.webviews(serial);
+      const pages = await inspector.list();
+      if (!pages.length) return { available: false, why: 'The app does not let its web page be inspected (usual in a release build). Use the elements and the picture.' };
+      const page = await inspector.inspect(pages[0].id, l.seen.id, native);
+      return {
+        available: true, pages: pages.length, url: mask(page.view.url.replace(/[?#].*$/, '')), title: mask(page.view.title),
+        elements: page.dom.nodes.slice(0, 200).map((n) => [n.tag, n.sensitive ? '[hidden]' : n.text ? JSON.stringify(mask(n.text)) : '', n.label && n.label !== n.text ? `label=${JSON.stringify(mask(n.label))}` : '', `css=${maskId(n.selector)}`, n.enabled ? '' : 'disabled'].filter(Boolean).join(' ')),
+        note: 'For reading. To tap or type, use an element of the screen (e1, e2, ...) or a point in the picture.',
+      };
+    } catch (e) {
+      return { available: false, why: mask(redact((e as Error).message)).slice(0, 300) };
+    }
+  }
+
+  async function screen(s: Session, body: Body) {
+    const { serial, app } = locked(s);
+    notRecording(serial);
+    const picture = body.picture !== false;
+    return withPhone(serial, 'Reading the screen', async (phone) => {
+      const l = await take(phone, app, picture);
+      s.screen = l.seen;
+      return { ...shown(l, picture), web_page: await webPage(serial, l) };
+    });
+  }
+
+  // ---- actions ----
+  interface Plan { what: string; key: string; risk: Risk | null; run(phone: Phone): Promise<unknown> }
+
+  function plan(s: Session, body: Body, now: Look, raw: TreeNode[]): Plan {
+    const kind = body.action, { app } = locked(s);
+    const size = now.seen.size;
+    const name = (n: TreeNode) => mask(n.text || n.label || n.placeholder || n.identifier.split('/').pop() || n.type.split('.').pop() || 'control').slice(0, 80);
+    const middle = (n: TreeNode) => {
+      const x0 = Math.max(0, n.rect.x), x1 = Math.min(size.width, n.rect.x + n.rect.w), y0 = Math.max(0, n.rect.y), y1 = Math.min(size.height, n.rect.y + n.rect.h);
+      if (x1 <= x0 || y1 <= y0) throw new AgentError('OFF_SCREEN', 'This element is outside the visible screen. Scroll to it first.');
+      return { x: Math.round((x0 + x1) / 2), y: Math.round((y0 + y1) / 2) };
+    };
+    const seen = () => {
+      if (!s.screen) throw new AgentError('LOOK_FIRST', 'Call get_screen before you act, so that you choose from what is on the screen.');
+      if (body.screen_id !== undefined && body.screen_id !== s.screen.id) throw new AgentError('SCREEN_CHANGED', 'That is not the last screen you were given. Call get_screen again.');
+      return s.screen;
+    };
+    const print = (n: TreeNode) => `${n.type}|${n.identifier}|${n.label}|${n.text}`;
+    if (kind === 'back') return { what: 'Press Back', key: 'back', risk: null, run: (p) => p.key('BACK') };
+    if (kind === 'open_app') return { what: `Open ${app}`, key: 'open', risk: null, run: (p) => p.launchApp(app) };
+    if (now.otherApp) throw new AgentError('OTHER_APP', `Another app (${now.otherApp}) is in front. Use "back" or "open_app" to return to the app under test.`);
+    if (kind === 'scroll') {
+      const dirs = { down: [0, -1], up: [0, 1], right: [-1, 0], left: [1, 0] } as const;
+      const direction = String(body.direction ?? 'down') as keyof typeof dirs;
+      if (!Object.hasOwn(dirs, direction)) throw new AgentError('BAD_INPUT', 'direction must be down, up, left or right.', 400);
+      const at = body.element ? findAgain(seen(), String(body.element), now.seen.nodes) : null;
+      const area = at ? at.rect : { x: 0, y: size.height * 0.15, w: size.width, h: size.height * 0.7 };
+      const c = at ? middle(at) : { x: Math.round(size.width / 2), y: Math.round(size.height / 2) };
+      const [dx, dy] = dirs[direction], far = { x: Math.round(area.w * 0.35), y: Math.round(area.h * 0.35) };
+      const clamp = (v: number, max: number) => Math.min(max - 2, Math.max(1, v));
+      const from = { x: clamp(c.x - dx * far.x, size.width), y: clamp(c.y - dy * far.y, size.height) }, to = { x: clamp(c.x + dx * far.x, size.width), y: clamp(c.y + dy * far.y, size.height) };
+      // The finger moves the other way: scrolling right means swiping left.
+      const risk = riskOfSwipe(raw, from.x, from.y, direction === 'right' ? 'left' : direction === 'left' ? 'right' : direction, size.width);
+      return { what: `Scroll ${direction}${at ? ` on "${name(at)}"` : ''}`, key: `scroll|${direction}|${from.x},${from.y}`, risk, run: (p) => p.swipe(from.x, from.y, to.x, to.y, 400) };
+    }
+    if (kind === 'type') {
+      const n = findAgain(seen(), text(body.element, 'element', 20), now.seen.nodes);
+      if (!/(?:EditText|(?:Multi)?AutoCompleteTextView|TextField)$/i.test(n.type)) throw new AgentError('NOT_A_FIELD', `"${name(n)}" is not a text field. Choose an element of type EditText.`, 400);
+      let value = body.text;
+      if (body.secret_name !== undefined) {
+        const env = text(body.secret_name, 'secret_name', 64);
+        if (!/^VORTEX_SECRET_[A-Z0-9_]+$/.test(env)) throw new AgentError('BAD_INPUT', 'secret_name must be the name of a VORTEX_SECRET_... variable.', 400);
+        value = process.env[env];
+        if (!value) throw new AgentError('NO_SECRET', `${env} is not set where Vortex was started. Ask the person to set it. Vortex never shows its value.`);
+      }
+      if (typeof value !== 'string' || !value.length || value.length > 2000) throw new AgentError('BAD_INPUT', 'Give the text to type (1 to 2000 characters), or secret_name.', 400);
+      if (/[^\x20-\x7e]/.test(value)) throw new AgentError('BAD_INPUT', 'Android can only type plain letters, digits and signs this way, without line breaks. Ask the person to type other text.', 400);
+      const p0 = middle(n), typed = value;
+      return { what: `Type into "${name(n)}"`, key: `type|${print(n)}`, risk: null, run: async (p) => { await p.replaceText(p0.x, p0.y); await p.text(typed); } };
+    }
+    if (kind === 'tap') {
+      let point: { x: number; y: number }, chosen: TreeNode | undefined;
+      if (body.element !== undefined) { chosen = findAgain(seen(), text(body.element, 'element', 20), now.seen.nodes); point = middle(chosen); }
+      else {
+        if (![body.x, body.y].every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0)) throw new AgentError('BAD_INPUT', 'Give an element (for example "e12"), or x and y in the last picture.', 400);
+        const old = seen();
+        point = { x: Math.round(Number(body.x) * old.scale), y: Math.round(Number(body.y) * old.scale) };
+        if (point.x >= size.width || point.y >= size.height) throw new AgentError('BAD_INPUT', 'That point is outside the picture.', 400);
+        samePlace(old, now.seen.nodes, point.x, point.y);
+      }
+      const risk = riskOfTap(now.seen.nodes, point.x, point.y, chosen);
+      // "Delete" says little: the person must see on which row, and the approval holds for that row only.
+      const at = chosen ?? touched(now.seen.nodes, point.x, point.y)[0];
+      const row = risk && at ? rowOf(now.seen.nodes, at) : null;
+      return { what: (chosen ? `Tap "${name(chosen)}"` : `Tap the point ${body.x}, ${body.y}`) + (row ? `, next to "${mask(row).slice(0, 160)}"` : ''), key: `tap|${chosen ? print(chosen) : ''}|${point.x},${point.y}|${row ?? ''}`, risk, run: (p) => p.tap(point.x, point.y) };
+    }
+    throw new AgentError('BAD_INPUT', 'action must be tap, type, scroll, back or open_app.', 400);
+  }
+
+  async function act(s: Session, body: Body) {
+    const { serial, app } = locked(s);
+    const pictures = body.pictures === 'none' || body.pictures === 'after' ? body.pictures : 'both';
+    let approval = typeof body.approval_id === 'string' ? body.approval_id : null;
+    for (let turn = 0; ; turn++) {
+      notRecording(serial);
+      const result = await withPhone(serial, 'An action of the connected AI', async (phone) => {
+        const before = await take(phone, app, pictures === 'both', 1500);
+        const p = plan(s, body, before, before.seen.nodes);
+        const key = `${serial}|${app}|${p.key}`;
+        if (p.risk && !(approval && approvals.use(approval, key))) return { ask: { ...p, key, risk: p.risk } };
+        s.logsSince = await phoneClock(serial) ?? s.logsSince;
+        const t0 = Date.now();
+        d.phoneUsed(serial);
+        acted = { serial, count: acted.count + 1 };
+        await p.run(phone);
+        const actionMs = Date.now() - t0;
+        const done = { action_done: true, action: p.what, ...(p.risk ? { approved_by_person: true } : {}), action_ms: actionMs };
+        let after: Look;
+        try {
+          await new Promise((r) => setTimeout(r, 250));
+          after = await take(phone, app, pictures !== 'none');
+        } catch (e) {
+          s.screen = null;
+          return { ...done, warning: `The action was done, but the screen could not be read after it (${mask(redact((e as Error).message)).slice(0, 200)}). Do not repeat the action. Call get_screen.` };
+        }
+        s.screen = after.seen;
+        const was = new Set(before.texts), is = new Set(after.texts);
+        return {
+          ...done, before: { picture: before.picture }, after: shown(after, pictures !== 'none'),
+          appeared: after.texts.filter((t) => !was.has(t)).slice(0, 40), gone: before.texts.filter((t) => !is.has(t)).slice(0, 40),
+          nothing_changed: before.seen.layout === after.seen.layout && before.texts.join('\n') === after.texts.join('\n'),
+        };
+      });
+      if (!('ask' in result)) return result;
+      const { what, key, risk } = result.ask!;
+      const why = optional(body.why, 'why', 300);
+      const a = approvals.ask({ session: s.id, client: s.client, kind: risk.kind, what, because: risk.because, why: why && mask(why), app, serial, key });
+      if (turn > 2) throw new AgentError('SCREEN_CHANGED', 'The screen keeps changing, so the approval does not fit any more. Nothing was done. Call get_screen again.');
+      const state = await answer(a.id);
+      if (state === 'allowed') { approval = a.id; continue; }
+      return waitingOrRefused(a.id, state, what, risk);
+    }
+  }
+
+  async function answer(id: string) {
+    showWindow();
+    return approvals.wait(id, APPROVAL_WAIT_MS);
+  }
+  function waitingOrRefused(id: string, state: string, what: string, risk: Risk) {
+    return state === 'waiting'
+      ? { action_done: false, needs_approval: true, approval_id: id, action: what, reason: `${risk.kind}: ${risk.because}`, note: `Vortex did nothing yet. The person must allow this in the Vortex window (${d.url}). Tell them, then call the same tool again with the same input and this approval_id.` }
+      : { action_done: false, refused_by_person: true, action: what, note: 'The person did not allow this. Do not try to reach the same result another way. Ask them how to go on.' };
+  }
+
+  // ---- logs ----
+  async function logs(s: Session) {
+    const { serial, app } = locked(s);
+    if (d.mock) return { readable: false, note: 'The practice phone has no log.' };
+    if (s.logsSince === null) s.logsSince = await phoneClock(serial);
+    if (s.logsSince === null) throw new AgentError('NO_LOG', 'The phone did not give its time, so its log cannot be read.');
+    const l = await readLogs(adb, serial, app, s.logsSince - 500);
+    if (!l.readable) throw new AgentError('NO_LOG', 'The phone did not give its log. Check the cable and call get_logs again.');
+    return { app, since: 'the last do_action, or lock_device when there was none', crashed: l.crashed, not_responding: l.notResponding, what_happened: l.evidence, errors: l.errors, ...(l.left_out ? { older_errors_left_out: l.left_out } : {}) };
+  }
+
+  // ---- recording by the person ----
+  const recordingFile = (id: string) => {
+    if (!/^[a-z0-9-]{8,40}$/.test(id)) throw new AgentError('NO_RECORDING', 'There is no such recording.', 404);
+    return path.join(dir, 'recordings', `${id}.json`);
+  };
+  const windowOpen = () => Date.now() - windowState.at < 5000;
+
+  function showWindow() {
+    if ((windowOpen() && windowState.visible) || Date.now() - openedAt < 60_000) return;
+    openedAt = Date.now();
+    d.openWindow();
+  }
+
+  async function startRecording(s: Session, body: Body) {
+    const { serial, app } = locked(s);
+    if (recording) throw new AgentError('ALREADY_RECORDING', recording.session === s.id ? 'A recording is already running. Call stop_recording when the person has finished.' : 'Another AI session is recording with the person now.');
+    d.leases.assertFree(serial);
+    const name = optional(body.name, 'name', 100) ?? 'recorded flow';
+    await d.selectRecorder(serial, app);
+    recording = { id: `rec-${Date.now().toString(36)}-${randomUUID().slice(0, 6)}`, session: s.id, client: s.client, name, app, serial, status: 'recording', startedAt: new Date().toISOString() };
+    showWindow();
+    return { recording_id: recording.id, status: 'recording', window: d.url, note: 'Tell the person: open the Vortex window, do the steps on the phone picture there (touching the phone itself is not recorded), and press "Done" or tell you. Then call stop_recording. Do not use the phone until then.' };
+  }
+
+  async function stopRecording(s: Session) {
+    if (!recording) {
+      if (latest) return recordingOf(latest);
+      throw new AgentError('NOT_RECORDING', 'No recording is running.');
+    }
+    if (recording.session !== s.id) throw new AgentError('NOT_YOURS', 'This recording belongs to another AI session.');
+    const id = recording.id;
+    if (!windowOpen()) throw new AgentError('NO_WINDOW', `The Vortex window is not open, so its steps cannot be fetched. Ask the person to open ${d.url}, then call stop_recording again.`);
+    recording.status = 'stopping';
+    await new Promise<void>((resolve) => { const t = setTimeout(resolve, 10_000); delivered.push(() => { clearTimeout(t); resolve(); }); });
+    if (recording?.id === id) { recording.status = 'recording'; throw new AgentError('NO_ANSWER', 'The Vortex window did not hand over the steps. It may be in the background: ask the person to open it and press "Done".'); }
+    return recordingOf(id);
+  }
+
+  /** The page hands over what the person recorded. Secret values were already removed by the page. */
+  function receive(body: Body) {
+    if (!recording || body.id !== recording.id) throw new AgentError('NOT_RECORDING', 'This recording has already ended.');
+    const steps = Array.isArray(body.steps) ? (body.steps as UiStep[]) : [];
+    const size = body.size as StoredRecording['size'];
+    const rec: StoredRecording = {
+      id: recording.id, name: recording.name, module: 'recorded', app: recording.app, serial: recording.serial, createdAt: recording.startedAt,
+      size: size && Number(size.width) > 0 && Number(size.height) > 0 ? { width: Number(size.width), height: Number(size.height) } : null,
+      steps, assets: Array.isArray(body.assets) ? body.assets : [],
+      ...(body.scenarios ? { scenarios: body.scenarios as Recording['scenarios'] } : {}), ...(body.launchValues ? { launchValues: body.launchValues as Record<string, string> } : {}),
+    };
+    toModel(rec); // refuses steps that cannot be read, before anything is stored
+    atomicWrite(recordingFile(rec.id), JSON.stringify(rec));
+    latest = rec.id;
+    recording = null;
+    for (const f of delivered.splice(0)) f();
+    return { saved: rec.id, steps: steps.length };
+  }
+
+  const load = (id: string): StoredRecording => {
+    const file = recordingFile(id);
+    if (!fs.existsSync(file)) throw new AgentError('NO_RECORDING', 'There is no such recording.', 404);
+    return JSON.parse(fs.readFileSync(file, 'utf8')) as StoredRecording;
+  };
+  const toModel = (r: StoredRecording) => fromUiSteps(r.steps, { id: r.id, name: r.name, module: r.module, appPackage: r.app, serial: r.serial, screen: r.size, createdAt: r.createdAt, scenarios: r.scenarios, launchValues: r.launchValues, version: 'agent' });
+
+  /** A step as short, clean JSON. */
+  function cleanStep(e: RecordedEvent) {
+    const parts = e.target?.parts, value = (v: unknown) => (typeof v === 'string' ? mask(v) : v);
+    const locator = (p: typeof parts) => (p ? (p.by === 'scoped' ? { by: 'row', row_id: maskId(p.container ?? ''), row_text: value(p.anchorText), ...(p.inner ? { inside: { by: p.inner.by, value: value(p.inner.value) } } : {}) } : { by: p.by, value: p.by === 'id' || p.by === 'css' || p.by === 'xpath' ? maskId(p.value ?? '') : value(p.value), ...(p.index !== undefined ? { position: p.index } : {}) }) : null);
+    const secret = /pass|pin|otp|cvv/i.test(`${e.title} ${parts?.value ?? ''}`);
+    return {
+      step: e.seq, do: mask(describeEvent(e)), action: e.action.type, screen: e.screen.name,
+      ...(e.context === 'WEBVIEW' ? { in_web_page: true } : {}),
+      ...(e.target ? { element: locator(parts) ?? 'a point on the screen, without a name' } : {}),
+      ...(e.input ? { types: e.input.secretEnv ? { secret_name: e.input.secretEnv } : secret && !e.input.dataKey ? '[hidden]' : value(e.input.text ?? '') } : {}),
+      ...(e.check && e.action.type === 'assert' ? { check: { kind: e.check.kind, ...(e.check.expected !== undefined ? { expected: value(e.check.expected) } : {}), expected_from: e.comment?.startsWith('Expected value from ') ? mask(e.comment) : 'chosen by the person in the recorder' } } : {}),
+      ...(e.post.length ? { checks_after: e.post.map((c) => ({ check: mask(c.title) || c.kind, kind: c.kind, ...(c.expected !== undefined ? { expected: value(c.expected) } : {}), element: locator(c.target.parts), expected_from: 'seen in the app while recording: unconfirmed' })) } : {}),
+      ...(e.optional ? { only_if_shown: true } : {}),
+      ...(e.target?.warnings.length ? { warnings: e.target.warnings.map((w) => mask(w)) } : {}),
+    };
+  }
+  function clean(rec: Recording, extra: Body) {
+    const risky = riskySteps(rec.events);
+    return { ...extra, name: mask(rec.name), app: rec.app.package, steps: rec.events.map(cleanStep), ...(risky.length ? { steps_that_need_approval: risky.map((r) => ({ step: r.step, reason: `${r.risk.kind}: ${mask(r.risk.because)}` })) } : {}),
+      note: 'Values marked "unconfirmed" are what the app showed, not what is right. Take expected results from the story, the business rules or the person.' };
+  }
+  const recordingOf = (id: string) => clean(toModel(load(id)), { recording_id: id, status: 'finished' });
+
+  function getRecording(body: Body) {
+    const test = optional(body.test, 'test', 200);
+    if (test) return clean(readCaseRecording(d.recorder.outDir(), refOf(test)).recording, { test });
+    const id = optional(body.recording_id, 'recording_id', 60);
+    if (recording && (!id || id === recording.id)) return { recording_id: recording.id, status: 'recording', steps_so_far: windowOpen() ? windowState.steps : null, note: 'The person is still recording.' };
+    if (id ?? latest) return recordingOf(id ?? latest!);
+    const saved = listProject(d.recorder.outDir()).modules.flatMap((m) => m.cases.map((c) => `${c.module}/${c.case}`));
+    return { status: 'none', note: 'Nothing was recorded in this Vortex yet. Call start_recording, or read a saved test with "test".', saved_tests: saved.slice(0, 100) };
+  }
+
+  function refOf(test: string): CaseRef {
+    const [module, name, more] = test.split('/');
+    if (!module || !name || more !== undefined) throw new AgentError('BAD_INPUT', 'test must look like module/name.', 400);
+    return { module, case: name };
+  }
+
+  // ---- tests ----
+  function checkStep(raw: unknown, i: number, count: number): { after: number; step: UiStep } {
+    const c = (raw ?? {}) as Body, where = `checks[${i}]`;
+    const after = c.after_step === undefined ? count : Number(c.after_step);
+    if (!Number.isInteger(after) || after < 0 || after > count) throw new AgentError('BAD_INPUT', `${where}.after_step must be 0 to ${count}.`, 400);
+    if (!CHECKS.includes(c.kind as AssertionKind)) throw new AgentError('BAD_INPUT', `${where}.kind must be one of: ${CHECKS.join(', ')}.`, 400);
+    const kind = c.kind as AssertionKind, el = (c.element ?? {}) as Body;
+    if (!['id', 'label', 'text'].includes(String(el.by))) throw new AgentError('BAD_INPUT', `${where}.element needs by (id, label or text) and value.`, 400);
+    const value = text(el.value, `${where}.element.value`, 500);
+    const needs = ['text', 'contains', 'count'].includes(kind);
+    if (needs && (c.expected === undefined || c.expected === '')) throw new AgentError('BAD_INPUT', `${where} needs expected.`, 400);
+    if (kind === 'count' && (!Number.isInteger(c.expected) || Number(c.expected) < 0)) throw new AgentError('BAD_INPUT', `${where}.expected must be a whole number.`, 400);
+    if (!SOURCES.includes(c.expected_from as typeof SOURCES[number])) throw new AgentError('BAD_INPUT', `${where}.expected_from must say where the expected result comes from: ${SOURCES.join(', ')}.`, 400);
+    for (const v of [value, String(c.expected ?? '')]) if (hasMask(v)) throw new AgentError('BAD_INPUT', `${where} uses a value that Vortex has hidden. Check something else, or ask the person to add this check in the recorder.`, 400);
+    const note = optional(c.note, `${where}.note`, 300);
+    return { after, step: {
+      type: 'assert', title: value.split('/').pop()!.slice(0, 80), args: { assertion: kind, ...(needs ? { expected: kind === 'count' ? Number(c.expected) : String(c.expected) } : {}) },
+      target: { kind: el.by === 'id' ? 'testId' : String(el.by), parts: { by: el.by as 'id' | 'label' | 'text', value } }, screen: { name: 'App', activity: null },
+      comment: `Expected value from ${String(c.expected_from).replace('_', ' ')}${note ? `: ${note}` : ''}`,
+    } };
+  }
+
+  function generate(body: Body) {
+    const r = load(optional(body.recording_id, 'recording_id', 60) ?? latest ?? '');
+    if (!r.steps.length) throw new AgentError('EMPTY', 'This recording has no steps.', 400);
+    const name = optional(body.name, 'name', 100) ?? r.name, module = optional(body.module, 'module', 60) ?? r.module;
+    const mode = body.style === undefined ? 'plain' : String(body.style);
+    if (!['plain', 'pom', 'both'].includes(mode)) throw new AgentError('BAD_INPUT', 'style must be plain, pom or both.', 400);
+    const checks = (Array.isArray(body.checks) ? body.checks : []).map((c, i) => checkStep(c, i, r.steps.length));
+    const steps = [...checks.filter((c) => c.after === 0).map((c) => c.step), ...r.steps.flatMap((st, i) => [st, ...checks.filter((c) => c.after === i + 1).map((c) => ({ ...c.step, screen: st.screenAfter ?? st.screen ?? c.step.screen, context: 'NATIVE_APP' as const }))])];
+    let saved: ReturnType<AgentDeps['saveProject']>;
+    try {
+      saved = d.saveProject({ steps, name, module, mode, pkg: r.app, assets: r.assets, scenarios: r.scenarios, launchValues: r.launchValues, createOnly: body.replace !== true },
+        { ...d.recorder, serial: () => r.serial, pkg: () => r.app, size: () => r.size ?? d.recorder.size() });
+    } catch (e) {
+      if (e instanceof GenerationError) throw Object.assign(new AgentError(e.code, `${e.message} ${(e.issues ?? []).map((i) => mask(JSON.stringify(i))).join(' ')}`.slice(0, 1500), 422));
+      throw e;
+    }
+    const root = path.join(d.recorder.outDir(), saved.ref.module, saved.ref.case);
+    const files = (saved as { written?: string[]; files?: { path: string }[] });
+    const info = listProject(d.recorder.outDir()).modules.find((m) => m.module === saved.ref.module)?.cases.find((c) => c.case === saved.ref.case);
+    const entry = info?.entries.find((e) => e.exists);
+    const code = entry ? mayFail(() => fs.readFileSync(path.join(root, entry.path), 'utf8'), '') : '';
+    const model = readCaseRecording(d.recorder.outDir(), saved.ref).recording;
+    const own = model.events.filter((e) => e.action.type === 'assert'), unconfirmed = own.filter((e) => /^Expected value from unconfirmed/.test(e.comment ?? '')).length + model.events.reduce((n, e) => n + e.post.length, 0);
+    return {
+      test: `${saved.ref.module}/${saved.ref.case}`, folder: root, main_file: entry ? path.join(root, entry.path) : null,
+      written: files.written, conflicts: (saved as Body).conflicts, code: mask(code),
+      checks: own.length, unconfirmed_checks: unconfirmed,
+      ...(own.length ? {} : { warning: 'This test has no check of a result. Ask the person or read the story for what must be true at the end, then add it with "checks".' }),
+      note: 'Private values are hidden in this answer only; the file has what was recorded.',
+    };
+  }
+
+  /** Generated files of a test that differ from what Vortex wrote. */
+  function editedFiles(ref: CaseRef): { path: string; sha: string }[] {
+    const root = caseDir(d.recorder.outDir(), ref);
+    return Object.entries(readManifest(root)?.files ?? {}).flatMap(([file, entry]) => {
+      const data = mayFail<Buffer | null>(() => fs.readFileSync(path.join(root, file)), null);
+      const sha = data ? createHash('sha256').update(data).digest('hex') : 'missing';
+      return entry.role === 'asset' || sha === entry.sha256 ? [] : [{ path: file, sha }];
+    });
+  }
+
+  async function runTest(s: Session, body: Body) {
+    const { serial } = locked(s);
+    notRecording(serial);
+    const test = text(body.test, 'test', 200), ref = refOf(test);
+    const saved = readCaseRecording(d.recorder.outDir(), ref).recording;
+    const risky = riskySteps(saved.events);
+    // The rules read the recording. A file that was changed since can do something else, so the person decides.
+    const edited = editedFiles(ref);
+    if (risky.length || edited.length) {
+      const key = `run|${serial}|${test}|${saved.updatedAt}|${edited.map((f) => `${f.path}:${f.sha}`).join('|')}`;
+      if (!(typeof body.approval_id === 'string' && approvals.use(body.approval_id, key))) {
+        const reasons = [...risky.map((r) => `step ${r.step}: ${mask(describeEvent(saved.events[r.step - 1]))}`), ...edited.map((f) => `${f.path} was changed after Vortex wrote it`)];
+        const risk: Risk = { kind: risky[0]?.risk.kind ?? 'unknown', because: reasons.slice(0, 10).join('; ') };
+        const what = `Run the test ${test}`;
+        const a = approvals.ask({ session: s.id, client: s.client, kind: risk.kind, what, because: risk.because, why: null, app: saved.app.package, serial, key });
+        const state = await answer(a.id);
+        if (state !== 'allowed' || !approvals.use(a.id, key)) return waitingOrRefused(a.id, state === 'allowed' ? 'refused' : state, what, risk);
+      }
+    }
+    const variant = body.style === 'plain' || body.style === 'pom' ? body.style : undefined;
+    d.phoneUsed(serial);
+    s.screen = null;
+    const run = await d.startRun({ scope: 'case', module: ref.module, case: ref.case, variant }, { ...d.recorder, serial: () => serial, pkg: () => saved.app.package });
+    s.jobs.add(run.id);
+    return job(s, { job_id: run.id, wait_seconds: body.wait_seconds });
+  }
+
+  async function job(s: Session, body: Body) {
+    const id = text(body.job_id, 'job_id', 80);
+    if (!s.jobs.has(id) || !d.runner.has(id)) throw new AgentError('NO_JOB', 'There is no such job in this session.', 404);
+    const wait = Math.min(MAX_JOB_WAIT_MS, Math.max(0, (body.wait_seconds === undefined ? 25 : Number(body.wait_seconds) || 0) * 1000));
+    let timer: NodeJS.Timeout | undefined;
+    const r = await Promise.race([d.runner.wait(id), new Promise<null>((done) => { timer = setTimeout(() => done(null), wait); })]).finally(() => clearTimeout(timer));
+    const state = d.runner.get(id);
+    if (!r) return { job_id: id, status: state.status, test: state.label, finished: false, last_output: mask(state.output.slice(-600)), note: 'Still running. Call get_job with this job_id.' };
+    const safe = (v: string | null | undefined) => (v ? mask(v) : v ?? null);
+    return {
+      job_id: id, finished: true, test: state.label, status: r.status, summary: safe(r.summary), tests: r.tests, seconds: Math.round(r.durationMs / 100) / 10,
+      ...(r.simulated ? { practice_mode: 'Ran on a simulated phone. This says nothing about a real phone.' } : {}),
+      failed: r.failed.map((f) => ({ step: safe(f.step), message: safe(f.message), likely_cause: f.diagnosis ? { title: safe(f.diagnosis.title), hint: safe(f.diagnosis.hint), ...(f.diagnosis.expected !== undefined ? { expected: safe(f.diagnosis.expected), actual: safe(f.diagnosis.actual) } : {}), ...(f.diagnosis.evidence ? { evidence: f.diagnosis.evidence.map((x) => mask(x)) } : {}) } : null })),
+      pictures: r.artifacts.length, report_folder: state.dir,
+      ...(r.status === 'error' || r.status === 'no-tests' ? { last_output: mask(state.output.slice(-1500)) } : {}),
+      note: r.artifacts.length ? 'Pictures of a test run are not shown here, because Vortex cannot check them for private data. The person can open them in the Vortex window under Results.' : null,
+    };
+  }
+
+  // ---- the person's window ----
+  function windowView() {
+    return {
+      sessions: sessions.list().map((s) => ({ id: s.id, client: s.client, serial: s.serial, app: s.app })),
+      approvals: approvals.waiting().map(({ id, client, kind, what, because, why, app, serial }) => ({ id, client, kind, what, because, why, app, serial })),
+      recording: recording && { id: recording.id, client: recording.client, name: recording.name, app: recording.app, serial: recording.serial, status: recording.status },
+      showUnreadable: settings().showUnreadable,
+      acted: acted.serial === d.recorder.serial() ? acted.count : 0,
+    };
+  }
+  function fromWindow(op: string, req: IncomingMessage, body: Body): unknown {
+    if (req.headers['x-vortex-window'] !== windowToken) throw new AgentError('NOT_THE_WINDOW', 'Only the Vortex window can do this. Reload it if it was open before Vortex restarted.', 403);
+    if (op === 'poll') {
+      windowState = { at: Date.now(), visible: body.visible === true, steps: Number(body.steps) || 0 };
+      return windowView();
+    }
+    if (op === 'decide') { const a = approvals.decide(String(body.id), body.allow === true); d.log('[ai]', `${a.state === 'allowed' ? 'allowed' : 'not allowed'}: ${a.what}`); return windowView(); }
+    if (op === 'recorded') return { ...receive(body), ...windowView() };
+    if (op === 'cancel-recording') { recording = null; for (const f of delivered.splice(0)) f(); return windowView(); }
+    if (op === 'release') { const s = sessions.list().find((x) => x.id === body.id); if (s) release(s); return windowView(); }
+    if (op === 'show-unreadable') {
+      const app = assertPackage(String(body.app)), now = new Set(settings().showUnreadable);
+      if (body.show === true) now.add(app); else now.delete(app);
+      atomicWrite(settingsFile, JSON.stringify({ showUnreadable: [...now] }, null, 2));
+      return windowView();
+    }
+    throw new AgentError('NOT_FOUND', 'not found', 404);
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse, url: URL, json: Json, readBody: (req: IncomingMessage) => Promise<Body>): Promise<boolean> {
+    if (!url.pathname.startsWith('/api/agent/')) return false;
+    try {
+      const op = url.pathname.slice('/api/agent/'.length);
+      if (req.method === 'GET' && op === 'about') { json(res, 200, { vortex: true, api: AGENT_API, mock: d.mock, url: d.url }); return true; }
+      if (req.method !== 'POST') { json(res, 404, { error: 'not found' }); return true; }
+      const body = await readBody(req);
+      if (op.startsWith('window/')) { json(res, 200, fromWindow(op.slice(7), req, body)); return true; }
+      if (op === 'hello') { const s = sessions.open(String(body.client ?? '')); json(res, 200, { session: s.id, api: AGENT_API }); return true; }
+      const s = session(body);
+      const ops: Record<string, () => unknown> = {
+        ping: () => ({}),
+        bye: () => { release(s); sessions.close(s.id); return {}; },
+        devices: () => listDevices(s), lock: () => lock(s, body), release: () => release(s),
+        screen: () => screen(s, body), action: () => act(s, body), logs: () => logs(s),
+        'recording/start': () => startRecording(s, body), 'recording/stop': () => stopRecording(s), recording: () => getRecording(body),
+        generate: () => generate(body), run: () => runTest(s, body), job: () => job(s, body),
+      };
+      if (!Object.hasOwn(ops, op)) throw new AgentError('NOT_FOUND', 'not found', 404);
+      json(res, 200, await ops[op]());
+    } catch (e) {
+      const err = e as Error & { code?: string; httpStatus?: number };
+      json(res, err.httpStatus ?? 500, { error: mask(redact(err.message)).slice(0, 2000), code: err.code ?? 'FAILED' });
+    }
+    return true;
+  }
+
+  // A client that vanished must not leave its recording or its questions behind.
+  const tidy = setInterval(() => {
+    const live = new Set(sessions.list().map((s) => s.id));
+    if (recording && !live.has(recording.session) && !windowOpen()) recording = null;
+    for (const a of approvals.waiting()) if (!live.has(a.session)) approvals.drop(a.session);
+  }, 10_000);
+  tidy.unref();
+
+  return {
+    handle, windowToken,
+    /** Nobody is connected and nobody looks: a Vortex that an AI client started may end. */
+    idle: () => !sessions.list().length && Date.now() - windowState.at > 120_000 && !d.runner.active().length && !recording,
+    close: () => clearInterval(tidy),
+  };
+}
+
+export type Agent = ReturnType<typeof createAgent>;

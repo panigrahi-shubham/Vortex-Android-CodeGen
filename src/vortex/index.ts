@@ -295,6 +295,51 @@ export async function createVortex(o: VortexOptions) {
       .sort((a, b) => b.modified.localeCompare(a.modified));
   }
 
+  /** Saves a recording as a test case: the page's Save button and the AI tools use the same rules. */
+  function saveProject(body: Record<string, unknown>, ctx: RecorderContext) {
+    const inp = projectInput(body, ctx);
+    if (!inp.recording.events.length) throw new ProjectError('EMPTY', 400, 'Nothing recorded yet: record at least one step before saving.');
+    const b = buildCase(inp.recording, inp.ref, { frameworks: inp.frameworks, mode: inp.mode, target: inp.target, size: ctx.size() });
+    if (b.issues.length) throw new GenerationError(b.issues);
+    const used = new Set(inp.recording.events.map((e) => e.templateRef?.split('/').pop()).filter(Boolean));
+    const assets = ((body.assets as { name: string; dataUrl: string }[]) ?? [])
+      .filter((a) => used.has(path.basename(String(a.name))))
+      .flatMap((a) => {
+        const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(a.dataUrl ?? ''));
+        return m ? [{ name: path.basename(String(a.name)), data: Buffer.from(m[1], 'base64') }] : [];
+      });
+    for (const event of inp.recording.events) {
+      if (event.visualTarget && !assets.some(asset => asset.name === path.basename(event.templateRef!) && asset.data.length > 24)) {
+        throw new ProjectError('MISSING_TEMPLATE', 400, `Step ${event.seq}: visual tap crop is missing. Record it again before saving.`);
+      }
+    }
+    const r = saveCase(ctx.outDir(), inp.ref, {
+      // the recorder names the test it has open: any other existing one is not replaced without asking
+      createOnly: body.createOnly === true || (typeof body.openedCase === 'string' && body.openedCase !== `${inp.ref.module}/${inp.ref.case}`),
+      recording: inp.recording, files: b.files, assets, mode: inp.mode, target: inp.mode === 'both' ? inp.target : null, frameworks: inp.frameworks,
+      replace: Array.isArray(body.replace) ? (body.replace as unknown[]).map(String) : [], generator,
+    });
+    return { ref: inp.ref, ...r };
+  }
+
+  async function startRun(body: Record<string, unknown>, ctx: RecorderContext): Promise<{ id: string }> {
+    const timeoutMs = Number(body.timeoutMs) > 0 ? Math.min(Number(body.timeoutMs), 3_600_000) : RUN_TIMEOUT_MS;
+    if (body.engine && body.engine !== 'mobilewright') throw new RunError('UNSUPPORTED_FRAMEWORK', 400, 'Only MobileWright runs are supported.');
+    const engine = 'mobilewright' as const;
+    const retries = Math.max(0, Math.min(3, Math.floor(Number(body.retries) || 0)));
+    if (retries > 0 && !(body.retrySafe === true)) throw new RunError('RETRY_SAFETY_REQUIRED', 409,
+      'Retries repeat the whole test and may duplicate products or other changes. Confirm that this flow is safe to repeat.');
+    const allowAutomationSwitch = body.resolveAutomationConflict === true;
+    {
+      const t = runTargets(ctx.outDir(), engine, body);
+      // Older runners start the app without the values and say nothing.
+      const runner = t.launchValues ? detectMobilewright(ctx.outDir()).version : null;
+      const [major, minor] = String(runner ?? '').split('.').map(Number);
+      if (runner && (major < 1 || (major === 1 && minor < 5))) throw new RunError('RUNNER_TOO_OLD', 409, `This test starts the app with launch values, which need MobileWright 1.5. The installed runner is ${runner}. Run: npm install -D --save-exact @mobilewright/test@${MW_PINNED}`);
+      return await startTracked(engine, { testsDir: ctx.outDir(), files: t.files, serial: ctx.serial(), appPackage: t.appPackage, timeoutMs, reportDir: t.reportDir, label: t.label, allowAutomationSwitch }, retries);
+    }
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse, url: URL, json: Json, readBody: ReadBody, ctx: RecorderContext): Promise<boolean> {
     const p = url.pathname;
     const ours = ['/api/bench', '/api/reports', '/api/automation/', '/api/devices', '/api/tests', '/api/runs', '/api/project', '/api/mobilewright/', '/api/visual/'].some((x) => p.startsWith(x));
@@ -302,7 +347,6 @@ export async function createVortex(o: VortexOptions) {
     try {
       const POST = req.method === 'POST';
       const body = POST ? await readBody(req) : {};
-      const bool = (k: string) => body[k] === true;
       let out: unknown;
       const runMatch = /^\/api\/runs\/([A-Za-z0-9-]+)(\/cancel|\/artifact)?$/.exec(p);
       const repMatch = /^\/api\/reports\/([A-Za-z0-9-]+)(\/export\.html|\/export\.json|\/file)?$/.exec(p);
@@ -431,29 +475,7 @@ export async function createVortex(o: VortexOptions) {
         const existing = readManifest(caseDir(ctx.outDir(), inp.ref));
         out = { ref: inp.ref, caseDir: caseDir(ctx.outDir(), inp.ref), exists: !!existing, target: b.target, files: b.files, issues: b.issues };
       } else if (POST && p === '/api/project/save') {
-        const inp = projectInput(body, ctx);
-        if (!inp.recording.events.length) throw new ProjectError('EMPTY', 400, 'Nothing recorded yet: record at least one step before saving.');
-        const b = buildCase(inp.recording, inp.ref, { frameworks: inp.frameworks, mode: inp.mode, target: inp.target, size: ctx.size() });
-        if (b.issues.length) throw new GenerationError(b.issues);
-        const used = new Set(inp.recording.events.map((e) => e.templateRef?.split('/').pop()).filter(Boolean));
-        const assets = ((body.assets as { name: string; dataUrl: string }[]) ?? [])
-          .filter((a) => used.has(path.basename(String(a.name))))
-          .flatMap((a) => {
-            const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(a.dataUrl ?? ''));
-            return m ? [{ name: path.basename(String(a.name)), data: Buffer.from(m[1], 'base64') }] : [];
-          });
-        for (const event of inp.recording.events) {
-          if (event.visualTarget && !assets.some(asset => asset.name === path.basename(event.templateRef!) && asset.data.length > 24)) {
-            throw new ProjectError('MISSING_TEMPLATE', 400, `Step ${event.seq}: visual tap crop is missing. Record it again before saving.`);
-          }
-        }
-        const r = saveCase(ctx.outDir(), inp.ref, {
-          // the recorder names the test it has open: any other existing one is not replaced without asking
-          createOnly: body.createOnly === true || (typeof body.openedCase === 'string' && body.openedCase !== `${inp.ref.module}/${inp.ref.case}`),
-          recording: inp.recording, files: b.files, assets, mode: inp.mode, target: inp.mode === 'both' ? inp.target : null, frameworks: inp.frameworks,
-          replace: Array.isArray(body.replace) ? (body.replace as unknown[]).map(String) : [], generator,
-        });
-        out = { ref: inp.ref, ...r };
+        out = saveProject(body, ctx);
       } else if (!POST && p === '/api/project') out = { outDir: ctx.outDir(), ...listProject(ctx.outDir()) };
       else if (!POST && p === '/api/project/flows') out = { flows: listFlows(ctx.outDir(), url.searchParams.get('pkg') || '') };
       else if (!POST && p === '/api/project/recording') {
@@ -462,21 +484,7 @@ export async function createVortex(o: VortexOptions) {
       } else if (!POST && p === '/api/mobilewright/env') out = { ...detectMobilewright(ctx.outDir()), simulated: o.mock };
       // ---- runs ----
       else if (POST && p === '/api/runs') {
-        const timeoutMs = Number(body.timeoutMs) > 0 ? Math.min(Number(body.timeoutMs), 3_600_000) : RUN_TIMEOUT_MS;
-        if (body.engine && body.engine !== 'mobilewright') throw new RunError('UNSUPPORTED_FRAMEWORK', 400, 'Only MobileWright runs are supported.');
-        const engine = 'mobilewright' as const;
-        const retries = Math.max(0, Math.min(3, Math.floor(Number(body.retries) || 0)));
-        if (retries > 0 && !bool('retrySafe')) throw new RunError('RETRY_SAFETY_REQUIRED', 409,
-          'Retries repeat the whole test and may duplicate products or other changes. Confirm that this flow is safe to repeat.');
-        const allowAutomationSwitch = bool('resolveAutomationConflict');
-        {
-          const t = runTargets(ctx.outDir(), engine, body);
-          // Older runners start the app without the values and say nothing.
-          const runner = t.launchValues ? detectMobilewright(ctx.outDir()).version : null;
-          const [major, minor] = String(runner ?? '').split('.').map(Number);
-          if (runner && (major < 1 || (major === 1 && minor < 5))) throw new RunError('RUNNER_TOO_OLD', 409, `This test starts the app with launch values, which need MobileWright 1.5. The installed runner is ${runner}. Run: npm install -D --save-exact @mobilewright/test@${MW_PINNED}`);
-          out = await startTracked(engine, { testsDir: ctx.outDir(), files: t.files, serial: ctx.serial(), appPackage: t.appPackage, timeoutMs, reportDir: t.reportDir, label: t.label, allowAutomationSwitch }, retries);
-        }
+        out = await startRun(body, ctx);
       } else if (!POST && p === '/api/runs') {
         out = {
           active: mwRunner.active(),
@@ -553,5 +561,5 @@ export async function createVortex(o: VortexOptions) {
     }
   }
 
-  return { handle, bench: () => bench, assertDeviceFree, shutdown, mwRunner, leases, changeBetween, refineSuggestions, stateDir: path.resolve(o.stateDir) };
+  return { handle, saveProject, startRun, bench: () => bench, assertDeviceFree, shutdown, mwRunner, leases, changeBetween, refineSuggestions, stateDir: path.resolve(o.stateDir) };
 }

@@ -1,0 +1,102 @@
+# Use Vortex from Claude Code, Codex or Gemini CLI
+
+Vortex has an MCP server. An AI program that you already use can then look at your phone, do one action at a time, ask you to record a flow, and write and run MobileWright tests. The AI program thinks; **Vortex itself calls no AI service** through this server.
+
+This is phase 1. Checks of the layout, smart locators, strict test verification and memory of past bugs come later.
+
+## Before you start
+
+1. Install the new package, once: `npm install` in the Vortex folder.
+2. Connect the phone and check it with `npm run doctor`.
+3. Find the full path of `src/mcp/start.js`. In Git Bash, in the Vortex folder: `echo "$(pwd -W)/src/mcp/start.js"`
+
+You do not have to start Vortex first. The MCP server uses a Vortex that is already running, or starts one. That one ends by itself when neither an AI nor a window uses it.
+
+## Connect your AI program
+
+Run the command for your program in the Vortex folder. On Linux and macOS, use `$(pwd)` instead of `$(pwd -W)`.
+
+**Claude Code**
+
+```bash
+claude mcp add --scope user --transport stdio vortex -- node "$(pwd -W)/src/mcp/start.js"
+claude mcp list
+```
+
+**Codex**
+
+```bash
+codex mcp add vortex -- node "$(pwd -W)/src/mcp/start.js"
+codex mcp list
+```
+
+Codex stops a tool after 60 seconds. For a slow phone, add `tool_timeout_sec = 120` under `[mcp_servers.vortex]` in `~/.codex/config.toml`.
+
+**Gemini CLI**
+
+```bash
+gemini mcp add -s user vortex node "$(pwd -W)/src/mcp/start.js"
+gemini mcp list
+```
+
+If the list says "Disconnected", the folder you are in is not trusted. Start `gemini` in it and choose to trust it.
+
+To practise without a phone, add `--mock` at the end of the command. Results of the practice phone say nothing about a real phone.
+
+| Option | Meaning |
+| --- | --- |
+| `--mock` | Practice phone with sample screens |
+| `--port 4700` | Port of the Vortex window |
+| `--device SERIAL` | Phone for the recorder window, when several are connected |
+| `--no-start` | Only use a Vortex that is already running |
+
+Checked on Linux on 28 December 2026: Claude Code and Gemini CLI 0.74.1 show the server as connected, and Codex 0.180.0 saves it and shows it as enabled. Not tried yet: a full conversation in any of the three, the commands on Windows, and a real phone.
+
+## Try it
+
+> Use Vortex. Lock my phone for the app com.stockpilot.b2b. I will show you the login. Record it, then write a test. The story says: after login, the seller sees "My Products".
+
+The AI opens the Vortex window. Do the steps **on the phone picture in that window** and press **Done**. Touching the phone itself is not recorded.
+
+## Tools
+
+| Tool | What it does |
+| --- | --- |
+| `list_devices`, `lock_device`, `release_device` | One AI session per phone. The lock ends when the AI program closes, or after 45 seconds without a sign of life |
+| `get_screen` | Picture, elements, current activity, and the web page inside the app when the app allows that |
+| `do_action` | Tap, type, scroll, back or open the app, with a picture before and after |
+| `start_recording`, `stop_recording`, `get_recording` | Your flow as clean JSON steps |
+| `get_logs` | Crashes and errors of the app since the last action |
+| `generate_test` | Writes the test. Every added check says where its expected result comes from: story, business rules, you, or "unconfirmed" |
+| `run_test`, `get_job` | Runs the test and returns the result |
+
+## What keeps you safe
+
+- **Risky actions wait for you.** Paying, calling, messaging, deleting and posting need **Allow once** in the Vortex window, each time. So does a control without any name, a sideways swipe on a list row, and a test that contains such steps or whose files were changed after Vortex wrote them. The question names the row, and the approval holds for that row only. The rules look at the words on and around the control.
+- **Private data is hidden** in texts, logs, recordings and pictures: phone numbers, one-time codes, emails, card numbers, tokens and passwords. Prices and quantities stay readable.
+- **Only the app you locked is shown.** When another app is in front, the AI gets its package name and nothing else.
+- **Web pages that Vortex cannot read are covered** in the picture. This is usual in a release build. You can allow them for one app with the checkbox in the Vortex window.
+- Text from the app is marked as data, so that the AI does not take it as an instruction.
+- Your unsaved steps are never removed without asking, and an existing test is not replaced unless you ask for it.
+- Every `adb` command names the phone. Vortex never runs `adb kill-server`.
+
+## What it cannot promise
+
+- The risk rules are a safety net. An app can hide a payment behind a button called "Next". **Use a test account, and no real money.**
+- Vortex cannot hide private text that is only in an image, in a notification that drops down over the app, or in keyboard suggestions. It does not hide people's names and addresses.
+- Pictures of a finished test run are not given to the AI, because they are not checked for private data. You see them in **Results**.
+- The generated test file holds what you typed, not the hidden version. Mark passwords as secret in the recorder. An AI program that can read your files can read that file too.
+- An AI program with its own terminal can do things outside Vortex, for example run `adb` itself or call the Vortex window's address. Keep its permission questions switched on.
+- Pictures and texts that are not hidden go to the company behind your AI program. Do not use it on an app or data for which that is not allowed.
+
+## When something is wrong
+
+| Message | What to do |
+| --- | --- |
+| An older Vortex is running | Close its terminal and start it again |
+| Another program uses port 4700 | Add `--port 4710` to the command |
+| Vortex is running in practice mode | Close it, or add `--mock` to the command |
+| The Vortex window is not open | Open the address in the message, then ask the AI to go on |
+| A package is missing | Run `npm install` in the Vortex folder |
+
+If Vortex does not start, the reason is in `.vortex/agent/vortex.log`.

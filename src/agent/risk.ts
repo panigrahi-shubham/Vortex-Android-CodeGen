@@ -1,0 +1,140 @@
+// Decides, with fixed rules, whether an action could pay, call, message, delete or post. Such an action needs the
+// person's approval each time. When a control has no name at all, nobody can tell what it does, so that needs approval too.
+// This is a safety net and not a proof: an app can hide a payment behind a button called "Next".
+
+import { isEditableControl } from '../../public/input-controls.js';
+import type { RecordedEvent } from '../model/recording.ts';
+import type { TreeNode } from '../tree.js';
+import { idWords } from './privacy.ts';
+
+export type RiskKind = 'pay' | 'call' | 'message' | 'delete' | 'post' | 'unknown' | 'command';
+export interface Risk { kind: RiskKind; because: string }
+
+const WORDS: [RiskKind, RegExp][] = [
+  ['pay', /\b(?:pay|payment|buy|purchase|place (?:the |an |my )?order|order now|confirm (?:the |my )?(?:order|payment|booking)|(?:upi|payment|order|booking) (?:confirm|submit|place)|book now|subscribe|recharge|top ?up|donate|transfer|withdraw|send money|check ?out and pay|place order|swipe to pay|slide to pay)\b|भुगतान|पे करें|खरीदें|ऑर्डर करें|చెల్లించ|కొనండి|కొనుగోలు/i],
+  ['call', /\b(?:call|dial|phone|video call|voice call)\b|कॉल|కాల్/i],
+  ['message', /\b(?:send|reply|sms|whats ?app|share|invite|message|email|e-mail|enquire|enquiry|inquiry|get best price|request (?:a )?quote|forward)\b|संदेश|भेजें|साझा|సందేశ|పంపు|పంపండి/i],
+  ['delete', /\b(?:delete|remove|erase|clear all|clear data|discard|deactivate|archive|unsubscribe|close account|cancel (?:the |my )?(?:order|booking|subscription)|reset(?: app)?(?: data)?|trash|wipe|uninstall|reject)\b|हटाएं|हटाएँ|मिटाएं|मिटाएँ|తొలగించ/i],
+  ['post', /\b(?:post|publish|tweet|upload|comment|approve|(?:submit|write|send|add) (?:a |your )?(?:review|feedback|rating|comment))\b|पोस्ट|प्रकाशित|పోస్ట్/i],
+];
+/** Counts only as the visible name: hidden descriptions such as "Submit search button" are common on harmless controls. */
+const SUBMIT = /^\s*(?:submit|सबमिट करें|జమ చేయండి)\s*$/i;
+/** Says nothing by itself; the dialog around it does. */
+const YES = /^\s*(?:yes|ok|okay|confirm|continue|proceed|agree|accept|allow|done|yes,.*|हाँ|हां|ठीक है|అవును|సరే)\s*[.!]?\s*$/i;
+
+/** Words that only name a place or a setting, which are safe to open. */
+const PLACES = /\b(?:messages|calls|payments|payment methods?|orders|comments|shared|recent calls|call history|phone number|email address|e-mail address|post office|post code|postcode)\b/gi;
+
+export function riskOfText(text: string): Risk | null {
+  const plain = text.replace(PLACES, ' ');
+  for (const [kind, words] of WORDS) {
+    const m = words.exec(plain);
+    if (m) return { kind, because: m[0].trim() };
+  }
+  return null;
+}
+
+const area = (n: TreeNode) => Math.max(0, n.rect.w) * Math.max(0, n.rect.h);
+
+/** Text of a control and everything inside it. */
+function textsIn(nodes: TreeNode[], n: TreeNode): string[] {
+  return [n.text, n.label, ...n.childIds.flatMap((id) => textsIn(nodes, nodes[id]))].filter(Boolean);
+}
+
+/** The same, without the other buttons on a card: touching the card does not press them. */
+function textsOn(nodes: TreeNode[], n: TreeNode, x: number, y: number): string[] {
+  const other = (c: TreeNode) => /(?:Button|Switch|CheckBox)$/i.test(c.type) && !(x >= c.rect.x && x < c.rect.x + c.rect.w && y >= c.rect.y && y < c.rect.y + c.rect.h);
+  return [n.text, n.label, ...n.childIds.filter((id) => !other(nodes[id])).flatMap((id) => textsOn(nodes, nodes[id], x, y))].filter(Boolean);
+}
+
+/** The controls that a touch at this point reaches: the topmost one and its close parents. */
+export function touched(nodes: TreeNode[], x: number, y: number): TreeNode[] {
+  const holds = (n: TreeNode) => n.visible !== false && area(n) > 0 && x >= n.rect.x && x < n.rect.x + n.rect.w && y >= n.rect.y && y < n.rect.y + n.rect.h;
+  const top = nodes.filter(holds).sort((a, b) => area(a) - area(b) || b.depth - a.depth || b.id - a.id)[0];
+  if (!top) return [];
+  const chain = [top];
+  for (let cur = top; cur.parentId !== null && chain.length < 5;) {
+    const parent = nodes[cur.parentId];
+    if (area(parent) > Math.max(6 * area(top), 1)) break;
+    chain.push(parent);
+    cur = parent;
+  }
+  return chain;
+}
+
+/** What a tap at a point could do. `chosen` is the control the AI named, when it named one. */
+export function riskOfTap(nodes: TreeNode[], x: number, y: number, chosen?: TreeNode): Risk | null {
+  const chain = touched(nodes, x, y);
+  const list = [...(chosen ? [chosen] : []), ...chain.filter((n) => n !== chosen)];
+  if (!list.length) return { kind: 'unknown', because: 'nothing on this point has a name' };
+  if (isEditableControl(list[0])) return null; // choosing a text field does nothing yet
+  // A named child fills a nameless button: its name counts, also when the touch lands beside it.
+  const names = list.flatMap((n) => [n.text, n.label, idWords(n.identifier)]).filter(Boolean);
+  // Of a large area only its own name counts: the words far away on it do not say what a touch here does.
+  const screen = Math.max(...nodes.map(area));
+  const within = list.filter((n) => area(n) <= screen / 4).flatMap((n) => textsOn(nodes, n, x, y));
+  const visible = list[0].text || list[0].label || within[0] || '';
+  for (const s of [...names, ...within]) { const r = riskOfText(s); if (r) return r; }
+  if (SUBMIT.test(visible)) return { kind: 'post', because: visible.trim() };
+  if (YES.test(visible)) {
+    const question = around(nodes, chain[0] ?? list[0], visible);
+    const r = question ? riskOfText(question) : null;
+    if (r) return { kind: r.kind, because: `${visible.trim()} (the box around it says "${r.because}")` };
+  }
+  if (![...names, ...within].length) return { kind: 'unknown', because: 'this control has no name, so nobody can tell what it does' };
+  return null;
+}
+
+/** Visible words of the smallest box around a control, such as the row it is in: tells one "Delete" from another. */
+export function rowOf(nodes: TreeNode[], n: TreeNode): string | null {
+  const words = (m: TreeNode): string[] => [...(m === n ? [] : [m.text]), ...(m === n ? [] : m.childIds.flatMap((id) => words(nodes[id])))].filter(Boolean);
+  for (let cur = n; cur.parentId !== null;) {
+    cur = nodes[cur.parentId];
+    const found = words(cur);
+    if (found.length) return found.join(' · ');
+  }
+  return null;
+}
+
+/** Text of the smallest box around a control that says more than the control itself, such as a question. */
+function around(nodes: TreeNode[], n: TreeNode, own: string): string | null {
+  for (let cur = n; cur.parentId !== null;) {
+    cur = nodes[cur.parentId];
+    const other = textsIn(nodes, cur).filter((t) => t.trim() !== own.trim() && !/^(?:cancel|no|back|close)$/i.test(t.trim()));
+    if (other.length) return other.length <= 12 ? other.join(' · ') : null;
+  }
+  return null;
+}
+
+/** A sideways swipe on a list row often deletes or archives it. */
+export function riskOfSwipe(nodes: TreeNode[], x: number, y: number, direction: string, screenWidth: number): Risk | null {
+  if (direction !== 'left' && direction !== 'right') return null;
+  for (let n: TreeNode | undefined = touched(nodes, x, y)[0]; n; n = n.parentId === null ? undefined : nodes[n.parentId]) {
+    if (n.parentId === null || n.rect.w < 0.6 * screenWidth) continue;
+    const rows = nodes[n.parentId].childIds.map((id) => nodes[id]).filter((s) => Math.abs(s.rect.w - n!.rect.w) < 8 && Math.abs(s.rect.h - n!.rect.h) < 0.4 * n!.rect.h && s.type === n!.type);
+    if (rows.length >= 2 && new Set(rows.map((r) => r.rect.y)).size === rows.length) return { kind: 'delete', because: 'a sideways swipe on a list row can delete or archive it' };
+  }
+  return null;
+}
+
+/** Recorded steps that need approval before a test may repeat them. */
+export function riskySteps(events: RecordedEvent[]): { step: number; risk: Risk }[] {
+  return events.flatMap((e) => {
+    const step = e.seq, type = e.action.type;
+    if (type === 'adb_command') return [{ step, risk: { kind: 'command' as const, because: 'it runs an ADB command' } }];
+    if (type === 'deep_link') { const r = riskOfLink(e.action.url ?? ''); return r ? [{ step, risk: r }] : []; }
+    if (!['tap', 'longpress', 'doubletap'].includes(type)) return [];
+    const ev = e.target?.evidence, parts = e.target?.parts;
+    const names = [e.title, ev?.text, ev?.label, ev ? idWords(ev.identifier) : '', parts?.by === 'id' ? idWords(parts.value ?? '') : parts?.value, parts?.inner?.value, parts?.anchorText ? '' : null].filter((s): s is string => !!s);
+    const risk = names.map(riskOfText).find((r) => r) ?? (SUBMIT.test(ev?.text || e.title) ? { kind: 'post' as const, because: 'Submit' } : null);
+    if (risk) return [{ step, risk }];
+    return e.target?.kind === 'coordinate' && !ev?.text && !ev?.label && !ev?.identifier ? [{ step, risk: { kind: 'unknown' as const, because: 'it taps a point without a name' } }] : [];
+  });
+}
+
+export function riskOfLink(url: string): Risk | null {
+  if (/^(?:tel|callto|sip):/i.test(url)) return { kind: 'call', because: 'the link starts a call' };
+  if (/^(?:sms|smsto|mms|mailto|whatsapp|tg):/i.test(url)) return { kind: 'message', because: 'the link starts a message' };
+  if (/^(?:upi|paytm|phonepe|gpay|tez):/i.test(url)) return { kind: 'pay', because: 'the link starts a payment' };
+  return riskOfText(url.replace(/[^A-Za-z0-9]+/g, ' '));
+}

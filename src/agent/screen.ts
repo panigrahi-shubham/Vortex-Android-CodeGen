@@ -1,0 +1,154 @@
+// One look at the phone for the connected AI: controls, picture and activity, with private data hidden in all of them.
+
+import { randomUUID } from 'node:crypto';
+import { isEditableControl } from '../../public/input-controls.js';
+import { annotate } from '../locators.js';
+import type { LocatorParts } from '../model/recording.ts';
+import { resolveParts } from '../model/resolve.ts';
+import { appNodes, type TreeNode } from '../tree.js';
+import { decodePng, encodePng, resize } from '../visual/png.ts';
+import { maskId, maskNodes, paintOver, privateBoxes, unreadableAreas, type Box } from './privacy.ts';
+import { AgentError, type SeenScreen } from './sessions.ts';
+
+/** The parts of the phone (src/device.js) that the AI tools use. */
+export interface Phone {
+  serial: string;
+  source: string;
+  tree(): Promise<TreeNode[]>;
+  screenshot(): Promise<Buffer>;
+  activity(): Promise<string | null>;
+  tap(x: number, y: number): Promise<unknown>;
+  swipe(x1: number, y1: number, x2: number, y2: number, ms?: number): Promise<unknown>;
+  replaceText(x: number, y: number): Promise<unknown>;
+  text(s: string): Promise<unknown>;
+  key(k: string): Promise<unknown>;
+  launchApp(pkg: string): Promise<unknown>;
+}
+
+export interface Look {
+  seen: SeenScreen;
+  activity: string | null;
+  /** Null when Vortex may not show it. */
+  picture: { data: string; width: number; height: number } | null;
+  elements: string[];
+  more: number;
+  /** Text that can be read on the screen, for "what changed". */
+  texts: string[];
+  hidden: number;
+  covered: number;
+  settled: boolean;
+  settleMs: number;
+  /** Package in front when it is not the app under test. */
+  otherApp: string | null;
+}
+
+const LONG_EDGE = 1400;
+const MAX_ELEMENTS = 250;
+/** Permission questions and Android's own choosers belong to the flow of the app. */
+const PART_OF_FLOW = /^(?:android|com\.(?:google\.)?android\.(?:permissioncontroller|packageinstaller|intentresolver))$/;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const content = (nodes: TreeNode[]) => nodes.map((n) => `${n.identifier}|${n.text}|${n.label}|${n.rect.x},${n.rect.y},${n.rect.w},${n.rect.h}|${n.selected}|${n.checked}|${n.enabled}`).join('\n');
+/** The same without texts: a countdown or a clock must not keep a finished screen waiting. */
+const layout = (nodes: TreeNode[]) => nodes.map((n) => `${n.type}|${n.identifier}|${n.rect.x},${n.rect.y},${n.rect.h}`).join('\n');
+
+export interface LookOptions {
+  app: string;
+  /** Wait at most this long for the screen to stop changing. */
+  settleMs: number;
+  /** Apps whose unreadable web areas the person allowed to be shown. */
+  showUnreadable: readonly string[];
+  picture: boolean;
+}
+
+export async function look(phone: Phone, o: LookOptions): Promise<Look> {
+  const t0 = Date.now();
+  // Controls are read before and after the picture. Only when both agree does the picture show what was read,
+  // so private text that appears in between cannot slip through.
+  let before = await phone.tree();
+  let shot: Buffer | null = null;
+  let after = before;
+  let settled = false;
+  for (;;) {
+    shot = await phone.screenshot();
+    after = await phone.tree();
+    settled = layout(before) === layout(after);
+    if (settled || Date.now() - t0 >= o.settleMs) break;
+    before = after;
+    await sleep(150);
+  }
+  const settleMs = Date.now() - t0;
+  const activity = await phone.activity().catch(() => null);
+  const front = activity?.split('/')[0] ?? null;
+  const otherApp = front && front !== o.app && !PART_OF_FLOW.test(front) ? front : null;
+
+  const nodes = otherApp ? [] : appNodes(after, o.app, front && front !== o.app ? [front] : []);
+  annotate(nodes, o.app);
+  const masked = maskNodes(nodes);
+  const all = maskNodes(after);
+  let hidden = 0, covered = 0;
+  let picture: Look['picture'] = null;
+  const img = decodePng(shot);
+  const size = { width: img.width, height: img.height };
+  const scale = Math.max(1, Math.max(img.width, img.height) / LONG_EDGE);
+  if (o.picture && !otherApp) {
+    const boxes: Box[] = privateBoxes(after, all);
+    if (content(before) !== content(after)) boxes.push(...privateBoxes(before));
+    const unreadable = o.showUnreadable.includes(o.app) ? [] : unreadableAreas(after);
+    hidden = boxes.length;
+    covered = unreadable.length;
+    paintOver(img, [...boxes, ...unreadable]);
+    const small = scale > 1 ? resize(img, Math.round(img.width / scale), Math.round(img.height / scale)) : img;
+    picture = { data: encodePng(small).toString('base64'), width: small.width, height: small.height };
+  }
+
+  const refs: SeenScreen['refs'] = new Map();
+  const elements: string[] = [];
+  let more = 0;
+  for (const n of nodes) {
+    if (n.visible === false || n.rect.w <= 0 || n.rect.h <= 0 || n.rect.x >= size.width || n.rect.y >= size.height || n.rect.x + n.rect.w <= 0 || n.rect.y + n.rect.h <= 0) continue;
+    if (!n.text && !n.label && !n.placeholder && !n.identifier && !isEditableControl(n)) continue;
+    if (elements.length >= MAX_ELEMENTS) { more++; continue; }
+    const ref = `e${n.id + 1}`, m = masked[n.id];
+    const target = n.target as { parts?: LocatorParts; nodeId?: number; viaAncestor?: boolean } | undefined;
+    refs.set(ref, { node: n, parts: target?.parts && !target.viaAncestor ? target.parts : null });
+    const px = (v: number) => Math.round(v / scale);
+    elements.push([
+      ref, n.type.split('.').pop() || 'View',
+      m.text ? JSON.stringify(m.text.slice(0, 300)) : '',
+      m.label && m.label !== m.text ? `label=${JSON.stringify(m.label.slice(0, 200))}` : '',
+      m.placeholder && m.placeholder !== m.text ? `hint=${JSON.stringify(m.placeholder.slice(0, 120))}` : '',
+      n.identifier ? `id=${maskId(n.identifier.startsWith(`${o.app}:id/`) ? n.identifier.slice(o.app.length + 4) : n.identifier)}` : '',
+      n.enabled ? '' : 'disabled', n.checked === true ? 'checked' : n.checked === false ? 'unchecked' : '', n.selected ? 'selected' : '',
+      `[${px(n.rect.x)},${px(n.rect.y)} ${px(n.rect.w)}x${px(n.rect.h)}]`,
+    ].filter(Boolean).join(' '));
+  }
+  return {
+    seen: { id: randomUUID().slice(0, 8), scale, size, layout: layout(nodes), nodes, refs },
+    activity, picture, elements, more, hidden, covered, settled, settleMs, otherApp,
+    texts: [...new Set(masked.map((m) => (m.text || m.label).trim()).filter(Boolean))],
+  };
+}
+
+const CHANGED = 'The screen has changed since you last looked. Call get_screen again and choose from the new screen.';
+
+/** The same control on the screen as it is now. Never a guess: when it is not certain, the AI must look again. */
+export function findAgain(seen: SeenScreen, ref: string, now: TreeNode[]): TreeNode {
+  const old = seen.refs.get(ref);
+  if (!old) throw new AgentError('NO_ELEMENT', `There is no element "${ref}" on the last screen. Use an element from the last get_screen or do_action result.`, 400);
+  const same = (n: TreeNode) => n.type === old.node.type && n.identifier === old.node.identifier && n.label === old.node.label && (isEditableControl(n) || n.text === old.node.text);
+  const place = (n: TreeNode) => Math.abs(n.rect.x - old.node.rect.x) < 3 && Math.abs(n.rect.y - old.node.rect.y) < 3 && Math.abs(n.rect.w - old.node.rect.w) < 3 && Math.abs(n.rect.h - old.node.rect.h) < 3;
+  const here = now.filter((n) => same(n) && place(n));
+  if (here.length === 1) return here[0];
+  if (here.length > 1) return here.find((n) => n.depth === old.node.depth) ?? here[0]; // the same place: any of them is hit
+  // It moved. That is fine only when there is exactly one such control, on this screen and on the last one.
+  const moved = old.parts ? resolveParts(now, old.parts).filter(same) : [];
+  if (moved.length === 1 && old.parts?.index === undefined && seen.nodes.filter(same).length === 1) return moved[0];
+  throw new AgentError('SCREEN_CHANGED', CHANGED);
+}
+
+/** A bare point is only safe on the very same screen. */
+export function samePlace(seen: SeenScreen, now: TreeNode[], x: number, y: number): void {
+  const at = (nodes: TreeNode[]) => nodes.filter((n) => x >= n.rect.x && x < n.rect.x + n.rect.w && y >= n.rect.y && y < n.rect.y + n.rect.h).map((n) => `${n.type}|${n.identifier}|${n.label}|${n.rect.x},${n.rect.y},${n.rect.w},${n.rect.h}`).join('\n');
+  if (seen.layout !== layout(now) || at(seen.nodes) !== at(now)) throw new AgentError('SCREEN_CHANGED', CHANGED);
+}

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>Vortex Android Recorder</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="vortex-window" content="">
 <style>
   :root { color-scheme: light; --bg:#ffffff; --panel:#ffffff; --panel2:#f0f2f6; --line:#d5d8df; --line2:#8d93a1; --txt:#15171c; --mut:#565c69; --acc:#2450d6; --good:#17633f; --warn:#8a5a00; --bad:#a3261c; --code:#f0f2f6; --logic:#4a2fa3; --amber:#f5b335; }
   * { box-sizing: border-box; }
@@ -30,6 +31,10 @@
   #topRight > #phoneStatus { display: inline-flex; align-items: center; gap: 8px; padding: 0 10px; border-color: transparent; font-weight: 500; }
   .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--mut); flex: none; }
   .dot.good { background: #1a7f4b; } .dot.warn { background: var(--amber); } .dot.bad { background: #c9382c; }
+  #aiPanel { border-bottom: 1px solid var(--line); } #aiPanel p { margin: 0; }
+  #aiPanel .airow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 20px; }
+  #aiPanel .airow > div { flex: 1 1 320px; } #aiPanel .ask { background: #fff4dc; } #aiPanel .rec { background: #eef2ff; } #aiPanel small { color: var(--mut); }
+  #aiPanel button { min-height: 44px; }
   /* ---- record screen: phone | chosen control | the test ---- */
   main { display: grid; grid-template-columns: 384px 344px minmax(0, 1fr); flex: 1; min-height: 0; font-size: 16px; }
   .col { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -236,6 +241,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 </div>
 <div id="restoreBanner" class="banner"><span id="restoreText"></span><button id="btnRestore" class="primary">Restore steps</button><button id="btnDiscard">Discard</button></div>
 <div id="discBanner" class="banner err"></div>
+<section id="aiPanel" aria-label="Connected AI" hidden></section>
 <dialog id="stepEditor" style="width:min(650px,95vw)"><form id="stepEditForm" class="dlg"><h2 style="margin:0;font-size:18px">Edit step</h2><label>Title<input id="editTitle" style="width:100%"></label><p id="editInputRow"><label>Replacement input text<input id="editText" style="width:100%"></label></p><p id="editExpectedRow"><label>Expected assertion value<input id="editExpected" style="width:100%"></label></p><p id="editWaitRow"><label>Wait (milliseconds)<input id="editWait" type="number" min="0" max="300000"></label></p><div id="editLogicRow" hidden><p id="editTimesRow"><label>Repeat how many times<input id="editTimes" type="number" min="1" max="500"></label></p><p id="editLoopRow"><label>Mode <select id="editUntil"><option value="false">Repeat WHILE the condition is true</option><option value="true">Repeat UNTIL the condition is true</option></select></label> <label>Fail after how many passes<input id="editMaxLoops" type="number" min="1" max="500"></label></p><p id="editCondWaitRow"><label>Wait for the condition up to (seconds)<input id="editCondWait" type="number" min="0" max="60" step="0.5"></label></p><p id="editMessageRow"><label>Failure message<input id="editMessage" maxlength="500" style="width:100%"></label></p></div><p><label>Comment<input id="editComment" style="width:100%"></label></p><div id="editAdbRow" hidden><label>ADB arguments (JSON array)<textarea id="editAdbArgs" rows="5" style="width:100%"></textarea></label><p class="mut">Keep &lt;secret&gt; in the sensitive argument slot; its value comes from the environment.</p><label>Command timeout (seconds)<input id="editAdbTimeout" type="number" min="1" max="300"></label></div><details><summary>Advanced: recorded locator</summary><p class="mut">ID, label, text, type or scoped locator parts. These edits affect replay; they never act on the phone.</p><textarea id="editLocator" rows="5" style="width:100%;font-family:monospace"></textarea></details><p class="row"><button type="submit" class="primary">Apply changes</button><button type="button" id="editCancel">Cancel</button></p><p id="editError" class="warn" role="alert"></p></form></dialog>
 
 <main>
@@ -536,6 +542,7 @@ import { stepText, stepSentence, controlKind, plainTitle, canBeOptional } from '
 import { learn, predictNext, signature } from '/next-step.js';
 import { findEditableInput } from '/input-controls.js';
 import { setupWebviewPanel } from '/webview-panel.js';
+import { setupAiPanel } from '/ai-panel.js';
 import { ADB_PRESETS, parseAdbCommand, formatAdbCommand } from '/adb-tools.js';
 import { parseLaunchValues, formatLaunchValues } from '/launch-values.js';
 const $ = (s) => document.querySelector(s);
@@ -2313,6 +2320,24 @@ $('#bCancel').onclick = async () => { if (BENCH) await call('/api/bench/' + enco
   $('#btnNewFile').disabled = false;
   updateGuide();
   refresh();
+  setupAiPanel({
+    toast, esc,
+    steps: () => steps.length,
+    /** Nothing would be lost: no steps, or all of them are saved. */
+    safeToClear: () => restoreOffered && (!steps.length && !newFileDraft || savedSig !== null && savedSig === recordingSignature()),
+    restoring: () => !restoreOffered,
+    idle: () => !busy && !saving && !loadingRecording && !webviewPending(),
+    clear(name) {
+      if (steps.length) change(() => { steps = []; at = 0; assets = []; scenarios = undefined; launchValues = undefined; });
+      lastSaved = null; savedSig = null; openedCase = '';
+      if (name) $('#tname').value = name;
+      updateGuide();
+    },
+    show(pkg) { if (pkg) $('#pkg').value = pkg; refresh(); },
+    old() { if (!screenStale && S) { discardDeviceTargets(); $('#webStatus').textContent = 'The AI used the phone. Press Refresh to see it now.'; } },
+    recorded: () => safeDraft({ steps: stepPayload(), assets, scenarios, launchValues, size: S ? { width: S.width, height: S.height } : null }),
+    signature: recordingSignature,
+  });
   // First visit on a real setup: show what is missing once (afterwards it is one click away in the guide bar).
   setupLoad().then((d) => {
     let seen = false; try { seen = !!localStorage.getItem('vortex.setupSeen'); } catch {}

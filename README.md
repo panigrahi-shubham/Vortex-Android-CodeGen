@@ -225,6 +225,17 @@ Claude Code and Codex use the login you already have on this computer.
 
 **What is sent.** Only the recorded control, its parent and up to six neighbours, at most 6,000 characters. Phone numbers, emails, codes, tokens, web address queries and everything you typed while recording (from 3 characters) are hidden first. What a field contains is never read. Other text near the control, such as a name or a price, is sent, so keep AI help off for confidential apps. The programs run in an empty folder without tools, and stop after 60 seconds or when you press **Cancel**.
 
+### Use Vortex from Claude Code, Codex or Gemini CLI
+
+Vortex has an MCP server, so that the AI program you already use can look at the phone, record with you, and write and run tests. In the Vortex folder, in Git Bash:
+
+```bash
+npm install
+claude mcp add --scope user --transport stdio vortex -- node "$(pwd -W)/src/mcp/start.js"
+```
+
+Setup for Codex and Gemini CLI, the safety rules and the limits are in [docs/MCP.md](docs/MCP.md).
+
 ### If and repeat
 
 Add decisions and loops without writing code. Purple steps are logic, and the steps inside a block are indented. Every block is closed for you, and deleting or moving one keeps it whole.

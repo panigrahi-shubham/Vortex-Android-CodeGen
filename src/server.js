@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { exec } from 'node:child_process';
+import { exec, spawn } from 'node:child_process';
 import { appNodes, hashNodes, detectPackage, toNested } from './tree.js';
 import { annotate } from './locators.js';
 import { suggest } from './suggest.js';
@@ -41,6 +41,7 @@ const opts = {
   treeCmd: opt('tree-cmd', 'TREE_CMD', 'mobilecli dump ui'),
   treeSource: opt('tree-source', 'TREE_SOURCE', 'auto'), // auto | mobilecli | uiautomator
   noOpen: flag('no-open'),
+  startedByAi: flag('started-by-ai'), // src/mcp started this process: open the window only when needed, end when unused
   stateDir: path.resolve(opt('state-dir', 'VORTEX_STATE_DIR', path.join(ROOT, '.vortex'))),
 };
 
@@ -54,6 +55,7 @@ const drafts = createDraftStore(opts.stateDir);
 // Project, run and device services need Node.js 22.18+ (TypeScript type stripping).
 // On older Node the recorder itself keeps working; only those panels report that they are unavailable.
 let vortex = null;
+let agent = null; // the API for the MCP server (src/mcp)
 let connectionDevices;
 let webviews;
 let webviewRead;
@@ -82,6 +84,31 @@ async function initialize() {
   locatorAi = { ...(await import('./locator-ai/config.ts')), ...(await import('./locator-ai/android.ts')) };
   const { createVortex } = await import('./vortex/index.ts');
   vortex = await createVortex({ root: ROOT, stateDir: opts.stateDir, mock: opts.mock, log });
+  const { createAgent } = await import('./agent/index.ts');
+  const phones = new Map();
+  /** The phone an AI session has locked. It can be another one than the phone in the recorder window. */
+  const phoneOf = async (serial) => {
+    if (serial === currentSerial()) return getDevice();
+    if (!phones.has(serial)) phones.set(serial, await createRealDevice({ serial, treeCmd: opts.treeCmd, treeSource: opts.treeSource, mobilecli: localMobilecli(), log }));
+    return phones.get(serial);
+  };
+  agent = createAgent({
+    mock: opts.mock, stateDir: vortex.stateDir, url: `http://localhost:${opts.port}`, leases: vortex.leases, runner: vortex.mwRunner, recorder: recorderContext,
+    listDevices: async () => (await connectionStatus(false)).devices,
+    phone: phoneOf,
+    webviews: (serial) => createWebviewInspector(async (args) => readWebviewOf(await phoneOf(serial), args)),
+    saveProject: vortex.saveProject, startRun: vortex.startRun,
+    selectRecorder: (serial, app) => oneAtATime(async () => {
+      assertPackage(app);
+      if (currentSerial()) vortex.leases.assertFree(currentSerial());
+      vortex.leases.assertFree(serial);
+      if (serial !== currentSerial()) { opts.serial = serial; opts.mobilecliDevice = ''; device = undefined; }
+      opts.pkg = app;
+      invalidateConnectionScreen();
+    }),
+    phoneUsed: (serial) => { if (serial === currentSerial()) { webviews.invalidate(); invalidateConnectionScreen(); } },
+    openWindow, log,
+  });
   } catch (e) {
   vortexUnavailable = `MobileWright services are unavailable: it needs Node.js 22.18 or newer (this is ${process.version}). ${e.message.split('\n')[0]}`;
   log(vortexUnavailable);
@@ -112,22 +139,36 @@ async function getDevice() {
   return device;
 }
 
-async function readWebview(args) {
+function openWindow() {
+  if ((opts.noOpen && !opts.startedByAi) || process.env.VORTEX_NO_WINDOW) return;
+  const url = `http://localhost:${opts.port}`;
+  const [cmd, args] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true }).on('error', () => {}).unref();
+}
+
+const readWebview = async (args) => readWebviewOf(await getDevice(), args, state.raw || []);
+
+async function readWebviewOf(dev, args, raw) {
   if (opts.mock) {
     const fixture = await import('../test/fixtures/webview-host.mjs');
-    if (args[0] === 'list') return (state.raw || []).some(n => /WebView$/i.test(n.type))
+    if (args[0] === 'list') return (raw ?? await dev.tree()).some(n => /WebView$/i.test(n.type))
       ? [{ id: 'sample-insights', url: fixture.WEBVIEW.url, title: fixture.WEBVIEW.title, bounds: fixture.WEBVIEW.nativeBounds }] : [];
     if (!mockWebHost) mockWebHost = await fixture.openWebView(path.join(ROOT, 'samples'));
     return mockWebHost.page.evaluate(args[2]);
   }
-  const dev = await getDevice();
   if (dev.source !== 'mobilecli' || opts.treeCmd !== 'mobilecli dump ui') throw Object.assign(new Error('DOM inspection uses the existing Mobilecli owner. Start with the default tree command and --tree-source mobilecli; do not mix it with uiautomator or another inspector.'), { httpStatus: 409, code: 'WEBVIEW_SOURCE_CONFLICT' });
-  return webviewRead(localMobilecli(), opts.mobilecliDevice || dev.serial, args);
+  return webviewRead(localMobilecli(), (dev.serial === currentSerial() && opts.mobilecliDevice) || dev.serial, args);
+}
+
+/** An action of the connected AI takes a few seconds. The person's click waits for it instead of failing. */
+async function afterAi(serial) {
+  for (const until = Date.now() + 20_000; serial && vortex?.leases.holder(serial)?.kind === 'agent' && Date.now() < until;) await sleep(100);
 }
 
 async function withRecorder(fn) {
   return oneAtATime(async () => {
     const dev = await getDevice();
+    await afterAi(dev.serial);
     const release = vortex?.leases.acquire(dev.serial, { kind: 'recorder', id: randomUUID(), label: 'Recording' });
     let result;
     try { result = await fn(); } finally { release?.(); }
@@ -139,13 +180,14 @@ function invalidateConnectionScreen() {
   state = { nodes: [], raw: [], size: state.size, invalid: true, screenId: randomUUID() };
 }
 
-async function connectionStatus() {
+/** `watch`: also notice that the recorder's phone is gone. */
+async function connectionStatus(watch = true) {
   let devices;
   try { devices = opts.mock ? [{ serial: 'mock-device', state: 'device', transport: 'simulated', model: 'Sample phone' }] : await connectionDevices.list(); }
-  catch (error) { invalidateConnectionScreen(); throw error; }
+  catch (error) { if (watch) invalidateConnectionScreen(); throw error; }
   const current = currentSerial();
   const selected = devices.find(d => d.serial === current);
-  if ((current && !selected) || (selected && selected.state !== 'device')) invalidateConnectionScreen();
+  if (watch && ((current && !selected) || (selected && selected.state !== 'device'))) invalidateConnectionScreen();
   return { mock: opts.mock, current, mobilecliDevice: opts.mobilecliDevice, state: selected?.state || (current ? 'missing' : 'unselected'),
     devices: devices.map(d => ({ ...d, hint: connectionHint(d.state) })),
     hint: selected ? connectionHint(selected.state) : current ? connectionHint('missing') : 'Select a ready device. Local USB devices must be attached to this server; cloud use needs a reachable debugging address.' };
@@ -508,6 +550,7 @@ const server = http.createServer(async (req, res) => {
       }
       return json(res, 404, { error: 'Unknown device connection operation.' });
     }
+    if (agent && await agent.handle(req, res, url, json, readBody)) return;
     if (vortex) {
       if (await vortex.handle(req, res, url, json, readBody, recorderContext)) return;
     } else if (/^\/api\/(automation|devices|tests|runs|reports|bench|project|mobilewright|visual)\b/.test(url.pathname)) {
@@ -516,6 +559,7 @@ const server = http.createServer(async (req, res) => {
     // A recorder action must not drive the phone while a test run owns it.
     if (['/api/screen','/api/action','/api/preview','/api/locators/suggest'].includes(url.pathname) && vortex) {
       try {
+        await afterAi(currentSerial());
         vortex.assertDeviceFree(currentSerial());
       } catch (e) {
         return json(res, e.httpStatus || 409, { error: e.message, code: e.code || 'DEVICE_BUSY' });
@@ -523,9 +567,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && url.pathname === '/') {
       res.writeHead(200, { 'Content-Type': MIME['.html'] });
-      return res.end(fs.readFileSync(path.join(ROOT, 'public', 'index.html')));
+      return res.end(fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8').replace('<meta name="vortex-window" content="">', `<meta name="vortex-window" content="${agent?.windowToken ?? ''}">`));
     }
-    if (req.method === 'GET' && ['/webview-panel.js', '/scenario-editor.js', '/logic-tools.js', '/step-text.js', '/next-step.js', '/input-controls.js'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/webview-panel.js', '/scenario-editor.js', '/logic-tools.js', '/step-text.js', '/next-step.js', '/input-controls.js', '/ai-panel.js'].includes(url.pathname)) {
       res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' });
       return res.end(fs.readFileSync(path.join(ROOT, 'public', path.basename(url.pathname))));
     }
@@ -677,6 +721,11 @@ ready = true;
   if (!opts.noOpen && process.platform === 'win32') exec(`start "" ${url}`);
 }
 
+if (opts.startedByAi) {
+  const startedAt = Date.now();
+  setInterval(() => { if (Date.now() - startedAt > 60_000 && agent?.idle()) void shutdown('Nobody uses this Vortex any more:'); }, 15_000).unref();
+}
+
 // Stop only work owned by this recorder on exit.
 let shuttingDown = false;
 async function shutdown(sig) {
@@ -684,6 +733,7 @@ async function shutdown(sig) {
   shuttingDown = true;
   log(`${sig} received, shutting down`);
   locatorSearch?.abort();
+  agent?.close();
   try {
     if (mockWebHost) await mockWebHost.close();
     if (liveWebviewRpc) await liveWebviewRpc.close();

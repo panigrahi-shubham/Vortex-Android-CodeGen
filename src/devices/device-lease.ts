@@ -2,7 +2,7 @@
 // the phone's UI; two of them at once give wrong results (and `uiautomator dump` fails while UiAutomator2 runs).
 
 export interface LeaseOwner {
-  kind: 'run' | 'inspector' | 'recorder';
+  kind: 'run' | 'inspector' | 'recorder' | 'agent';
   id: string;
   label: string;
 }
@@ -12,7 +12,7 @@ export class DeviceBusyError extends Error {
   httpStatus = 409;
   owner: LeaseOwner;
   constructor(serial: string, owner: LeaseOwner) {
-    super(`Device ${serial} is in use by ${owner.kind === 'run' ? `test run "${owner.label}"` : owner.kind === 'recorder' ? 'a recorder action' : 'the Inspector'}. ${owner.kind === 'run' ? 'Wait for it to finish or cancel it' : owner.kind === 'recorder' ? 'Wait for the action to finish' : 'Close the Inspector'} first.`);
+    super(`Device ${serial} is in use by ${owner.kind === 'run' ? `test run "${owner.label}"` : owner.kind === 'recorder' ? 'a recorder action' : owner.kind === 'agent' ? 'the connected AI' : 'the Inspector'}. ${owner.kind === 'run' ? 'Wait for it to finish or cancel it' : owner.kind === 'recorder' || owner.kind === 'agent' ? 'Wait for the action to finish' : 'Close the Inspector'} first.`);
     this.owner = owner;
   }
 }

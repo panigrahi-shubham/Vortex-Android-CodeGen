@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **MCP server (phase 1)**: use Vortex from Claude Code, Codex or Gemini CLI. The AI can lock a phone, look, do one action at a time, ask you to record, and write and run tests. Risky actions wait for your click, and private data is hidden. Vortex itself calls no AI service there. Run `npm install` after updating. See [docs/MCP.md](docs/MCP.md).
 - **A saved test is never replaced without asking.** Saving a recording under the name of another saved test, for example the default "recorded flow", now asks first. Before, the older test was replaced.
 - **Enter** in "Type into it" types the text on the phone. Before, it cancelled and the text was lost.
 - **Test data** is a table: choose which values change, then add one row for each test. The JSON is still there under **Edit as JSON**.
