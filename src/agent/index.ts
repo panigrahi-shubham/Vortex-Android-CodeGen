@@ -18,10 +18,13 @@ import { redact } from '../runtime/log-file.ts';
 import type { TreeNode } from '../tree.js';
 import type { RecorderContext } from '../vortex/index.ts';
 import type { createWebviewInspector } from '../webview-inspector.ts';
+import { createConditions, practiceAdb } from './conditions.ts';
+import { createEvidence } from './evidence.ts';
+import { flagsOf, strip, watch, type Watched } from './frames.ts';
 import { readLogs } from './logs.ts';
 import { hasMask, mask, maskId } from './privacy.ts';
 import { riskOfSwipe, riskOfTap, riskySteps, rowOf, touched, type Risk } from './risk.ts';
-import { findAgain, look, samePlace, type Look, type Phone } from './screen.ts';
+import { findAgain, look, samePlace, toPicture, type Look, type Phone } from './screen.ts';
 import { AgentError, Approvals, Sessions, type Session } from './sessions.ts';
 
 export const AGENT_API = 1;
@@ -29,6 +32,8 @@ export const AGENT_API = 1;
 const APPROVAL_WAIT_MS = 30_000;
 const MAX_JOB_WAIT_MS = 45_000;
 const SETTLE_MS = 5000;
+/** An action is watched until the screen stands still: this long at most, and longer while the app says that it is loading. */
+const WATCH_MS = 6000, LOADING_MS = 12_000, MAX_WATCH_MS = 20_000;
 const CHECKS: AssertionKind[] = ['visible', 'hidden', 'enabled', 'disabled', 'text', 'contains', 'checked', 'unchecked', 'count'];
 const SOURCES = ['story', 'business_rules', 'person', 'unconfirmed'] as const;
 
@@ -46,6 +51,8 @@ export interface AgentDeps {
   listDevices(): Promise<AdbDevice[]>;
   phone(serial: string): Promise<Phone>;
   webviews(serial: string): ReturnType<typeof createWebviewInspector>;
+  /** Runs one fixed, read-only script in a page of the app (args: "eval", page, script). */
+  readWebview(serial: string, args: string[]): Promise<unknown>;
   saveProject(body: Body, ctx: RecorderContext): { ref: CaseRef } & Body;
   startRun(body: Body, ctx: RecorderContext): Promise<{ id: string }>;
   /** Points the recorder window at this phone and app. */
@@ -75,7 +82,7 @@ const optional = (v: unknown, name: string, max = 200): string | null => (v === 
 const mayFail = <T>(job: () => T, fallback: T): T => { try { return job(); } catch { return fallback; } };
 
 export function createAgent(d: AgentDeps) {
-  const adb = d.adb ?? defaultAdb;
+  const adb = d.adb ?? (d.mock ? practiceAdb() : defaultAdb);
   const dir = path.join(d.stateDir, 'agent');
   const sessions = new Sessions();
   const approvals = new Approvals();
@@ -159,7 +166,9 @@ export function createAgent(d: AgentDeps) {
       app = await front(await d.phone(serial));
       if (!app || /launcher|systemui|\.home$/i.test(app)) throw new AgentError('NO_APP', 'No app is open on the phone. Give the package name of the app you want to test, for example com.stockpilot.b2b.');
     }
+    const already = s.serial === serial;
     sessions.lock(s, serial, app);
+    if (!already) await bringBack(serial); // what another session has left behind
     s.logsSince = await phoneClock(serial);
     return { locked: serial, app, note: 'Only this session can use this phone through Vortex now. Call release_device when you have finished.' };
   }
@@ -167,8 +176,26 @@ export function createAgent(d: AgentDeps) {
     try { assertPackage(app); } catch { throw new AgentError('BAD_INPUT', `"${mask(app)}" is not an app package name. Example: com.stockpilot.b2b`, 400); }
   }
 
+  // ---- conditions such as "offline": they end with the session that set them
+  const conditions = createConditions({ adb, dir: path.join(dir, 'conditions'), log: d.log });
+  const restoring = new Map<string, Promise<unknown>>();
+  /** Brings phones back that nobody holds any more, also after a restart of Vortex or when a cable was out. */
+  async function bringBack(serial: string) {
+    if (restoring.has(serial) || !conditions.active(serial).length) return restoring.get(serial);
+    const job = withPhone(serial, 'Bringing the phone back to normal', () => conditions.restore(serial)).catch((e) => d.log('[ai]', `The phone ${serial} is not back to normal yet: ${(e as Error).message}`)).finally(() => restoring.delete(serial));
+    restoring.set(serial, job);
+    return job;
+  }
+  async function bringBackAll() {
+    const left = conditions.pending().filter((x) => !sessions.owner(x) && recording?.serial !== x);
+    if (!left.length) return;
+    const ready = new Set((await d.listDevices().catch(() => [])).filter((x) => x.state === 'device').map((x) => x.serial));
+    for (const serial of left) if (ready.has(serial) && !sessions.owner(serial)) await bringBack(serial);
+  }
+
   function release(s: Session) {
     const serial = s.serial;
+    if (serial && conditions.active(serial).length) setTimeout(() => void bringBackAll(), 0);
     approvals.drop(s.id);
     if (recording?.session === s.id) recording = null;
     sessions.release(s);
@@ -176,7 +203,7 @@ export function createAgent(d: AgentDeps) {
   }
 
   // ---- screen ----
-  const take = (phone: Phone, app: string, picture: boolean, settleMs = SETTLE_MS) => look(phone, { app, picture, settleMs, showUnreadable: settings().showUnreadable });
+  const take = (phone: Phone, app: string, picture: boolean, settleMs = SETTLE_MS, more: { tree?: TreeNode[]; full?: boolean } = {}) => look(phone, { app, picture, settleMs, showUnreadable: settings().showUnreadable, ...more });
 
   function shown(l: Look, picture: boolean) {
     return {
@@ -189,19 +216,21 @@ export function createAgent(d: AgentDeps) {
       ...(l.hidden ? { hidden_private_areas: l.hidden } : {}),
       ...(l.covered ? { covered_web_areas: l.covered, covered_note: 'A web page in the app gives no readable text (usual in a release build), so Vortex covered it: it cannot know what is private there. The person can allow it for this app in the Vortex window, under "Connected AI".' } : {}),
       ...(l.settled ? {} : { still_changing: true }),
+      ...(conditions.active(l.serial).length ? { active_conditions: conditions.active(l.serial) } : {}),
       settle_ms: l.settleMs,
     };
   }
 
   /** The page inside a WebView, when the app lets it be inspected (usually only debug builds). */
+  async function pageOf(serial: string, l: Look) {
+    const inspector = d.webviews(serial), pages = await inspector.list();
+    return { pages, first: pages.length ? await inspector.inspect(pages[0].id, l.seen.id, l.seen.nodes) : null };
+  }
   async function webPage(serial: string, l: Look) {
-    const native = l.seen.nodes;
-    if (!native.some((n) => /WebView$/i.test(n.type))) return null;
+    if (!l.seen.nodes.some((n) => /WebView$/i.test(n.type))) return null;
     try {
-      const inspector = d.webviews(serial);
-      const pages = await inspector.list();
-      if (!pages.length) return { available: false, why: 'The app does not let its web page be inspected (usual in a release build). Use the elements and the picture.' };
-      const page = await inspector.inspect(pages[0].id, l.seen.id, native);
+      const { pages, first: page } = await pageOf(serial, l);
+      if (!page) return { available: false, why: 'The app does not let its web page be inspected (usual in a release build). Use the elements and the picture.' };
       return {
         available: true, pages: pages.length, url: mask(page.view.url.replace(/[?#].*$/, '')), title: mask(page.view.title),
         elements: page.dom.nodes.slice(0, 200).map((n) => [n.tag, n.sensitive ? '[hidden]' : n.text ? JSON.stringify(mask(n.text)) : '', n.label && n.label !== n.text ? `label=${JSON.stringify(mask(n.label))}` : '', `css=${maskId(n.selector)}`, n.enabled ? '' : 'disabled'].filter(Boolean).join(' ')),
@@ -223,8 +252,29 @@ export function createAgent(d: AgentDeps) {
     });
   }
 
+  const evidence = createEvidence({
+    mock: d.mock, dir, adb, conditions, locked, notRecording, withPhone, shown,
+    take: (phone, app) => take(phone, app, true, SETTLE_MS, { full: true }),
+    page: async (serial, l) => (await pageOf(serial, l)).first,
+    webScript: async (serial, l, script) => { const { pages } = await pageOf(serial, l); return pages.length ? d.readWebview(serial, ['eval', pages[0].id, script]) : null; },
+    transport: async (serial) => { const t = (await d.listDevices()).find((x) => x.serial === serial)?.transport; return { network: t === 'network', emulator: t === 'emulator' }; },
+    phoneUsed: (serial) => d.phoneUsed(serial),
+  });
+
   // ---- actions ----
-  interface Plan { what: string; key: string; risk: Risk | null; run(phone: Phone): Promise<unknown> }
+  /** What happened between the action and the still screen. */
+  function story(w: Watched, l: Look, app: string, moves: boolean, asked: boolean) {
+    w.trees.push({ start: w.tookMs, end: w.tookMs, nodes: l.tree }); // read after the last picture, so that picture can be judged too
+    const flags = l.otherApp ? [] : flagsOf(w, app, moves).map((f) => ({ ...f, what: mask(f.what) }));
+    const pics = !l.otherApp && (asked || flags.length) ? strip(w, app, settings().showUnreadable.includes(app)) : null;
+    return {
+      screen_problems: flags, stands_still: w.stable, still_after_ms: w.stable ? w.stableAt : null, watched_ms: w.tookMs,
+      ...(w.every ? { measured_every_ms: w.every } : {}),
+      ...(pics ? { way: { picture: toPicture(pics.img), at_ms: pics.times, ...(pics.blurred ? { blurred: `${pics.blurred} of ${pics.times.length} pictures are blurred: the screen was changing, so Vortex could not know what is private in them.` } : {}) } } : {}),
+    };
+  }
+
+  interface Plan { what: string; key: string; risk: Risk | null; moves?: boolean; run(phone: Phone): Promise<unknown> }
 
   function plan(s: Session, body: Body, now: Look, raw: TreeNode[]): Plan {
     const kind = body.action, { app } = locked(s);
@@ -256,7 +306,7 @@ export function createAgent(d: AgentDeps) {
       const from = { x: clamp(c.x - dx * far.x, size.width), y: clamp(c.y - dy * far.y, size.height) }, to = { x: clamp(c.x + dx * far.x, size.width), y: clamp(c.y + dy * far.y, size.height) };
       // The finger moves the other way: scrolling right means swiping left.
       const risk = riskOfSwipe(raw, from.x, from.y, direction === 'right' ? 'left' : direction === 'left' ? 'right' : direction, size.width);
-      return { what: `Scroll ${direction}${at ? ` on "${name(at)}"` : ''}`, key: `scroll|${direction}|${from.x},${from.y}`, risk, run: (p) => p.swipe(from.x, from.y, to.x, to.y, 400) };
+      return { what: `Scroll ${direction}${at ? ` on "${name(at)}"` : ''}`, key: `scroll|${direction}|${from.x},${from.y}`, risk, moves: true, run: (p) => p.swipe(from.x, from.y, to.x, to.y, 400) };
     }
     if (kind === 'type') {
       const n = findAgain(seen(), text(body.element, 'element', 20), now.seen.nodes);
@@ -294,7 +344,8 @@ export function createAgent(d: AgentDeps) {
 
   async function act(s: Session, body: Body) {
     const { serial, app } = locked(s);
-    const pictures = body.pictures === 'none' || body.pictures === 'after' ? body.pictures : 'both';
+    const pictures = ['none', 'after', 'way'].includes(String(body.pictures)) ? String(body.pictures) : 'both';
+    const longest = body.wait_seconds === undefined ? null : Math.min(MAX_WATCH_MS, Math.max(1000, 1000 * (Number(body.wait_seconds) || 0)));
     let approval = typeof body.approval_id === 'string' ? body.approval_id : null;
     for (let turn = 0; ; turn++) {
       notRecording(serial);
@@ -310,10 +361,10 @@ export function createAgent(d: AgentDeps) {
         await p.run(phone);
         const actionMs = Date.now() - t0;
         const done = { action_done: true, action: p.what, ...(p.risk ? { approved_by_person: true } : {}), action_ms: actionMs };
-        let after: Look;
+        let after: Look, seen: Watched;
         try {
-          await new Promise((r) => setTimeout(r, 250));
-          after = await take(phone, app, pictures !== 'none');
+          seen = await watch(phone, { before: before.tree, maxMs: longest ?? WATCH_MS, loadingMs: longest ?? LOADING_MS });
+          after = await take(phone, app, pictures !== 'none', 2000, { tree: seen.trees.at(-1)?.nodes });
         } catch (e) {
           s.screen = null;
           return { ...done, warning: `The action was done, but the screen could not be read after it (${mask(redact((e as Error).message)).slice(0, 200)}). Do not repeat the action. Call get_screen.` };
@@ -321,7 +372,7 @@ export function createAgent(d: AgentDeps) {
         s.screen = after.seen;
         const was = new Set(before.texts), is = new Set(after.texts);
         return {
-          ...done, before: { picture: before.picture }, after: shown(after, pictures !== 'none'),
+          ...done, ...story(seen, after, app, !!p.moves, pictures === 'way'), before: { picture: before.picture }, after: shown(after, pictures !== 'none'),
           appeared: after.texts.filter((t) => !was.has(t)).slice(0, 40), gone: before.texts.filter((t) => !is.has(t)).slice(0, 40),
           nothing_changed: before.seen.layout === after.seen.layout && before.texts.join('\n') === after.texts.join('\n'),
         };
@@ -578,11 +629,12 @@ export function createAgent(d: AgentDeps) {
       approvals: approvals.waiting().map(({ id, client, kind, what, because, why, app, serial }) => ({ id, client, kind, what, because, why, app, serial })),
       recording: recording && { id: recording.id, client: recording.client, name: recording.name, app: recording.app, serial: recording.serial, status: recording.status },
       showUnreadable: settings().showUnreadable,
+      conditions: conditions.pending().map((serial) => ({ serial, active: conditions.active(serial) })),
       acted: acted.serial === d.recorder.serial() ? acted.count : 0,
       screen: d.recorderScreen(),
     };
   }
-  function fromWindow(op: string, req: IncomingMessage, body: Body): unknown {
+  async function fromWindow(op: string, req: IncomingMessage, body: Body): Promise<unknown> {
     if (req.headers['x-vortex-window'] !== windowToken) throw new AgentError('NOT_THE_WINDOW', 'Only the Vortex window can do this. Reload it if it was open before Vortex restarted.', 403);
     if (op === 'poll') {
       windowState = { at: Date.now(), visible: body.visible === true, steps: Number(body.steps) || 0 };
@@ -592,6 +644,12 @@ export function createAgent(d: AgentDeps) {
     if (op === 'recorded') return { ...receive(body), ...windowView() };
     if (op === 'cancel-recording') { recording = null; for (const f of delivered.splice(0)) f(); return windowView(); }
     if (op === 'release') { const s = sessions.list().find((x) => x.id === body.id); if (s) release(s); return windowView(); }
+    if (op === 'normal') {
+      const serial = String(body.serial);
+      const r = await withPhone(serial, 'Bringing the phone back to normal', () => conditions.restore(serial));
+      if (r.failed.length) throw new AgentError('NOT_BACK', r.needsPerson ?? r.failed.map((f) => f.why).join(' '));
+      return windowView();
+    }
     if (op === 'show-unreadable') {
       const app = assertPackage(String(body.app)), now = new Set(settings().showUnreadable);
       if (body.show === true) now.add(app); else now.delete(app);
@@ -608,7 +666,7 @@ export function createAgent(d: AgentDeps) {
       if (req.method === 'GET' && op === 'about') { json(res, 200, { vortex: true, api: AGENT_API, mock: d.mock, url: d.url }); return true; }
       if (req.method !== 'POST') { json(res, 404, { error: 'not found' }); return true; }
       const body = await readBody(req);
-      if (op.startsWith('window/')) { json(res, 200, fromWindow(op.slice(7), req, body)); return true; }
+      if (op.startsWith('window/')) { json(res, 200, await fromWindow(op.slice(7), req, body)); return true; }
       if (op === 'hello') { const s = sessions.open(String(body.client ?? '')); json(res, 200, { session: s.id, api: AGENT_API }); return true; }
       const s = session(body);
       const ops: Record<string, () => unknown> = {
@@ -616,6 +674,7 @@ export function createAgent(d: AgentDeps) {
         bye: () => { release(s); sessions.close(s.id); return {}; },
         devices: () => listDevices(s), lock: () => lock(s, body), release: () => release(s),
         screen: () => screen(s, body), action: () => act(s, body), logs: () => logs(s),
+        check: () => evidence.check(s, body), compare: () => evidence.compareScreens(s, body), condition: () => evidence.setCondition(s, body),
         'recording/start': () => startRecording(s, body), 'recording/stop': () => stopRecording(s), recording: () => getRecording(body),
         generate: () => generate(body), run: () => runTest(s, body), job: () => job(s, body),
       };
@@ -633,14 +692,21 @@ export function createAgent(d: AgentDeps) {
     const live = new Set(sessions.list().map((s) => s.id));
     if (recording && !live.has(recording.session) && !windowOpen()) recording = null;
     for (const a of approvals.waiting()) if (!live.has(a.session)) approvals.drop(a.session);
+    void bringBackAll();
   }, 10_000);
+  const first = setTimeout(() => void bringBackAll(), 1500); // left over from before a restart
+  first.unref();
   tidy.unref();
 
   return {
     handle, windowToken,
     /** Nobody is connected and nobody looks: a Vortex that an AI client started may end. */
     idle: () => !sessions.list().length && Date.now() - windowState.at > 120_000 && !d.runner.active().length && !recording,
-    close: () => clearInterval(tidy),
+    /** Before Vortex stops: no phone stays offline or locked. */
+    async close() {
+      clearInterval(tidy); clearTimeout(first);
+      for (const serial of conditions.pending()) await Promise.race([conditions.restore(serial).catch(() => {}), new Promise((r) => setTimeout(r, 15_000).unref())]);
+    },
   };
 }
 

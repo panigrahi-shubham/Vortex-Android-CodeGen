@@ -6,8 +6,8 @@ import { annotate } from '../locators.js';
 import type { LocatorParts } from '../model/recording.ts';
 import { resolveParts } from '../model/resolve.ts';
 import { appNodes, type TreeNode } from '../tree.js';
-import { decodePng, encodePng, resize } from '../visual/png.ts';
-import { maskId, maskNodes, paintOver, privateBoxes, unreadableAreas, type Box } from './privacy.ts';
+import { decodePng, encodePng, resize, type Image } from '../visual/png.ts';
+import { maskId, maskNodes, paintOver, privateBoxes, unreadableAreas, type Box, type MaskedNode } from './privacy.ts';
 import { AgentError, type SeenScreen } from './sessions.ts';
 
 /** The parts of the phone (src/device.js) that the AI tools use. */
@@ -26,6 +26,9 @@ export interface Phone {
 }
 
 export interface Look {
+  serial: string;
+  /** Everything on the screen, also from other apps. Never leaves this process. */
+  tree: TreeNode[];
   seen: SeenScreen;
   activity: string | null;
   /** Null when Vortex may not show it. */
@@ -40,6 +43,11 @@ export interface Look {
   settleMs: number;
   /** Package in front when it is not the app under test. */
   otherApp: string | null;
+  /** For checks inside this process. `full` (only with the option "full") is not masked and never leaves it; `safe` is. */
+  full: Image;
+  safe: Image | null;
+  nodes: TreeNode[];
+  masked: MaskedNode[];
 }
 
 const LONG_EDGE = 1400;
@@ -59,13 +67,24 @@ export interface LookOptions {
   /** Apps whose unreadable web areas the person allowed to be shown. */
   showUnreadable: readonly string[];
   picture: boolean;
+  /** Controls that were read just now, before this look began. */
+  tree?: TreeNode[];
+  /** Also keep the picture as it was, for checks of the pixels. */
+  full?: boolean;
+}
+
+/** A picture for the AI: small enough to send. */
+export function toPicture(img: Image): { data: string; width: number; height: number } {
+  const scale = Math.max(1, Math.max(img.width, img.height) / LONG_EDGE);
+  const small = scale > 1 ? resize(img, Math.round(img.width / scale), Math.round(img.height / scale)) : img;
+  return { data: encodePng(small).toString('base64'), width: small.width, height: small.height };
 }
 
 export async function look(phone: Phone, o: LookOptions): Promise<Look> {
   const t0 = Date.now();
   // Controls are read before and after the picture. Only when both agree does the picture show what was read,
   // so private text that appears in between cannot slip through.
-  let before = await phone.tree();
+  let before = o.tree ?? await phone.tree();
   let shot: Buffer | null = null;
   let after = before;
   let settled = false;
@@ -89,6 +108,7 @@ export async function look(phone: Phone, o: LookOptions): Promise<Look> {
   let hidden = 0, covered = 0;
   let picture: Look['picture'] = null;
   const img = decodePng(shot);
+  const full = o.full ? { ...img, data: Uint8Array.from(img.data) } : img;
   const size = { width: img.width, height: img.height };
   const scale = Math.max(1, Math.max(img.width, img.height) / LONG_EDGE);
   if (o.picture && !otherApp) {
@@ -98,8 +118,7 @@ export async function look(phone: Phone, o: LookOptions): Promise<Look> {
     hidden = boxes.length;
     covered = unreadable.length;
     paintOver(img, [...boxes, ...unreadable]);
-    const small = scale > 1 ? resize(img, Math.round(img.width / scale), Math.round(img.height / scale)) : img;
-    picture = { data: encodePng(small).toString('base64'), width: small.width, height: small.height };
+    picture = toPicture(img);
   }
 
   const refs: SeenScreen['refs'] = new Map();
@@ -125,6 +144,8 @@ export async function look(phone: Phone, o: LookOptions): Promise<Look> {
   }
   return {
     seen: { id: randomUUID().slice(0, 8), scale, size, layout: layout(nodes), nodes, refs },
+    serial: phone.serial, tree: after,
+    full, safe: picture ? img : null, nodes, masked,
     activity, picture, elements, more, hidden, covered, settled, settleMs, otherApp,
     texts: [...new Set(masked.map((m) => (m.text || m.label).trim()).filter(Boolean))],
   };

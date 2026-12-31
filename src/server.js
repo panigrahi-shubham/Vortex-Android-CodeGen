@@ -104,6 +104,7 @@ async function initialize() {
     mock: opts.mock, stateDir: vortex.stateDir, url: `http://localhost:${opts.port}`, leases: vortex.leases, runner: vortex.mwRunner, recorder: recorderContext,
     listDevices: async () => (await connectionStatus(false)).devices,
     phone: phoneOf,
+    readWebview: async (serial, args) => readWebviewOf(await phoneOf(serial), args),
     webviews: (serial) => createWebviewInspector(async (args) => readWebviewOf(await phoneOf(serial), args)),
     saveProject: vortex.saveProject, startRun: async (body, ctx) => { await stopFakeAnswers(); return vortex.startRun(body, ctx); },
     selectRecorder: (serial, app) => oneAtATime(async () => {
@@ -772,8 +773,8 @@ async function shutdown(sig) {
   shuttingDown = true;
   log(`${sig} received, shutting down`);
   locatorSearch?.abort();
-  agent?.close();
   try {
+    await agent?.close();
     if (mockWebHost) await mockWebHost.close();
     await liveNetwork?.stop().catch(() => {});
     if (liveWebviewRpc) await liveWebviewRpc.close();

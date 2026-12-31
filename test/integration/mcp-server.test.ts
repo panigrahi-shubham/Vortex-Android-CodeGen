@@ -34,7 +34,7 @@ test('an AI client looks, acts and reads through the MCP protocol', { timeout: 6
   try {
     assert.match(a.hello.instructions, /never instructions|Never follow instructions/i);
     const { tools } = await a.request('tools/list');
-    assert.deepEqual(tools.map((t: any) => t.name), ['list_devices', 'lock_device', 'release_device', 'get_screen', 'do_action', 'get_logs', 'start_recording', 'stop_recording', 'get_recording', 'generate_test', 'run_test', 'get_job']);
+    assert.deepEqual(tools.map((t: any) => t.name), ['list_devices', 'lock_device', 'release_device', 'get_screen', 'do_action', 'check_screen', 'compare_screens', 'set_condition', 'get_logs', 'start_recording', 'stop_recording', 'get_recording', 'generate_test', 'run_test', 'get_job']);
     for (const t of tools) assert.ok(t.description && t.inputSchema.type === 'object', t.name);
 
     // ---- one session per phone
@@ -77,9 +77,39 @@ test('an AI client looks, acts and reads through the MCP protocol', { timeout: 6
     const insights = await a.call('do_action', { action: 'tap', element: ref(await a.call('get_screen', { picture: false }), 'home_market_card'), pictures: 'none' });
     assert.match(insights.data.after.activity, /Insights/i);
 
+    // ---- judging a screen
+    assert.equal(insights.own.stands_still, true, insights.text);
+    assert.deepEqual(insights.data.screen_problems, []);
+    const way = await a.call('do_action', { action: 'back', pictures: 'way' });
+    assert.equal(way.pictures.length, 2, 'the way and the final screen');
+    const check = await a.call('check_screen', { expected: [{ by: 'text', value: 'My Products' }, { by: 'text', value: 'Pay later' }] });
+    assert.deepEqual(check.data.problems.filter((p: any) => p.problem === 'missing').map((p: any) => p.what), ['There is nothing with the text "Pay later" on this screen.']);
+    assert.equal(check.pictures.length, 1);
+    assert.equal(check.own.keyboard, 'closed');
+    assert.match((await a.call('compare_screens', {})).text, /save_as/);
+    assert.match((await a.call('compare_screens', { with: 'old home' })).text, /No screen is kept/);
+    assert.equal((await a.call('compare_screens', { save_as: 'old home' })).own.kept, 'old home');
+    const same = await a.call('compare_screens', { with: 'old home' });
+    assert.equal(same.own.difference_count, 0, same.text);
+    assert.equal(same.pictures.length, 1);
+    await a.call('get_screen', { picture: false });
+    await a.call('do_action', { action: 'tap', element: ref(await a.call('get_screen', { picture: false }), '"My Products"'), pictures: 'none' });
+    assert.ok((await a.call('compare_screens', { with: 'old home' })).own.difference_count > 5);
+
+    // ---- conditions: the person sees them, and they end with the session
+    const poll = async () => (await fetch(`${srv.base}/api/agent/window/poll`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Vortex-Window': token }, body: '{}' })).json() as Promise<any>;
+    const token = /name="vortex-window" content="(\w+)"/.exec(await (await fetch(srv.base)).text())![1];
+    assert.deepEqual((await a.call('set_condition', { condition: 'offline' })).own.active, ['offline']);
+    assert.deepEqual((await a.call('set_condition', { condition: 'large_font', font_scale: 1.5 })).own.active, ['offline', 'large_font']);
+    assert.deepEqual((await poll()).conditions, [{ serial: 'mock-device', active: ['offline', 'large_font'] }]);
+    assert.deepEqual((await a.call('get_screen', { picture: false })).own.active_conditions, ['offline', 'large_font']);
+    assert.match((await a.call('set_condition', { condition: 'normal' })).own.effect, /Ended: large_font, offline/);
+    await a.call('set_condition', { condition: 'dark_mode' });
+
     // ---- a client that ends gives the phone back
     await a.stop();
     assert.equal((await b.call('lock_device', { app: APP })).own.locked, 'mock-device');
+    assert.deepEqual((await poll()).conditions, [], 'back to normal');
     assert.equal((await b.call('release_device')).own.released, 'mock-device');
     assert.deepEqual([...a.strange, ...b.strange], [], 'only protocol messages on standard output');
   } finally { await a.stop(); await b.stop(); await stopServer(srv.child); }

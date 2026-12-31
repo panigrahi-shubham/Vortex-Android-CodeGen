@@ -2,7 +2,7 @@
 
 Vortex has an MCP server. An AI program that you already use can then look at your phone, do one action at a time, ask you to record a flow, and write and run MobileWright tests. The AI program thinks; **Vortex itself calls no AI service** through this server.
 
-This is phase 1. Checks of the layout, smart locators, strict test verification and memory of past bugs come later.
+Phases 1 and 2 are here: the tools, and evidence about how a screen looks and behaves. Smart locators, strict test verification and memory of past bugs come later.
 
 ## Before you start
 
@@ -64,11 +64,22 @@ The AI opens the Vortex window. Do the steps **on the phone picture in that wind
 | --- | --- |
 | `list_devices`, `lock_device`, `release_device` | One AI session per phone. The lock ends when the AI program closes, or after 45 seconds without a sign of life |
 | `get_screen` | Picture, elements, current activity, and the web page inside the app when the app allows that |
-| `do_action` | Tap, type, scroll, back or open the app, with a picture before and after |
+| `do_action` | Tap, type, scroll, back or open the app, with a picture before and after. It watches the screen until it stands still and reports blank or black screens, loading that does not end and content that jumps, with times |
+| `check_screen` | Finds overlapping, cut-off, crooked and missing controls, empty images, and controls hidden by the keyboard. Marks them in the picture |
+| `compare_screens` | Compares two versions of a screen: native and WebView, or old and new build. Lists differences in texts, buttons, images and order |
+| `set_condition` | Offline, slow network, background, app closed, locked, dark mode or large font. "normal" brings the phone back |
 | `start_recording`, `stop_recording`, `get_recording` | Your flow as clean JSON steps |
 | `get_logs` | Crashes and errors of the app since the last action |
 | `generate_test` | Writes the test. Every added check says where its expected result comes from: story, business rules, you, or "unconfirmed" |
 | `run_test`, `get_job` | Runs the test and returns the result |
+
+## Evidence: what to know
+
+- Times are measured from outside the app, one picture after another. They are exact to the gap between two pictures (`measured_every_ms`), so do not use them as a speed test.
+- `check_screen` uses fixed rules about places and pixels. "yes" is measured; "maybe" needs a look at the picture. It can only call something **missing** when you or the story say what must be there.
+- `compare_screens` keeps the first screen in `.vortex/agent/screens`, with private data hidden. When a web page gives no readable elements (usual in a release build), only the pictures are shown and it says so.
+- **The phone is always brought back**: with "normal", when the AI releases the phone or closes, when Vortex stops, and after a crash the next time Vortex sees the phone. The Vortex window shows what is changed, with a button to undo it.
+- Offline is refused when the phone is connected over Wi-Fi, because Vortex would lose it. Locking a phone with a PIN needs you beside it. Slow network on a real phone needs Android 13 or newer.
 
 ## What keeps you safe
 

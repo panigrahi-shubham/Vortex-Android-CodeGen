@@ -25,26 +25,27 @@ type Data = Record<string, unknown>;
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 
 /** Answers written by Vortex itself. Everything else can hold text from the app and is marked as data. */
-const OWN = new Set(['note', 'warning', 'action_done', 'needs_approval', 'approval_id', 'refused_by_person', 'approved_by_person', 'nothing_changed', 'finished', 'status', 'job_id', 'recording_id', 'crashed', 'not_responding', 'practice_mode', 'covered_note', 'still_changing', 'locked', 'released', 'window', 'vortex_window', 'unconfirmed_checks', 'checks']);
+const OWN = new Set(['note', 'warning', 'action_done', 'needs_approval', 'approval_id', 'refused_by_person', 'approved_by_person', 'nothing_changed', 'finished', 'status', 'job_id', 'recording_id', 'crashed', 'not_responding', 'practice_mode', 'covered_note', 'still_changing', 'locked', 'released', 'window', 'vortex_window', 'unconfirmed_checks', 'checks', 'stands_still', 'still_after_ms', 'watched_ms', 'measured_every_ms', 'problem_count', 'difference_count', 'condition', 'effect', 'active', 'active_conditions', 'still_active', 'needs_person', 'kept', 'checked', 'keyboard']);
 
 /** Turns an answer into text and pictures, with everything that came from the app inside a marked block. */
 export function present(data: Data): Content[] {
   const pictures: Content[] = [], own: Data = {}, app: Data = {};
-  const picture = (name: string, p: unknown) => {
+  const picture = (name: string, p: unknown, points = true) => {
     const pic = p as { data: string; width: number; height: number } | null | undefined;
-    if (pic?.data) pictures.push({ type: 'text', text: `${name} (${pic.width}x${pic.height}; use these pixels for x and y):` }, { type: 'image', data: pic.data, mimeType: 'image/png' });
+    if (pic?.data) pictures.push({ type: 'text', text: `${name} (${pic.width}x${pic.height}${points ? '; use these pixels for x and y' : '; not for x and y'}):` }, { type: 'image', data: pic.data, mimeType: 'image/png' });
   };
-  const without = (v: unknown, name: string): unknown => {
+  const without = (v: unknown, name: string, points = true): unknown => {
     if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
     const { picture: pic, ...rest } = v as Data;
-    picture(name, pic);
+    picture(name, pic, points);
     return rest;
   };
   for (const [key, value] of Object.entries(data)) {
     if (value === null || value === undefined) continue;
     if (key === 'picture') { picture('Picture of the screen', value); continue; }
-    const clean = key === 'before' || key === 'after' ? without(value, key === 'before' ? 'Before the action' : 'After the action') : value;
-    if (key === 'before' && !Object.keys(clean as Data).length) continue;
+    const clean = key === 'before' || key === 'after' ? without(value, key === 'before' ? 'Before the action' : 'After the action')
+      : key === 'way' ? without(value, 'The way from the action to the still screen, left to right', false) : key === 'side_by_side' ? without(value, 'Left: the kept screen. Right: now', false) : value;
+    if (['before', 'side_by_side'].includes(key) && !Object.keys(clean as Data).length) continue;
     (OWN.has(key) ? own : app)[key] = clean;
   }
   const lines = [Object.keys(own).length ? JSON.stringify(own, null, 1) : ''];
@@ -83,7 +84,7 @@ export function buildServer(bridgeFor: (client: () => string) => Bridge): McpSer
   tool('get_screen', 'screen', 'Look at the screen', 'Picture, elements (e1, e2, ...) with text, ID and place, the web page inside the app when it can be read, and the current activity. Waits until the screen stops moving. Private data is hidden.', z.object({
     picture: z.boolean().optional().describe('false gives only text, which is faster and shorter.'),
   }), looks);
-  tool('do_action', 'action', 'Do one action', 'Taps, types, scrolls, goes back or opens the app, and returns the screen before and after with what appeared and disappeared. Risky actions wait for the person. If the screen changed since you looked, nothing is done and you must look again.', z.object({
+  tool('do_action', 'action', 'Do one action', 'Taps, types, scrolls, goes back or opens the app, and returns the screen before and after with what appeared and disappeared. It watches the screen until it stands still and reports "screen_problems": blank or black screens, loading that does not end, and content that jumps, with times. Risky actions wait for the person. If the screen changed since you looked, nothing is done and you must look again.', z.object({
     action: z.enum(['tap', 'type', 'scroll', 'back', 'open_app']),
     element: z.string().optional().describe('Element of the last screen, for example e12. Preferred over x and y. For tap, type and scroll.'),
     x: z.number().optional().describe('Only when there is no element: point in the last picture.'),
@@ -91,10 +92,24 @@ export function buildServer(bridgeFor: (client: () => string) => Bridge): McpSer
     text: z.string().optional().describe('Text to type. It replaces what is in the field.'),
     secret_name: z.string().optional().describe('Types the value of a VORTEX_SECRET_... variable, for passwords. You never see the value.'),
     direction: z.enum(['down', 'up', 'left', 'right']).optional().describe('For scroll: where to go in the content. Default down.'),
-    pictures: z.enum(['both', 'after', 'none']).optional().describe('Default both.'),
+    pictures: z.enum(['both', 'after', 'none', 'way']).optional().describe('Default both. "way" also shows the pictures between the action and the still screen; they come by themselves when there is a problem.'),
+    wait_seconds: z.number().min(1).max(20).optional().describe('Wait at most this long for the screen to stand still. Default 6, or 12 while the app shows that it is loading.'),
     why: z.string().max(300).optional().describe('One short sentence. Shown to the person when approval is needed.'),
     approval_id: z.string().optional().describe('From an earlier answer with needs_approval, after the person allowed it.'),
   }), { ...acts, destructiveHint: true });
+  tool('check_screen', 'check', 'Check how the screen looks', 'Finds overlapping, cut-off, crooked, missing and hidden controls and empty images on the open screen, and frames them in the picture. For controls under the keyboard, tap a text field first. Fixed rules: "maybe" needs your look at the picture.', z.object({
+    expected: z.array(z.object({ by: z.enum(['id', 'label', 'text']), value: z.string() })).max(50).optional().describe('What must be on this screen, from the story, the business rules or the person. Not from the app.'),
+  }), looks);
+  tool('compare_screens', 'compare', 'Compare two versions of a screen', 'Compares the same screen in native and WebView, or in an old and a new build: texts, buttons, images and order. First open one version and call it with save_as. Then open the other version and call it with "with".', z.object({
+    save_as: z.string().max(80).optional().describe('Keep the open screen under this name, for example "login, native".'),
+    with: z.string().max(80).optional().describe('Compare the open screen with the one kept under this name.'),
+    with_app: z.string().optional().describe('Package name, when the kept screen belongs to another app package.'),
+  }));
+  tool('set_condition', 'condition', 'Change the conditions on the phone', 'Puts the phone into one condition, or back with "normal". Several can be active together. Vortex always brings the phone back: with "normal", when you release it, and when Vortex stops.', z.object({
+    condition: z.enum(['normal', 'offline', 'slow_network', 'background', 'app_closed', 'locked', 'dark_mode', 'large_font']),
+    font_scale: z.number().min(0.85).max(2).optional().describe('For large_font. Default 1.3.'),
+    person_can_unlock: z.boolean().optional().describe('For locked, on a phone with a PIN: true only after the person said that they can unlock it by hand.'),
+  }));
   tool('get_logs', 'logs', 'Read crashes and errors', 'Crashes, "not responding" messages and errors of the locked app since your last do_action.', z.object({}), looks);
   tool('start_recording', 'recording/start', 'Ask the person to record', 'Opens the Vortex window so that the person can show a flow. Tell them what to record. You cannot use the phone until it is finished.', z.object({
     name: z.string().max(100).optional().describe('Short name of the flow, for example "Login with a wrong password".'),

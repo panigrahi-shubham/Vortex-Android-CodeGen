@@ -83,6 +83,8 @@ export function setupAiPanel(app) {
       const shown = s.app && view.showUnreadable.includes(s.app);
       rows.push(`<div class="airow"><div><p><b>${esc(s.client)}</b> is connected${s.serial ? ` and uses ${esc(s.app)} on ${esc(s.serial)}` : ', without a phone'}.</p>${s.app ? `<label><input type="checkbox" data-ai="show" data-app="${esc(s.app)}"${shown ? ' checked' : ''}> Show web pages that Vortex cannot read to the AI <small>(private data on them would be visible)</small></label>` : ''}</div>${s.serial ? `<button data-ai="release" data-id="${esc(s.id)}">Take the phone back</button>` : ''}</div>`);
     }
+    const words = { offline: 'offline', slow_network: 'slow network', background: 'app in the background', app_closed: 'app closed', locked: 'locked', dark_mode: 'dark mode', large_font: 'large font' };
+    for (const c of view.conditions) rows.push(`<div class="airow"><div><p><b>${esc(c.serial)}</b> was changed for a check: ${esc(c.active.map((x) => words[x] || x).join(', '))}.</p></div><button data-ai="normal" data-serial="${esc(c.serial)}">Bring the phone back to normal</button></div>`);
     const html = rows.join('');
     if (html !== drawn) { panel.innerHTML = drawn = html; panel.hidden = !html; }
     const open = view.approvals.map((a) => a.id);
@@ -101,6 +103,7 @@ export function setupAiPanel(app) {
       else if (op === 'new' || op === 'keep') { begin(op === 'new'); draw(); }
       else if (op === 'done') { if (!app.steps()) app.toast('There are no steps yet.'); else { await handOver(); draw(); } }
       else if (op === 'cancel') update(await post('cancel-recording'));
+      else if (op === 'normal') update(await post('normal', { serial: b.dataset.serial }));
       else if (op === 'release') update(await post('release', { id: b.dataset.id }));
     } catch (e) { app.toast(e.message, true); } finally { b.disabled = false; }
   });

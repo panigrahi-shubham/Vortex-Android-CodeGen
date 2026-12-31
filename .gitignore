@@ -6,6 +6,8 @@ dist/
 vortex.config.cmd
 .vortex-bench/
 .vortex-ci/
+.vortex-real-*/
+android-evidence/
 .env
 .env.*
 !.env.example
