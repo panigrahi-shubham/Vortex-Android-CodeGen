@@ -138,9 +138,26 @@ test('raw captures for the rules', { skip: skip || (evidence ? false : 'only wit
   if (signedIn.data.after.window_in_front) {
     // Google asks to save the password, on phones and emulators with Google Play. The code waits behind it.
     await step('google-window', { action: 'back' });
-    ref(keep('code', await ai.call('get_screen')), 'otp-sms-banner');
+    ref(keep('code', await ai.call('get_screen')), 'otp-screen'); // the app can be read again
   } else assert.equal(signedIn.own.expected_seen, true, signedIn.text); // says what is on the screen instead of the code
-  await step('fill-code', { action: 'tap', locator: { by: 'id', value: 'otp-sms-banner' } });
+  // StockPilot shows the code for 8 seconds only. When it is gone, ask for a new one, as a person would.
+  if (process.env.VORTEX_LATE_CODE) await new Promise((r) => setTimeout(r, 10_000));
+  const wait = async (id: string, ms: number) => {
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 300))) {
+      const node = (await phone.tree()).find((x: { identifier: string; rect: { h: number } }) => x.identifier.split('/').pop() === id && x.rect.h > 0);
+      if (node) return node;
+    }
+    throw new Error(`${id} did not appear within ${ms / 1000} s`);
+  };
+  for (let codes = 1; ; codes++) {
+    const tapped = keep('fill-code', await ai.call('do_action', { action: 'tap', locator: { by: 'id', value: 'otp-sms-banner' }, pictures: 'after' }));
+    if (tapped.own.action_done === true) break;
+    if (tapped.text.startsWith('WINDOW_IN_FRONT') && codes < 3) { await step('google-window', { action: 'back' }); continue; }
+    assert.ok(codes < 3 && tapped.text.startsWith('NOT_FOUND_ON_SCREEN'), tapped.text);
+    const again = (await wait('otp-resend-button', 45_000)).rect;
+    await phone.tap(Math.round(again.x + again.w / 2), Math.round(again.y + again.h / 2));
+    await wait('otp-sms-banner', 15_000);
+  }
   await step('close-number-keys', { action: 'back' });
   await step('verify', { action: 'tap', locator: { by: 'id', value: 'otp-verify-button' }, wait_seconds: 15 });
   await ai.call('release_device');
