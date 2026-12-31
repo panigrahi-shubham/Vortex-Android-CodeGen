@@ -20,6 +20,7 @@
     "check": "node src/check.js",
     "doctor": "node src/doctor.js",
     "bench": "node src/bench/cli.ts",
+    "bench:stockpilot": "node bench/stockpilot/run.ts",
     "package:windows": "node scripts/package-windows.mjs"
   },
   "devDependencies": {

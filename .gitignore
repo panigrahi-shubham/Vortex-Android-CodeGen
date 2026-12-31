@@ -7,6 +7,8 @@ vortex.config.cmd
 .vortex-bench/
 .vortex-ci/
 .vortex-real-*/
+.vortex-bench-*/
+benchmark-results/
 android-evidence/
 .env
 .env.*
