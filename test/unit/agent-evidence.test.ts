@@ -272,3 +272,23 @@ test('offline on a phone with two SIM slots, and on one that needs flight mode',
     assert.deepEqual(v, was, 'mobile data that was off stays off');
   }
 });
+
+// Shapes from signed-in screens of StockPilot on an emulator, where nobody sees a fault.
+test('layers, swipe buttons, badges and headings are not faults, and the faults next to them still are', () => {
+  const calm = (nodes: TreeNode[], img: Image) => assert.deepEqual(problems(nodes, img), []);
+  const menu = { type: 'android.widget.Button', label: 'Open menu', at: [10, 40, 60, 60] as [number, number, number, number] };
+  calm(tree([menu, { text: 'Orders', at: [90, 50, 200, 40] }, { type: 'android.widget.Button', label: 'Close drawer', at: [0, 0, W, H] }]), paint(WHITE, letters(90, 50, 200, 40)));
+  assert.equal(problems(tree([menu, { type: 'android.widget.Button', label: 'Help', at: [30, 50, 60, 60] }]), paint(WHITE)).length, 1, 'two buttons on each other');
+
+  const row = { type: 'android.widget.Button', label: 'Ravi, see you', at: [10, 200, 500, 110] as [number, number, number, number], kids: [{ text: 'See you at ten', at: [100, 250, 370, 30] as [number, number, number, number] }] };
+  calm(tree([row, { text: 'Archive', at: [400, 250, 70, 30] }]), paint(WHITE, letters(100, 250, 370, 30)));
+  assert.match(problems(tree([row.kids[0], { text: 'Archive', at: [400, 250, 70, 30] }]), paint(WHITE, letters(100, 250, 370, 30))).join(), /^overlap/, 'the same two texts without a row in front');
+
+  calm(tree([{ text: '3', at: [450, 45, 14, 26] }]), paint(WHITE, [[[200, 40, 40], 440, 40, 34, 34], [[20, 20, 20], 453, 52, 6, 19]]));
+  calm(tree([{ text: 'Search products…', at: [20, 100, 400, 40] }]), paint(WHITE, letters(20, 100, 180, 40)));
+  assert.match(problems(tree([{ text: 'A long name that does not…', at: [20, 100, 400, 40] }]), paint(WHITE, letters(20, 100, 400, 40))).join(), /ends with dots/);
+
+  const lines = [100, 160, 220].map((y, i) => ({ text: `line ${i}`, at: [60, y, 300, 24] as [number, number, number, number] }));
+  assert.deepEqual(problems(tree([...lines, { text: 'Recent leads', at: [40, 300, 300, 44] }]), paint(WHITE)), []);
+  assert.match(problems(tree([...lines, { text: 'line 3', at: [48, 280, 300, 24] }]), paint(WHITE)).join(), /^misaligned/);
+});

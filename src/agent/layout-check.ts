@@ -30,7 +30,12 @@ export function checkScreen(c: CheckInput): Problem[] {
   const add = (kind: ProblemKind, sure: 'yes' | 'maybe', list: TreeNode[], what: string, box: Box | null = list[0]?.rect ?? null) => out.push({ kind, sure, nodes: list, what, box });
 
   // ---- text on text, or a button on another one
-  const solid = shown.filter((n) => textLeaf(n) || BUTTON.test(n.type) || isEditableControl(n));
+  /** A control that covers most of the screen is the area behind a drawer or a menu ("Close drawer"), not a button on top of others. */
+  const backdrop = (n: TreeNode) => BUTTON.test(n.type) && !textLeaf(n) && area(common(n.rect, screen)) > 0.6 * area(screen);
+  const rows = shown.filter((n) => BUTTON.test(n.type) && !textLeaf(n) && !backdrop(n) && shown.some((m) => m.id !== n.id && textLeaf(m) && parents(m).includes(n)));
+  /** Swipe buttons wait behind their row. The phone still lists them, but a person sees only the row. */
+  const behindRow = (n: TreeNode) => rows.some((r) => r !== n && area(r.rect) >= 4 * area(n.rect) && area(common(r.rect, n.rect)) > 0.95 * area(n.rect) && !parents(n).includes(r) && !parents(r).includes(n));
+  const solid = shown.filter((n) => !backdrop(n) && !behindRow(n)).filter((n) => textLeaf(n) || BUTTON.test(n.type) || isEditableControl(n));
   /** The pixels there belong to the keyboard, not to the app. */
   const behindKeys = (n: TreeNode) => !!c.keyboard && area(common(n.rect, c.keyboard)) > 0;
   const inked = new Map<number, Box | null>();
@@ -56,16 +61,24 @@ export function checkScreen(c: CheckInput): Problem[] {
     if (!(textLeaf(n) || BUTTON.test(n.type) || isEditableControl(n) || IMAGE.test(n.type))) continue;
     const over = Math.max(-r.x, right(r) - screen.w);
     if (over > 3 * dp && !(inScroll && inScroll.rect.w < 1.05 * screen.w && parents(n).some((p) => p.rect.w > 1.05 * screen.w))) { add('cut_off', 'yes', [n], `"${name(n)}" goes ${Math.round(over)} pixels past the ${r.x < 0 ? 'left' : 'right'} edge of the screen.`); continue; }
-    if (!textLeaf(n)) continue;
-    if (/(?:…|\.\.\.)\s*$/.test(n.text)) { add('cut_off', 'maybe', [n], `The text "${name(n)}" ends with dots, so a part of it is missing.`); continue; }
+    if (!textLeaf(n) || behindRow(n)) continue;
+    if (/(?:…|\.\.\.)\s*$/.test(n.text)) {
+      // Free space behind the dots: they belong to the sentence, as in "Search…".
+      const seen = ink(n);
+      if (seen && right(seen) < right(r) - 1.5 * r.h) continue;
+      add('cut_off', 'maybe', [n], `The text "${name(n)}" ends with dots, so a part of it is missing.`); continue;
+    }
     if (isEditableControl(n) || inScroll && (r.y <= inScroll.rect.y + 2 || bottom(r) >= bottom(inScroll.rect) - 2)) continue; // may simply be scrolled halfway
     // One line of text needs about half its height per letter. A box much narrower than that cannot show it all.
-    const letters = [...withoutIcons(n.text)].length, edge = inScroll && (r.x <= inScroll.rect.x + 2 || right(r) >= right(inScroll.rect) - 2);
+    const letters = [...withoutIcons(n.text)].length, edge = inScroll && (r.x <= inScroll.rect.x + 2 || right(r) >= Math.min(right(inScroll.rect), screen.w) - 2);
     if (letters >= 4 && r.h < 28 * dp && r.w < 0.18 * letters * r.h && !edge && right(r) < screen.w - 2) { add('cut_off', 'maybe', [n], `The box of "${name(n)}" is too narrow for its text, so a part of it is not shown.`); continue; }
-    if (behindKeys(n)) continue;
+    // One or two letters sit on a round badge, whose edge looks like a letter. The line for gestures lies over the lowest text.
+    if (behindKeys(n) || letters < 3 || bottom(r) > screen.h - 16 * dp) continue;
+    // Scrolled under a fixed bar.
+    if (inScroll && solid.some((m) => scroller(m) !== inScroll && !parents(inScroll).includes(m) && area(common(m.rect, r)) > 0)) continue;
     const spot = inkOf(img, common(r, screen));
     if (spot && r.h > 8 * dp && (spot.edges.bottom > 0.08 || spot.edges.top > 0.08)) add('cut_off', 'maybe', [n], `The letters of "${name(n)}" touch the ${spot.edges.bottom > 0.08 ? 'bottom' : 'top'} edge of their box, so they look cut off.`);
-    else if (spot && spot.edges.right > 0.12) add('cut_off', 'maybe', [n], `The letters of "${name(n)}" run into the right edge of their box, so the end may be cut off.`);
+    else if (spot && !edge && spot.edges.right > 0.12) add('cut_off', 'maybe', [n], `The letters of "${name(n)}" run into the right edge of their box, so the end may be cut off.`);
   }
 
   // ---- crooked: one of several similar controls stands a little out of line
@@ -82,6 +95,8 @@ export function checkScreen(c: CheckInput): Problem[] {
         const off = row.filter((n) => Math.abs(at(n.rect) - mid) > 1.5);
         if (off.length !== 1 || row.length - off.length < 2) continue;
         const o = off[0], d = at(o.rect) - mid, others = row.filter((n) => n !== o);
+        // A heading between lines of small text is not one of them.
+        if (!others.every((n) => Math.abs(n.rect.h - o.rect.h) <= 0.25 * Math.max(n.rect.h, o.rect.h))) continue;
         const size = edge === 'left' ? 'w' : 'h';
         // Centred controls of another size begin elsewhere on purpose.
         const centre = (n: TreeNode) => at(n.rect) + n.rect[size] / 2;
