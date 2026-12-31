@@ -21,6 +21,16 @@ test('an explicit Mobilecli alias is used for the tree while the ADB serial rema
     assert.equal((await device.tree())[0].text,'Explicit Emulator Alias');assert.equal(device.serial,'emulator-selected');
   }finally{assert.ok(path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep));fs.rmSync(dir,{recursive:true,force:true});}
 });
+test('a moment without controls, while Android opens a dialog, is waited for; a lasting one is an error',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vortex-cli-empty-'));
+  try{
+    const cli=path.join(dir,'cli.mjs'),count=path.join(dir,'count');
+    fs.writeFileSync(cli,`import fs from 'node:fs';const f=${JSON.stringify(count)};const n=fs.existsSync(f)?Number(fs.readFileSync(f)):0;fs.writeFileSync(f,String(n+1));console.log(JSON.stringify({elements:n<2||process.argv.at(-1)==='never'?[]:[{type:"TextView",text:"Sheet",rect:{x:0,y:0,width:10,height:10}}]}));`);
+    const device=name=>createRealDevice({serial:'phone',mobilecliDevice:name,mobilecli:cli,treeSource:'mobilecli'});
+    assert.equal((await(await device('soon')).tree())[0].text,'Sheet');assert.equal(fs.readFileSync(count,'utf8'),'3');
+    await assert.rejects((await device('never')).tree(),/empty tree/);
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
 test('full captures take their screenshot after a slow hierarchy has finished',async()=>{
   let screen='before';const order=[];
   const result=await captureEvidence({tree:async()=>{await new Promise(r=>setTimeout(r,20));screen='after';order.push('tree');return['new control'];},screenshot:async()=>{order.push('image');return Buffer.from(screen);}});

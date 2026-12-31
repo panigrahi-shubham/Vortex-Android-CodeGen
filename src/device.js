@@ -114,13 +114,17 @@ export async function createRealDevice({ serial, mobilecliDevice = '', treeCmd =
       exclusive(async () => {
         if (useMobilecli) {
           try {
-            const raw = cli
-              ? await run(cli.file, [...cli.prefix, 'dump', 'ui', '--device', await mobilecliId()])
-              : await sh(treeCmd);
-            const nodes = parseTree(raw);
-            if (nodes.length) {
-              source = 'mobilecli';
-              return nodes;
+            // While Android opens a dialog or changes the window, there is nothing to read for a moment.
+            for (let turn = 0; turn < 5; turn++) {
+              if (turn) await new Promise((r) => setTimeout(r, 200));
+              const raw = cli
+                ? await run(cli.file, [...cli.prefix, 'dump', 'ui', '--device', await mobilecliId()])
+                : await sh(treeCmd);
+              const nodes = parseTree(raw);
+              if (nodes.length) {
+                source = 'mobilecli';
+                return nodes;
+              }
             }
             throw new Error('empty tree');
           } catch (e) {

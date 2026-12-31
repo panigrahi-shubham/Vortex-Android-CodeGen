@@ -10,6 +10,7 @@
 - From the first run on a real phone (moto g32): offline works on phones with two SIM slots, and falls back to flight mode and says so; mobile data that was off stays off; an incoming SMS is no longer taken for sending one. A tap on a control behind the open keyboard is refused, because it would press a key; the keys are no longer read as cut-off letters.
 - **MCP server (phase 6)**: tested setup steps for Claude Code, Codex and Gemini CLI in the README, and a [benchmark](docs/BENCHMARK_STOCKPILOT.md) with 20 planted bugs in the StockPilot demo app.
 - **Safety:** a tap or typing on a harmless control that lies under another button, such as "Buy now" in a bar at the bottom, now asks the person first.
+- Reading the screen waits for up to a second when Android shows no controls for a moment, for example while a dialog opens. Before, it failed at once.
 - Fix dialogs and sheets of React Native apps: Vortex showed no controls while one was open, in the recorder and in the MCP server.
 - `check_screen` no longer reports drawers, swipe buttons, number badges and headings, and `do_action` waits for the first picture of an app that starts slowly.
 - Fix reading the screen of an Android emulator: Mobilecli knows it by the name of its virtual device.
