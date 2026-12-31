@@ -28,7 +28,7 @@ export function targetKey(parts) {
 /** Two steps with the same signature do the same thing to the same control. Typed text is not part of it. */
 export function signature(st) {
   const a = st.args || {}, on = targetKey(st.target?.parts) || (st.target ? lower(st.title) : '');
-  const how = { assert: `${a.assertion}=${['text', 'contains', 'count'].includes(a.assertion) ? a.expected : ''}`, press: a.key, deep_link: a.url, swipe: a.direction, check_activity: a.activity }[st.type] || '';
+  const how = { assert: `${a.assertion}=${['text', 'contains', 'count'].includes(a.assertion) ? a.expected : ''}`, press: a.key, deep_link: a.url, swipe: a.direction, check_activity: a.activity, network: `${a.answer} ${a.address}` }[st.type] || '';
   return [st.context === 'WEBVIEW' ? 'web' : '', st.type, on, how].join(' ');
 }
 function tokens(steps, keep = () => true) {

@@ -18,7 +18,7 @@ export const INCLUDE = [
   'start-vortex.cmd', 'start-vortex.ps1', 'vortex.config.example.cmd', '.env.example',
   'src/', 'public/', 'samples/', 'docs/', 'examples/',
   'scripts/stockpilot-smoke.mjs',
-  'test/fixtures/fake-mobilewright-driver.mjs', 'test/fixtures/webview-host.mjs',
+  'test/fixtures/fake-mobilewright-driver.mjs', 'test/fixtures/webview-host.mjs', 'test/fixtures/network-app.mjs',
 ];
 const SKIP = /(^|\/)(node_modules|\.vortex|\.vortex-bench|generated|dist)(\/|$)|\.log$|\.tmp$/;
 

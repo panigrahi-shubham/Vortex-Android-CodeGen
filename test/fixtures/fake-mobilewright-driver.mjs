@@ -16,6 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { openWebView, WEBVIEW } from './webview-host.mjs';
+import { createNetworkApp, MARKET_URL, PRODUCTS_URL } from './network-app.mjs';
 
 // No import.meta here: MobileWright's runner may load this file as CommonJS. The samples folder is passed in
 // $VORTEX_FAKE_SAMPLES by whoever enables the fake driver (Vortex in --mock mode, or the integration tests).
@@ -90,6 +91,16 @@ export default class FakeMobilewrightDriver {
     };
   }
 
+  // ---- network (what MobileWright's device.route() uses) ----
+  net = createNetworkApp({ attachError: () => process.env.VORTEX_FAKE_NETWORK_ERROR || null });
+  get networkBridge() {
+    return this.net.bridge;
+  }
+  /** Like an app that loads its list after the screen has opened: the test goes on meanwhile. */
+  #ask(url) {
+    void this.net.request(url).then((answer) => this.#log('answer', answer));
+  }
+
   // ---- view tree ----
   async getViewHierarchy() {
     const view = (e) => {
@@ -134,8 +145,8 @@ export default class FakeMobilewrightDriver {
     if (!node) return;
     const ids = chain.map((e) => e.identifier ?? '');
     this.focused = /EditText/.test(node.type ?? '') ? node.key : null;
-    if (ids.some((i) => i.endsWith('home_my_products_button'))) this.#go('products');
-    else if (ids.some((i) => i.endsWith('home_market_card'))) this.#go('insights');
+    if (ids.some((i) => i.endsWith('home_my_products_button'))) { this.#go('products'); this.#ask(PRODUCTS_URL); }
+    else if (ids.some((i) => i.endsWith('home_market_card'))) { this.#go('insights'); this.#ask(MARKET_URL); }
     else if (ids.some((i) => i.endsWith(':id/nav_home') || i.endsWith('insights_back_button'))) this.#go('home');
     else if (this.screen === 'insights' && ids.some((i) => i.endsWith('insights_webview'))) {
       const B = WEBVIEW.nativeBounds; // a touch on the WebView reaches the page
@@ -213,6 +224,7 @@ export default class FakeMobilewrightDriver {
   }
   async terminateApp(bundleId) {
     this.#log('terminateApp', { bundleId });
+    this.net.closed();
     this.appRunning = false;
     this.#go('home');
   }

@@ -160,6 +160,7 @@ function stepLines(st, n, used, size, helper) {
 
 export function generate(steps, { name = 'recorded flow', bundleId = 'com.yourname.tradehub', size, launchValues } = {}) {
   if (launchValues && Object.keys(launchValues).length) throw Object.assign(new Error('Launch values require MobileWright Plain or POM project output.'), { httpStatus: 422 });
+  if (steps.some(step => ['network', 'network_reset'].includes(step.type))) throw Object.assign(new Error('Fake server answers require MobileWright Plain or POM project output.'), { httpStatus: 422 });
   if (steps.some(step => step.visualTarget)) throw Object.assign(new Error('Visual taps require MobileWright Plain or POM project output.'), { httpStatus: 422 });
   if (steps.some(step => step.context === 'WEBVIEW' || ['css','xpath'].includes(step.target?.parts?.by))) throw Object.assign(new Error('WebView DOM steps require MobileWright Plain or POM output. Select MobileWright (TypeScript) instead of the legacy format.'), { httpStatus: 422 });
   if(steps.some(step=>['type_focused','adb_command'].includes(step.type)))throw new Error('Quick type and ADB commands require MobileWright Plain or POM output. Select MobileWright (TypeScript) instead of the legacy format.');

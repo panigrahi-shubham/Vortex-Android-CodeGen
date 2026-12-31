@@ -9,3 +9,4 @@ export function assertPackage(pkg: string): string;
 export function launchExtras(values: Record<string, string>): string[];
 export function launcherComponent(out: string, pkg: string): string;
 export function assertDeepLink(url: string): string;
+export function debuggableFrom(output: string): boolean | null;

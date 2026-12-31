@@ -40,6 +40,19 @@ export async function callMobilecliRpc(endpoint: string, method: string, params:
   }
 }
 
+/**
+ * A call whose error says what Mobilecli answered. Only for device.network.*: MobileWright's own code reads these messages.
+ * Its errors hold an app or a session name, never what the app sent or received.
+ */
+export async function callNetworkRpc(endpoint: string, method: string, params: Record<string, unknown>, timeoutMs: number): Promise<unknown> {
+  if (!method.startsWith('device.network.')) throw new Error('Only network calls may use this transport.');
+  const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: randomUUID(), method, params }), signal: AbortSignal.timeout(timeoutMs), redirect: 'error' });
+  const reply = await response.json() as { result?: unknown; error?: { code?: number; message?: string; data?: unknown } };
+  if (reply.error) throw Object.assign(new Error(typeof reply.error.data === 'string' ? reply.error.data : reply.error.message || 'Mobilecli error'), { code: reply.error.code ?? -32000 });
+  return reply.result;
+}
+
 export function createMobilecliRpc(resolveBinary: () => Binary) {
   let child: ChildProcess | null = null;
   let identity: ProcessIdentity | null = null;
@@ -102,6 +115,10 @@ export function createMobilecliRpc(resolveBinary: () => Binary) {
     async call(method: string, params: Record<string, unknown>) {
       if (!endpoint || !child || child.exitCode !== null || child.signalCode !== null) throw webviewError('The owned Mobilecli transport stopped. Inspect the page again.', 'WEBVIEW_RPC_FAILED');
       return callMobilecliRpc(endpoint, method, params);
+    },
+    async network(method: string, params: Record<string, unknown>, timeoutMs = 20_000) {
+      if (!endpoint || !child || child.exitCode !== null || child.signalCode !== null) throw new Error('network session closed: the owned Mobilecli transport stopped');
+      return callNetworkRpc(endpoint, method, params, timeoutMs);
     },
     async close() { await starting?.catch(() => {}); await stop(); },
   };
