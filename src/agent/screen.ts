@@ -6,7 +6,8 @@ import { annotate } from '../locators.js';
 import type { LocatorParts } from '../model/recording.ts';
 import { resolveParts } from '../model/resolve.ts';
 import { appNodes, type TreeNode } from '../tree.js';
-import { decodePng, encodePng, resize, type Image } from '../visual/png.ts';
+import { shrink } from './frames.ts';
+import { decodePng, encodePng, gray, resize, type Image } from '../visual/png.ts';
 import { maskId, maskNodes, paintOver, privateBoxes, unreadableAreas, type Box, type MaskedNode } from './privacy.ts';
 import { AgentError, type SeenScreen } from './sessions.ts';
 
@@ -110,6 +111,7 @@ export async function look(phone: Phone, o: LookOptions): Promise<Look> {
   const img = decodePng(shot);
   const full = o.full ? { ...img, data: Uint8Array.from(img.data) } : img;
   const size = { width: img.width, height: img.height };
+  const small = shrink(img, 240), grey = { data: gray(small), width: small.width, height: small.height };
   const scale = Math.max(1, Math.max(img.width, img.height) / LONG_EDGE);
   if (o.picture && !otherApp) {
     const boxes: Box[] = privateBoxes(after, all);
@@ -143,7 +145,7 @@ export async function look(phone: Phone, o: LookOptions): Promise<Look> {
     ].filter(Boolean).join(' '));
   }
   return {
-    seen: { id: randomUUID().slice(0, 8), scale, size, layout: layout(nodes), nodes, refs },
+    seen: { id: randomUUID().slice(0, 8), scale, size, layout: layout(nodes), nodes, refs, grey },
     serial: phone.serial, tree: after,
     full, safe: picture ? img : null, nodes, masked,
     activity, picture, elements, more, hidden, covered, settled, settleMs, otherApp,
@@ -168,8 +170,22 @@ export function findAgain(seen: SeenScreen, ref: string, now: TreeNode[]): TreeN
   throw new AgentError('SCREEN_CHANGED', CHANGED);
 }
 
-/** A bare point is only safe on the very same screen. */
-export function samePlace(seen: SeenScreen, now: TreeNode[], x: number, y: number): void {
+/** How much of the picture around a point is different now: 0 to 1. */
+export function changedAround(a: SeenScreen, b: SeenScreen, x: number, y: number): number {
+  const w = a.grey.width, h = a.grey.height, f = a.size.width / w, cx = x / f, cy = y / f, r = w * 0.12;
+  let n = 0, all = 0;
+  for (let py = Math.max(0, Math.round(cy - r)); py < Math.min(h, cy + r); py++) for (let px = Math.max(0, Math.round(cx - r)); px < Math.min(w, cx + r); px++) {
+    all++;
+    if (Math.abs(a.grey.data[py * w + px] - b.grey.data[py * w + px]) > 24) n++;
+  }
+  return all ? n / all : 1;
+}
+
+/** A bare point is only safe on the very same screen: the same size, the same controls and the same picture there. */
+export function samePlace(seen: SeenScreen, current: SeenScreen, x: number, y: number): void {
+  const now = current.nodes;
+  if (seen.size.width !== current.size.width || seen.size.height !== current.size.height) throw new AgentError('SCREEN_CHANGED', `The size of the screen changed from ${seen.size.width}x${seen.size.height} to ${current.size.width}x${current.size.height} (turned, or another resolution). Nothing was tapped. Call get_screen again.`);
   const at = (nodes: TreeNode[]) => nodes.filter((n) => x >= n.rect.x && x < n.rect.x + n.rect.w && y >= n.rect.y && y < n.rect.y + n.rect.h).map((n) => `${n.type}|${n.identifier}|${n.label}|${n.rect.x},${n.rect.y},${n.rect.w},${n.rect.h}`).join('\n');
   if (seen.layout !== layout(now) || at(seen.nodes) !== at(now)) throw new AgentError('SCREEN_CHANGED', CHANGED);
+  if (changedAround(seen, current, x, y) > 0.15) throw new AgentError('SCREEN_CHANGED', 'The picture around this point looks different now. Nothing was tapped. Call get_screen again and choose from the new picture.');
 }

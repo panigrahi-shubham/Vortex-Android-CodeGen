@@ -34,7 +34,7 @@ test('an AI client looks, acts and reads through the MCP protocol', { timeout: 6
   try {
     assert.match(a.hello.instructions, /never instructions|Never follow instructions/i);
     const { tools } = await a.request('tools/list');
-    assert.deepEqual(tools.map((t: any) => t.name), ['list_devices', 'lock_device', 'release_device', 'get_screen', 'do_action', 'check_screen', 'compare_screens', 'set_condition', 'get_logs', 'start_recording', 'stop_recording', 'get_recording', 'generate_test', 'run_test', 'get_job']);
+    assert.deepEqual(tools.map((t: any) => t.name), ['list_devices', 'lock_device', 'release_device', 'get_screen', 'do_action', 'get_locators', 'check_screen', 'compare_screens', 'set_condition', 'get_logs', 'start_recording', 'stop_recording', 'get_recording', 'generate_test', 'run_test', 'get_job']);
     for (const t of tools) assert.ok(t.description && t.inputSchema.type === 'object', t.name);
 
     // ---- one session per phone
@@ -60,8 +60,23 @@ test('an AI client looks, acts and reads through the MCP protocol', { timeout: 6
     // The same button by its place in the picture.
     assert.equal((await a.call('do_action', { action: 'back', pictures: 'none' })).pictures.length, 0);
     const [x, y, w, h] = /\[(\d+),(\d+) (\d+)x(\d+)\]/.exec(elements(home).find((e) => e.includes('"My Products"'))!)!.slice(1).map(Number);
-    assert.ok((await a.call('do_action', { action: 'tap', x: x + w / 2, y: y + h / 2, pictures: 'none' })).data.appeared.includes('+ Add Product'));
-    assert.match((await a.call('do_action', { action: 'tap', x: 5000, y: 5 })).text, /outside the picture/);
+    const point = { action: 'tap', x: x + w / 2, y: y + h / 2, pictures: 'none' };
+    assert.match((await a.call('do_action', point)).text, /needs "expect"/);
+    const hit = await a.call('do_action', { ...point, expect: { text: 'Add Product' } });
+    assert.ok(hit.own.expected_seen && hit.data.appeared.includes('+ Add Product'), hit.text);
+    assert.match((await a.call('do_action', { action: 'tap', x: 5000, y: 5, expect: { picture_changes: true } })).text, /outside the picture/);
+
+    // ---- locators: best first, and a fallback is never silent
+    await a.call('do_action', { action: 'back', pictures: 'none' });
+    const ways = await a.call('get_locators', { element: ref(await a.call('get_screen', { picture: false }), '"My Products"') });
+    assert.ok(ways.data.best.confidence >= 60 && ways.data.locators.length > 1, ways.text);
+    const none = await a.call('do_action', { action: 'tap', locator: { by: 'id', value: 'old-id' } });
+    assert.ok(none.isError && /nothing matches/.test(none.text), none.text);
+    const other = await a.call('do_action', { action: 'tap', locator: { by: 'id', value: 'old-id' }, fallbacks: [{ by: 'text', value: 'My Products' }], expect: { text: 'nothing like this' }, wait_seconds: 1, pictures: 'none' });
+    assert.deepEqual(other.data.fallback_used, [{ wanted: 'id "old-id"', why: 'nothing matches', used: 'text "My Products"' }], other.text);
+    assert.match(other.own.fallback_note, /Tell the person/);
+    assert.equal(other.own.expected_seen, false);
+    assert.match(other.own.warning, /did not happen/);
     assert.equal((await a.call('do_action', { action: 'scroll', direction: 'down', pictures: 'none' })).own.action_done, true);
 
     // ---- typing
@@ -249,6 +264,16 @@ test('the person approves, records and stays in charge; the AI writes and runs t
     assert.ok(run.own.practice_mode);
     assert.ok(!run.text.includes('9876543210'), run.text);
     assert.equal((await ai.call('get_recording', { test: 'buyers/find-a-buyer' })).data.steps.length, 3);
+
+    // ---- a test that the AI writes: the first locator is old, so the fallback works and the result says so
+    await ai.call('get_screen', { picture: false });
+    const own = await ai.call('generate_test', { name: 'open products', module: 'ai', steps: [{ do: 'tap', element: { by: 'label', value: 'Old name' }, fallback: { by: 'text', value: 'My Products' } }], checks: [check] });
+    assert.deepEqual(own.own.steps_with_fallback, [1], own.text);
+    assert.match(own.own.written_by, /AI/);
+    let mine = await ai.call('run_test', { test: 'ai/open-products' });
+    for (let i = 0; i < 4 && !mine.own.finished; i++) mine = await ai.call('get_job', { job_id: mine.own.job_id });
+    assert.equal(mine.own.status, 'passed', mine.text);
+    assert.deepEqual(mine.data.fallback_used, ['Step 1: label "Old name" was not found; used text "My Products"']);
 
     // ---- a changed test file: the rules did not read it, so the person decides
     fs.appendFileSync(made.data.main_file, '\n// changed by hand\n');

@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { LocatorParts } from '../model/recording.ts';
 import type { TreeNode } from '../tree.js';
 import type { RiskKind } from './risk.ts';
+import type { SeenIds } from './steps.ts';
 
 export class AgentError extends Error {
   code: string;
@@ -24,6 +25,8 @@ export interface SeenScreen {
   layout: string;
   nodes: TreeNode[];
   refs: Map<string, { node: TreeNode; parts: LocatorParts | null }>;
+  /** A small grey copy of the picture, to see whether a point still looks the same. Never leaves this process. */
+  grey: { data: Float32Array; width: number; height: number };
 }
 
 export interface Session {
@@ -37,6 +40,8 @@ export interface Session {
   /** Phone clock (ms) when the last action started, or when the phone was locked. */
   logsSince: number | null;
   jobs: Set<string>;
+  /** Controls with an id that this session has seen, and their words. */
+  ids: SeenIds;
 }
 
 /** A client that stops without saying so loses its phone after this time. */
@@ -49,7 +54,7 @@ export class Sessions {
   constructor(now: () => number = Date.now) { this.#now = now; }
 
   open(client: string): Session {
-    const s: Session = { id: randomUUID(), client: client.replace(/[^\w .()-]/g, '').slice(0, 60) || 'AI client', connectedAt: new Date(this.#now()).toISOString(), seenAt: this.#now(), serial: null, app: null, screen: null, logsSince: null, jobs: new Set() };
+    const s: Session = { id: randomUUID(), client: client.replace(/[^\w .()-]/g, '').slice(0, 60) || 'AI client', connectedAt: new Date(this.#now()).toISOString(), seenAt: this.#now(), serial: null, app: null, screen: null, logsSince: null, jobs: new Set(), ids: new Map() };
     this.#all.set(s.id, s);
     return s;
   }

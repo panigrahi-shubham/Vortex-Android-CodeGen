@@ -21,11 +21,13 @@ import type { createWebviewInspector } from '../webview-inspector.ts';
 import { createConditions, practiceAdb } from './conditions.ts';
 import { createEvidence } from './evidence.ts';
 import { flagsOf, strip, watch, type Watched } from './frames.ts';
+import { candidates, resolve, SIDES, stepConfidence, type Finder, type Found } from './locators.ts';
 import { readLogs } from './logs.ts';
 import { hasMask, mask, maskId } from './privacy.ts';
 import { riskOfSwipe, riskOfTap, riskySteps, rowOf, touched, type Risk } from './risk.ts';
-import { findAgain, look, samePlace, toPicture, type Look, type Phone } from './screen.ts';
+import { changedAround, findAgain, look, samePlace, toPicture, type Look, type Phone } from './screen.ts';
 import { AgentError, Approvals, Sessions, type Session } from './sessions.ts';
+import { partsFrom, remember, stepsFrom } from './steps.ts';
 
 export const AGENT_API = 1;
 /** Clients stop a tool after about a minute (Codex: 60 s), so a question to the person must return before that. */
@@ -203,7 +205,12 @@ export function createAgent(d: AgentDeps) {
   }
 
   // ---- screen ----
-  const take = (phone: Phone, app: string, picture: boolean, settleMs = SETTLE_MS, more: { tree?: TreeNode[]; full?: boolean } = {}) => look(phone, { app, picture, settleMs, showUnreadable: settings().showUnreadable, ...more });
+  const take = async (phone: Phone, app: string, picture: boolean, settleMs = SETTLE_MS, more: { tree?: TreeNode[]; full?: boolean } = {}) => {
+    const l = await look(phone, { app, picture, settleMs, showUnreadable: settings().showUnreadable, ...more });
+    const owner = sessions.owner(phone.serial);
+    if (owner && !l.otherApp) remember(owner.ids, l.seen.nodes, app);
+    return l;
+  };
 
   function shown(l: Look, picture: boolean) {
     return {
@@ -274,7 +281,65 @@ export function createAgent(d: AgentDeps) {
     };
   }
 
-  interface Plan { what: string; key: string; risk: Risk | null; moves?: boolean; run(phone: Phone): Promise<unknown> }
+  /** A locator given by the AI, also { by: "near", side, anchor, type }. */
+  function finderFrom(raw: unknown, where: string): Finder {
+    const f = (raw ?? {}) as Body;
+    if (f.by !== 'near') return partsFrom(raw, where);
+    const anchor = partsFrom(f.anchor, `${where}.anchor`);
+    if (!SIDES.includes(f.side as typeof SIDES[number]) || anchor.by === 'scoped' || !anchor.value) throw new AgentError('BAD_INPUT', `${where} needs side (${SIDES.join(', ')}), anchor (by id, label or text) and type.`, 400);
+    return { by: 'near', side: f.side as typeof SIDES[number], anchor: { by: anchor.by as 'id', value: anchor.value }, type: text(f.type, `${where}.type`, 120) };
+  }
+  function findersFrom(body: Body): Finder[] {
+    if (body.fallbacks !== undefined && (!Array.isArray(body.fallbacks) || body.fallbacks.length > 5)) throw new AgentError('BAD_INPUT', 'fallbacks must be a list of at most 5 locators.', 400);
+    return [finderFrom(body.locator, 'locator'), ...((body.fallbacks as unknown[] | undefined) ?? []).map((f, i) => finderFrom(f, `fallbacks[${i}]`))];
+  }
+  function findNow(now: Look, finders: Finder[]): Found {
+    const r = resolve(now.seen.nodes, finders);
+    if ('tried' in r) throw new AgentError('NOT_FOUND_ON_SCREEN', `No locator finds exactly one control on this screen. ${mask(r.tried.join('; '))}. Nothing was done. Call get_screen.`);
+    return r;
+  }
+
+  const clear = (f: Finder) => (f.by === 'near' ? f : f.by === 'scoped' ? { by: 'row', row_id: f.container, row_text: f.anchorText, ...(f.inner ? { inside: f.inner } : {}) } : { by: f.by, value: f.value, ...(f.index !== undefined ? { position: f.index } : {}) });
+  /** Every way to find one control, with its confidence. */
+  async function locators(s: Session, body: Body) {
+    const { serial, app } = locked(s);
+    notRecording(serial);
+    return withPhone(serial, 'Reading the screen', async (phone) => {
+      const old = s.screen, l = await take(phone, app, false);
+      if (l.otherApp) throw new AgentError('OTHER_APP', `Another app (${l.otherApp}) is in front.`);
+      if (body.element !== undefined && !old) throw new AgentError('LOOK_FIRST', 'Call get_screen first.');
+      const found = body.locator !== undefined ? findNow(l, findersFrom(body)) : null;
+      const n = found ? found.node : findAgain(old!, text(body.element, 'element', 20), l.seen.nodes);
+      s.screen = l.seen;
+      const all = candidates(l.seen.nodes, n), open = all.filter((c) => !hasMask(mask(JSON.stringify(c.finder))));
+      const list = open.map((c) => ({ locator: clear(c.finder), confidence: c.confidence, why: c.why, works_in_tests: c.in_tests }));
+      const inTests = open.filter((c) => c.in_tests);
+      return {
+        screen_id: l.seen.id, element: `e${n.id + 1}`, name: mask(n.text || n.label || n.identifier.split('/').pop() || n.type.split('.').pop() || ''),
+        locators: list, best: inTests[0] ? { locator: clear(inTests[0].finder), confidence: inTests[0].confidence } : null, fallback: inTests[1] ? { locator: clear(inTests[1].finder), confidence: inTests[1].confidence } : null,
+        ...(found?.fallback ? { fallback_used: found.fallback.map((x) => ({ wanted: mask(x.wanted), why: x.why, used: mask(x.used) })) } : {}),
+        point: { x: Math.round((n.rect.x + n.rect.w / 2) / l.seen.scale), y: Math.round((n.rect.y + n.rect.h / 2) / l.seen.scale), confidence: 10, why: 'only when nothing else works: it breaks on every other phone and layout' },
+        ...(all.length > open.length ? { left_out: `${all.length - open.length} locators with private data` } : {}),
+        note: 'The order is: test id, label, text, relative position, and a point last. Confidence is a rule of thumb from 0 to 100, not a measurement.',
+      };
+    });
+  }
+
+  interface Expect { text?: string; gone?: string; picture_changes?: true }
+  /** What the AI says must be true after the action. */
+  function expectFrom(body: Body): Expect | null {
+    if (body.expect === undefined) return null;
+    const e = (body.expect ?? {}) as Body, t = optional(e.text, 'expect.text', 300), gone = optional(e.gone, 'expect.gone', 300);
+    if (!t && !gone && e.picture_changes !== true) throw new AgentError('BAD_INPUT', 'expect needs text (must appear), gone (must disappear) or picture_changes: true.', 400);
+    return { ...(t ? { text: t } : {}), ...(gone ? { gone } : {}), ...(e.picture_changes === true ? { picture_changes: true as const } : {}) };
+  }
+  function isMet(e: Expect, before: Look, after: Look): boolean {
+    const has = (words: string) => after.texts.some((x) => x.includes(words));
+    const moved = () => before.seen.layout !== after.seen.layout || [0.2, 0.35, 0.5, 0.65, 0.8].some((y) => [0.2, 0.5, 0.8].some((x) => changedAround(before.seen, after.seen, x * before.seen.size.width, y * before.seen.size.height) > 0.03));
+    return (!e.text || has(e.text)) && (!e.gone || !has(e.gone)) && (!e.picture_changes || moved());
+  }
+
+  interface Plan { what: string; key: string; risk: Risk | null; found?: Found; moves?: boolean; run(phone: Phone): Promise<unknown> }
 
   function plan(s: Session, body: Body, now: Look, raw: TreeNode[]): Plan {
     const kind = body.action, { app } = locked(s);
@@ -309,7 +374,8 @@ export function createAgent(d: AgentDeps) {
       return { what: `Scroll ${direction}${at ? ` on "${name(at)}"` : ''}`, key: `scroll|${direction}|${from.x},${from.y}`, risk, moves: true, run: (p) => p.swipe(from.x, from.y, to.x, to.y, 400) };
     }
     if (kind === 'type') {
-      const n = findAgain(seen(), text(body.element, 'element', 20), now.seen.nodes);
+      const found = body.locator !== undefined ? findNow(now, findersFrom(body)) : undefined;
+      const n = found?.node ?? findAgain(seen(), text(body.element, 'element', 20), now.seen.nodes);
       if (!/(?:EditText|(?:Multi)?AutoCompleteTextView|TextField)$/i.test(n.type)) throw new AgentError('NOT_A_FIELD', `"${name(n)}" is not a text field. Choose an element of type EditText.`, 400);
       let value = body.text;
       if (body.secret_name !== undefined) {
@@ -321,23 +387,26 @@ export function createAgent(d: AgentDeps) {
       if (typeof value !== 'string' || !value.length || value.length > 2000) throw new AgentError('BAD_INPUT', 'Give the text to type (1 to 2000 characters), or secret_name.', 400);
       if (/[^\x20-\x7e]/.test(value)) throw new AgentError('BAD_INPUT', 'Android can only type plain letters, digits and signs this way, without line breaks. Ask the person to type other text.', 400);
       const p0 = middle(n), typed = value;
-      return { what: `Type into "${name(n)}"`, key: `type|${print(n)}`, risk: null, run: async (p) => { await p.replaceText(p0.x, p0.y); await p.text(typed); } };
+      return { what: `Type into "${name(n)}"`, key: `type|${print(n)}`, risk: null, found, run: async (p) => { await p.replaceText(p0.x, p0.y); await p.text(typed); } };
     }
     if (kind === 'tap') {
       let point: { x: number; y: number }, chosen: TreeNode | undefined;
-      if (body.element !== undefined) { chosen = findAgain(seen(), text(body.element, 'element', 20), now.seen.nodes); point = middle(chosen); }
+      const found = body.locator !== undefined ? findNow(now, findersFrom(body)) : undefined;
+      if (found) { chosen = found.node; point = middle(chosen); }
+      else if (body.element !== undefined) { chosen = findAgain(seen(), text(body.element, 'element', 20), now.seen.nodes); point = middle(chosen); }
       else {
-        if (![body.x, body.y].every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0)) throw new AgentError('BAD_INPUT', 'Give an element (for example "e12"), or x and y in the last picture.', 400);
+        if (![body.x, body.y].every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0)) throw new AgentError('BAD_INPUT', 'Give an element (for example "e12"), a locator, or x and y in the last picture.', 400);
+        if (!body.expect) throw new AgentError('BAD_INPUT', 'A tap on a point needs "expect": what must be true after it (text, gone, or picture_changes: true). Only that shows whether it hit the right thing.', 400);
         const old = seen();
         point = { x: Math.round(Number(body.x) * old.scale), y: Math.round(Number(body.y) * old.scale) };
         if (point.x >= size.width || point.y >= size.height) throw new AgentError('BAD_INPUT', 'That point is outside the picture.', 400);
-        samePlace(old, now.seen.nodes, point.x, point.y);
+        samePlace(old, now.seen, point.x, point.y);
       }
       const risk = riskOfTap(now.seen.nodes, point.x, point.y, chosen);
       // "Delete" says little: the person must see on which row, and the approval holds for that row only.
       const at = chosen ?? touched(now.seen.nodes, point.x, point.y)[0];
       const row = risk && at ? rowOf(now.seen.nodes, at) : null;
-      return { what: (chosen ? `Tap "${name(chosen)}"` : `Tap the point ${body.x}, ${body.y}`) + (row ? `, next to "${mask(row).slice(0, 160)}"` : ''), key: `tap|${chosen ? print(chosen) : ''}|${point.x},${point.y}|${row ?? ''}`, risk, run: (p) => p.tap(point.x, point.y) };
+      return { what: (chosen ? `Tap "${name(chosen)}"` : `Tap the point ${body.x}, ${body.y}`) + (row ? `, next to "${mask(row).slice(0, 160)}"` : ''), key: `tap|${chosen ? print(chosen) : ''}|${point.x},${point.y}|${row ?? ''}`, risk, found, run: (p) => p.tap(point.x, point.y) };
     }
     throw new AgentError('BAD_INPUT', 'action must be tap, type, scroll, back or open_app.', 400);
   }
@@ -346,6 +415,7 @@ export function createAgent(d: AgentDeps) {
     const { serial, app } = locked(s);
     const pictures = ['none', 'after', 'way'].includes(String(body.pictures)) ? String(body.pictures) : 'both';
     const longest = body.wait_seconds === undefined ? null : Math.min(MAX_WATCH_MS, Math.max(1000, 1000 * (Number(body.wait_seconds) || 0)));
+    const expect = expectFrom(body);
     let approval = typeof body.approval_id === 'string' ? body.approval_id : null;
     for (let turn = 0; ; turn++) {
       notRecording(serial);
@@ -360,11 +430,13 @@ export function createAgent(d: AgentDeps) {
         acted = { serial, count: acted.count + 1 };
         await p.run(phone);
         const actionMs = Date.now() - t0;
-        const done = { action_done: true, action: p.what, ...(p.risk ? { approved_by_person: true } : {}), action_ms: actionMs };
+        const done = { action_done: true, action: p.what, ...(p.risk ? { approved_by_person: true } : {}), action_ms: actionMs, ...(p.found?.fallback ? { fallback_used: p.found.fallback.map((x) => ({ wanted: mask(x.wanted), why: x.why, used: mask(x.used) })), fallback_note: 'The first locator did not find the control. Vortex used a fallback. Tell the person, and correct the first locator.' } : {}) };
         let after: Look, seen: Watched;
         try {
           seen = await watch(phone, { before: before.tree, maxMs: longest ?? WATCH_MS, loadingMs: longest ?? LOADING_MS });
           after = await take(phone, app, pictures !== 'none', 2000, { tree: seen.trees.at(-1)?.nodes });
+          // The expected result can come a little later than the still screen.
+          for (const until = t0 + actionMs + (longest ?? WATCH_MS); expect && !isMet(expect, before, after) && Date.now() < until;) { await new Promise((r) => setTimeout(r, 300)); after = await take(phone, app, pictures !== 'none', 1000); }
         } catch (e) {
           s.screen = null;
           return { ...done, warning: `The action was done, but the screen could not be read after it (${mask(redact((e as Error).message)).slice(0, 200)}). Do not repeat the action. Call get_screen.` };
@@ -372,7 +444,7 @@ export function createAgent(d: AgentDeps) {
         s.screen = after.seen;
         const was = new Set(before.texts), is = new Set(after.texts);
         return {
-          ...done, ...story(seen, after, app, !!p.moves, pictures === 'way'), before: { picture: before.picture }, after: shown(after, pictures !== 'none'),
+          ...done, ...(expect ? isMet(expect, before, after) ? { expected_seen: true } : { expected_seen: false, warning: 'What you expected did not happen. The tap may have hit something else. Do not repeat it before you have looked.' } : {}), ...story(seen, after, app, !!p.moves, pictures === 'way'), before: { picture: before.picture }, after: shown(after, pictures !== 'none'),
           appeared: after.texts.filter((t) => !was.has(t)).slice(0, 40), gone: before.texts.filter((t) => !is.has(t)).slice(0, 40),
           nothing_changed: before.seen.layout === after.seen.layout && before.texts.join('\n') === after.texts.join('\n'),
         };
@@ -482,6 +554,7 @@ export function createAgent(d: AgentDeps) {
       step: e.seq, do: mask(describeEvent(e)), action: e.action.type, screen: e.screen.name,
       ...(e.context === 'WEBVIEW' ? { in_web_page: true } : {}),
       ...(e.target ? { element: locator(parts) ?? 'a point on the screen, without a name' } : {}),
+      ...(e.target ? { confidence: stepConfidence({ ...e.target, parts: e.target.parts ?? undefined, evidence: undefined }), ...(e.target.alternatives.length ? { fallback: locator(e.target.alternatives[0].parts) } : {}) } : {}),
       ...(e.input ? { types: e.input.secretEnv ? { secret_name: e.input.secretEnv } : secret && !e.input.dataKey ? '[hidden]' : value(e.input.text ?? '') } : {}),
       ...(e.check && e.action.type === 'assert' ? { check: { kind: e.check.kind, ...(e.check.expected !== undefined ? { expected: value(e.check.expected) } : {}), expected_from: e.comment?.startsWith('Expected value from ') ? mask(e.comment) : 'chosen by the person in the recorder' } } : {}),
       ...(e.post.length ? { checks_after: e.post.map((c) => ({ check: mask(c.title) || c.kind, kind: c.kind, ...(c.expected !== undefined ? { expected: value(c.expected) } : {}), element: locator(c.target.parts), expected_from: 'seen in the app while recording: unconfirmed' })) } : {}),
@@ -534,9 +607,38 @@ export function createAgent(d: AgentDeps) {
     } };
   }
 
-  function generate(body: Body) {
-    const r = load(optional(body.recording_id, 'recording_id', 60) ?? latest ?? '');
+  /** Steps that the AI wrote, kept like a recording. */
+  function written(s: Session, body: Body): StoredRecording {
+    const { serial, app } = locked(s);
+    const size = s.screen?.size ?? null, rec: StoredRecording = {
+      id: `ai-${Date.now().toString(36)}-${randomUUID().slice(0, 6)}`, name: text(body.name, 'name', 100), module: 'recorded', app, serial, createdAt: new Date().toISOString(), size, steps: stepsFrom(body.steps, { seen: s.ids, size }), assets: [],
+    };
+    toModel(rec);
+    atomicWrite(recordingFile(rec.id), JSON.stringify(rec));
+    return rec;
+  }
+  /** Taps and typing get their second locator, which the test uses only when the first finds nothing, and then reports. */
+  function withFallback(st: UiStep): UiStep {
+    const t = st.target;
+    if (!t?.parts || t.fallback || st.context === 'WEBVIEW' || !['tap', 'longpress', 'doubletap', 'type'].includes(st.type) || st.mode === 'coord') return st;
+    const second = t.alternatives?.[0]?.parts;
+    if (second) return { ...st, mode: 'name', target: { ...t, fallback: second } };
+    return st.mode === 'both' ? { ...st, mode: 'name', target: { ...t, fallback: 'position' } } : st;
+  }
+  /** Steps that may hit the wrong thing, in words. */
+  function weakSteps(events: RecordedEvent[]) {
+    return events.flatMap((e, i) => {
+      const c = e.target && ['tap', 'longpress', 'doubletap', 'type', 'clear'].includes(e.action.type) ? stepConfidence({ ...e.target, parts: e.target.parts ?? undefined, evidence: undefined }) : null;
+      if (c === null || c >= 60 || e.visualTarget) return [];
+      const next = events[i + 1], checked = e.post.length > 0 || next?.action.type === 'assert' || next?.action.type === 'wait_visible';
+      return [{ step: e.seq, confidence: c, why: c <= 10 ? `It taps a point.${checked ? '' : ' Nothing checks afterwards that it hit the right thing: add a check after this step.'}` : mask(e.target!.warnings[0] ?? 'The locator depends on the order or on changing text.'), ...(e.target!.fallback ? {} : { no_fallback: true }) }];
+    });
+  }
+
+  function generate(s: Session, body: Body) {
+    const r = body.steps !== undefined ? written(s, body) : load(optional(body.recording_id, 'recording_id', 60) ?? latest ?? '');
     if (!r.steps.length) throw new AgentError('EMPTY', 'This recording has no steps.', 400);
+    r.steps = r.steps.map(withFallback);
     const name = optional(body.name, 'name', 100) ?? r.name, module = optional(body.module, 'module', 60) ?? r.module;
     const mode = body.style === undefined ? 'plain' : String(body.style);
     if (!['plain', 'pom', 'both'].includes(mode)) throw new AgentError('BAD_INPUT', 'style must be plain, pom or both.', 400);
@@ -561,6 +663,8 @@ export function createAgent(d: AgentDeps) {
       test: `${saved.ref.module}/${saved.ref.case}`, folder: root, main_file: entry ? path.join(root, entry.path) : null,
       written: files.written, conflicts: (saved as Body).conflicts, code: mask(code),
       checks: own.length, unconfirmed_checks: unconfirmed,
+      ...(body.steps !== undefined ? { written_by: 'the connected AI, not recorded by a person' } : {}), weak_steps: weakSteps(model.events),
+      steps_with_fallback: model.events.filter((e) => e.target?.fallback).map((e) => e.seq),
       ...(own.length ? {} : { warning: 'This test has no check of a result. Ask the person or read the story for what must be true at the end, then add it with "checks".' }),
       note: 'Private values are hidden in this answer only; the file has what was recorded.',
     };
@@ -613,7 +717,7 @@ export function createAgent(d: AgentDeps) {
     if (!r) return { job_id: id, status: state.status, test: state.label, finished: false, last_output: mask(state.output.slice(-600)), note: 'Still running. Call get_job with this job_id.' };
     const safe = (v: string | null | undefined) => (v ? mask(v) : v ?? null);
     return {
-      job_id: id, finished: true, test: state.label, status: r.status, summary: safe(r.summary), tests: r.tests, seconds: Math.round(r.durationMs / 100) / 10,
+      job_id: id, finished: true, test: state.label, status: r.status, summary: safe(r.summary), tests: r.tests, ...(r.fallbacks?.length ? { fallback_used: r.fallbacks.map((x) => mask(x)), fallback_note: 'These steps did not find their control with the first locator. Tell the person, and correct the test.' } : {}), seconds: Math.round(r.durationMs / 100) / 10,
       ...(r.simulated ? { practice_mode: 'Ran on a simulated phone. This says nothing about a real phone.' } : {}),
       failed: r.failed.map((f) => ({ step: safe(f.step), message: safe(f.message), likely_cause: f.diagnosis ? { title: safe(f.diagnosis.title), hint: safe(f.diagnosis.hint), ...(f.diagnosis.expected !== undefined ? { expected: safe(f.diagnosis.expected), actual: safe(f.diagnosis.actual) } : {}), ...(f.diagnosis.evidence ? { evidence: f.diagnosis.evidence.map((x) => mask(x)) } : {}) } : null })),
       pictures: r.artifacts.length, report_folder: state.dir,
@@ -676,7 +780,7 @@ export function createAgent(d: AgentDeps) {
         screen: () => screen(s, body), action: () => act(s, body), logs: () => logs(s),
         check: () => evidence.check(s, body), compare: () => evidence.compareScreens(s, body), condition: () => evidence.setCondition(s, body),
         'recording/start': () => startRecording(s, body), 'recording/stop': () => stopRecording(s), recording: () => getRecording(body),
-        generate: () => generate(body), run: () => runTest(s, body), job: () => job(s, body),
+        generate: () => generate(s, body), locators: () => locators(s, body), run: () => runTest(s, body), job: () => job(s, body),
       };
       if (!Object.hasOwn(ops, op)) throw new AgentError('NOT_FOUND', 'not found', 404);
       json(res, 200, await ops[op]());

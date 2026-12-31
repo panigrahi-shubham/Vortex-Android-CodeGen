@@ -138,7 +138,7 @@ interface Ctx {
   size: { width: number; height: number } | null;
   issues: GenerationIssue[];
   variant: 'plain' | 'pom';
-  uses: Set<'tapOrAt' | 'secret' | 'sleep' | 'webLocator' | 'coordinateGuard' | 'adbCommand' | 'visualTap' | 'condition'>;
+  uses: Set<'tapOrAt' | 'secret' | 'sleep' | 'webLocator' | 'coordinateGuard' | 'adbCommand' | 'visualTap' | 'condition' | 'fallback'>;
   /** Wait limit (ms) carried over from a slow screen until the next element action; 0 = runner default. */
   wait: number;
   /** The least wait limit (ms) while a "slow answer" step is active: the screen cannot be ready before the answer is. */
@@ -270,6 +270,22 @@ function nativeEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
   const p = e.position;
   const ratio = (x: number, y: number) => (ctx.size ? ` (${(x / ctx.size.width).toFixed(3)}, ${(y / ctx.size.height).toFixed(3)}) of ${ctx.size.width}x${ctx.size.height}` : '');
   const a = e.action;
+  /** With a fallback (tests written through the MCP server): the second way is used only when the first finds nothing, and reported. */
+  const orElse = (usual: string, action: string): string[] => {
+    const second = T?.fallback, first = L && 'code' in L ? L.code : null;
+    if (!second || !first) return [usual];
+    const other = second === 'position' ? null : mwLocator(second, ctx.pkg, 'screen');
+    if ((other && 'error' in other) || (!other && !p)) return [usual];
+    ctx.uses.add('fallback');
+    if (other && /\bid\(/.test(other.code)) ctx.usesId = true;
+    if (!other) ctx.uses.add('coordinateGuard');
+    const names = `${plainName(parts!)} was not found; used ${second === 'position' ? 'the recorded position' : plainName(second as LocatorParts)}`;
+    return [
+      `if (await vortexFallback(${first}, ${other ? other.code : 'null'}, ${n}, ${ts(names)}, ${Math.max(5000, ctx.wait)})) {`,
+      ...(other ? [`  await ${other.code}.${action};`] : ['  await assertCoordinateScreen(screen);', `  await screen.${action.replace('()', '')}(${p!.x}, ${p!.y});`]),
+      '} else {', ...usual.split('\n').map((l) => '  ' + l), '}',
+    ];
+  };
 
   switch (a.type) {
     case 'tap':
@@ -310,7 +326,7 @@ function nativeEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
       }
       if (T!.warnings.length) out.push(`// note: ${oneLine(T!.warnings[0])}`);
       if (both) {ctx.uses.add('tapOrAt');ctx.uses.add('coordinateGuard');}
-      out.push(S.act(kind, scr, parts!, e.title, { checkFirst: e.preCheck, fallback: both ? p : null, value: null, wait: ctx.wait }));
+      out.push(...orElse(S.act(kind, scr, parts!, e.title, { checkFirst: e.preCheck, fallback: both ? p : null, value: null, wait: ctx.wait }), { tap: 'tap()', longpress: 'longPress()', doubletap: 'doubleTap()' }[a.type]));
       break;
     }
     case 'type': {
@@ -321,7 +337,8 @@ function nativeEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
       if (!need()) break;
       if (e.input?.secretEnv) ctx.uses.add('secret');
       if (T!.warnings.length) out.push(`// note: ${oneLine(T!.warnings[0])}`);
-      out.push(S.act('fill', scr, parts!, e.title, { checkFirst: e.preCheck, fallback: null, value: scenarioValue(e) ?? S.value(e, scr, parts!, e.title), mask: Boolean(e.input?.secretEnv), wait: ctx.wait }));
+      const value = scenarioValue(e) ?? S.value(e, scr, parts!, e.title);
+      out.push(...orElse(S.act('fill', scr, parts!, e.title, { checkFirst: e.preCheck, fallback: null, value, mask: Boolean(e.input?.secretEnv), wait: ctx.wait }), `fill(${value}${e.input?.secretEnv ? ', { mask: true }' : ''})`));
       break;
     }
     case 'adb_command': {
@@ -590,6 +607,20 @@ function body(rec: Recording, ctx: Ctx, S: Style): string[] {
   return lines;
 }
 
+const plainName = (p: LocatorParts) => `${p.by} "${String(p.value ?? p.anchorText ?? '').split(':id/').pop()}"`;
+const FALLBACK_HELPER = [
+  '// The second way to find a control. It is used only when the first way finds nothing, and never silently:',
+  '// the result of the test names the step.',
+  'async function vortexFallback(first: Locator, second: Locator | null, step: number, what: string, waitMs: number): Promise<boolean> {',
+  '  if (await first.isVisible({ timeout: waitMs })) return false;',
+  '  if (second && (await second.count()) !== 1) return false; // the step then fails with the usual message',
+  '  const note = `Step ${step}: ${what}`;',
+  "  test.info().annotations.push({ type: 'vortex-fallback', description: note });",
+  '  console.log(`[vortex-fallback] ${note}`);',
+  '  return true;',
+  '}',
+];
+
 const TAP_OR_AT = [
   '// Fallback only if the locator is absent. A delivered tap error must propagate without another tap.',
   'async function tapOrAt(screen: Screen, target: Locator, x: number, y: number): Promise<void> {',
@@ -763,13 +794,14 @@ export function generateMobilewrightPlain(rec: Recording, o: MwOptions): { files
   const out: string[] = [...header(rec, 'Plain', o.size)];
   out.push(`import { ${b.some(line => /\bexpect\(/.test(line)) ? 'expect, ' : ''}test } from '@mobilewright/test';`);
   if (ctx.uses.has('visualTap')) out.push(...visualImports('./visual/replay'));
-  const mwTypes = [...(ctx.uses.has('tapOrAt') ? ['Locator'] : []), ...(ctx.uses.has('coordinateGuard') ? ['Screen'] : []), ...(ctx.uses.has('webLocator') ? ['MobileWebViewLocator', 'MobileWebViewPage'] : [])];
+  const mwTypes = [...(ctx.uses.has('tapOrAt') || ctx.uses.has('fallback') ? ['Locator'] : []), ...(ctx.uses.has('coordinateGuard') ? ['Screen'] : []), ...(ctx.uses.has('webLocator') ? ['MobileWebViewLocator', 'MobileWebViewPage'] : [])];
   if (mwTypes.length) out.push(`import type { ${mwTypes.join(', ')} } from 'mobilewright';`);
   out.push('', 'test.use({ autoAppLaunch: false });', '', `const bundleId = ${ts(pkg)};`, ...launchConst(rec));
   if (b.some(line => /\bid\(/.test(line))) out.push('const id = (name: string) => `${bundleId}:id/${name}`;');
   out.push('');
   if (ctx.uses.has('tapOrAt')) out.push(...TAP_OR_AT, '');
   if (ctx.uses.has('coordinateGuard')) out.push(...coordinateGuard(o.size), '');
+  if (ctx.uses.has('fallback')) out.push(...FALLBACK_HELPER, '');
   if (ctx.uses.has('secret')) out.push(...SECRET, '');
   if (ctx.uses.has('webLocator')) out.push(...WEB_LOCATOR, '');
   if (ctx.uses.has('adbCommand')) out.push(...ADB_HELPER, '');
@@ -997,12 +1029,14 @@ export function generateMobilewrightPom(rec: Recording, o: MwOptions): { files: 
   const imports = [`import { ${usesExpect ? 'expect, ' : ''}test } from '../fixtures';`, `import { bundleId${ctx.usesId ? ', id' : ''} } from '../pages/app';`];
   if (usesScreenGuard) imports.push(`import { assertCoordinateScreen } from '../pages/app';`);
   if (ctx.uses.has('visualTap')) imports.push(...visualImports('../visual/replay'));
+  if (ctx.uses.has('fallback')) imports.push(`import type { Locator } from 'mobilewright';`);
   for (const p of webPages) imports.push(`import { ${webClass(p)} } from '../pages/${webClass(p)}';`);
   const dataNames = [hasData ? 'data' : '', hasSecrets ? 'secrets' : ''].filter(Boolean);
   if (dataNames.length) imports.push(`import { ${dataNames.join(', ')} } from '../${dataFile}';`);
   const spec = [...header(rec, 'POM', o.size), ...imports, '', 'test.use({ autoAppLaunch: false });', '', ...(rec.app.launchValues ? [...launchConst(rec), ''] : [])];
   if(ctx.uses.has('adbCommand'))spec.push(...ADB_HELPER,'');
   if (ctx.uses.has('condition')) spec.push(...CONDITION_HELPER, '');
+  if (ctx.uses.has('fallback')) spec.push(...FALLBACK_HELPER, '');
   const fixtures = ['device', ...(usesScreen ? ['screen'] : []), ...used.map(pageVar)];
   if (rec.scenarios && ctx.uses.has('secret')) spec.push(...SECRET, '');
   spec.push(testDefinition(rec, fixtures.join(', '), b), '');

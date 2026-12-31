@@ -2,7 +2,7 @@
 
 Vortex has an MCP server. An AI program that you already use can then look at your phone, do one action at a time, ask you to record a flow, and write and run MobileWright tests. The AI program thinks; **Vortex itself calls no AI service** through this server.
 
-Phases 1 and 2 are here: the tools, and evidence about how a screen looks and behaves. Smart locators, strict test verification and memory of past bugs come later.
+Phases 1 to 3 are here: the tools, evidence about how a screen looks and behaves, and smart locators. Strict test verification and memory of past bugs come later.
 
 ## Before you start
 
@@ -65,12 +65,13 @@ The AI opens the Vortex window. Do the steps **on the phone picture in that wind
 | `list_devices`, `lock_device`, `release_device` | One AI session per phone. The lock ends when the AI program closes, or after 45 seconds without a sign of life |
 | `get_screen` | Picture, elements, current activity, and the web page inside the app when the app allows that |
 | `do_action` | Tap, type, scroll, back or open the app, with a picture before and after. It watches the screen until it stands still and reports blank or black screens, loading that does not end and content that jumps, with times |
+| `get_locators` | Every way to find one control again, best first, each with a confidence from 0 to 100, plus the fallback |
 | `check_screen` | Finds overlapping, cut-off, crooked and missing controls, empty images, and controls hidden by the keyboard. Marks them in the picture |
 | `compare_screens` | Compares two versions of a screen: native and WebView, or old and new build. Lists differences in texts, buttons, images and order |
 | `set_condition` | Offline, slow network, background, app closed, locked, dark mode or large font. "normal" brings the phone back |
 | `start_recording`, `stop_recording`, `get_recording` | Your flow as clean JSON steps |
 | `get_logs` | Crashes and errors of the app since the last action |
-| `generate_test` | Writes the test. Every added check says where its expected result comes from: story, business rules, you, or "unconfirmed" |
+| `generate_test` | Writes the test from a recording, or from steps that the AI writes. Every added check says where its expected result comes from: story, business rules, you, or "unconfirmed" |
 | `run_test`, `get_job` | Runs the test and returns the result |
 
 ## Evidence: what to know
@@ -80,6 +81,16 @@ The AI opens the Vortex window. Do the steps **on the phone picture in that wind
 - `compare_screens` keeps the first screen in `.vortex/agent/screens`, with private data hidden. When a web page gives no readable elements (usual in a release build), only the pictures are shown and it says so.
 - **The phone is always brought back**: with "normal", when the AI releases the phone or closes, when Vortex stops, and after a crash the next time Vortex sees the phone. The Vortex window shows what is changed, with a button to undo it.
 - Offline is refused when the phone is connected over Wi-Fi, because Vortex would lose it. Locking a phone with a PIN needs you beside it. Slow network on a real phone needs Android 13 or newer.
+
+## Locators
+
+- The order is: test id, accessibility label, visible text, relative position (its row, or the control next to it), and a point on the screen last. Values that look like data, such as an order number or a price, get less confidence.
+- The confidence is a rule of thumb from 0 to 100, not a measurement.
+- **A fallback is never silent.** `do_action` says `fallback_used`, a test run lists the steps, and Results shows "step(s) used the fallback locator". Correct the first locator then.
+- Checks have no fallback: a check on the wrong control would say "passed" for the wrong thing.
+- Two controls that match are never a match. Vortex stops instead of choosing one.
+- A release build often hides the web page inside the app. Then a **guarded tap on a point** is possible: Vortex first compares the size of the screen, the controls and the picture around the point with what the AI saw. If anything differs, it does not tap. The AI must say what will be true afterwards (`expect`), and the answer says whether it happened.
+- Tests that you save in the recorder window are written as before.
 
 ## What keeps you safe
 

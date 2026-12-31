@@ -117,6 +117,8 @@ export function riskOfSwipe(nodes: TreeNode[], x: number, y: number, direction: 
   return null;
 }
 
+const fallbackNames = (e: RecordedEvent) => { const f = e.target?.fallback; return !f || f === 'position' ? [] : [f.by === 'id' ? idWords(f.value ?? '') : f.value ?? '', f.inner?.value ?? '']; };
+
 /** Recorded steps that need approval before a test may repeat them. */
 export function riskySteps(events: RecordedEvent[]): { step: number; risk: Risk }[] {
   return events.flatMap((e) => {
@@ -125,7 +127,7 @@ export function riskySteps(events: RecordedEvent[]): { step: number; risk: Risk 
     if (type === 'deep_link') { const r = riskOfLink(e.action.url ?? ''); return r ? [{ step, risk: r }] : []; }
     if (!['tap', 'longpress', 'doubletap'].includes(type)) return [];
     const ev = e.target?.evidence, parts = e.target?.parts;
-    const names = [e.title, ev?.text, ev?.label, ev ? idWords(ev.identifier) : '', parts?.by === 'id' ? idWords(parts.value ?? '') : parts?.value, parts?.inner?.value, parts?.anchorText ? '' : null].filter((s): s is string => !!s);
+    const names = [e.title, ev?.text, ev?.label, ev ? idWords(ev.identifier) : '', parts?.by === 'id' ? idWords(parts.value ?? '') : parts?.value, parts?.inner?.value, ...fallbackNames(e), parts?.anchorText ? '' : null].filter((s): s is string => !!s);
     const risk = names.map(riskOfText).find((r) => r) ?? (SUBMIT.test(ev?.text || e.title) ? { kind: 'post' as const, because: 'Submit' } : null);
     if (risk) return [{ step, risk }];
     return e.target?.kind === 'coordinate' && !ev?.text && !ev?.label && !ev?.identifier ? [{ step, risk: { kind: 'unknown' as const, because: 'it taps a point without a name' } }] : [];

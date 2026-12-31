@@ -25,7 +25,7 @@ type Data = Record<string, unknown>;
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 
 /** Answers written by Vortex itself. Everything else can hold text from the app and is marked as data. */
-const OWN = new Set(['note', 'warning', 'action_done', 'needs_approval', 'approval_id', 'refused_by_person', 'approved_by_person', 'nothing_changed', 'finished', 'status', 'job_id', 'recording_id', 'crashed', 'not_responding', 'practice_mode', 'covered_note', 'still_changing', 'locked', 'released', 'window', 'vortex_window', 'unconfirmed_checks', 'checks', 'stands_still', 'still_after_ms', 'watched_ms', 'measured_every_ms', 'problem_count', 'difference_count', 'condition', 'effect', 'active', 'active_conditions', 'still_active', 'needs_person', 'kept', 'checked', 'keyboard']);
+const OWN = new Set(['note', 'warning', 'action_done', 'needs_approval', 'approval_id', 'refused_by_person', 'approved_by_person', 'nothing_changed', 'finished', 'status', 'job_id', 'recording_id', 'crashed', 'not_responding', 'practice_mode', 'covered_note', 'still_changing', 'locked', 'released', 'window', 'vortex_window', 'unconfirmed_checks', 'checks', 'stands_still', 'still_after_ms', 'watched_ms', 'measured_every_ms', 'problem_count', 'difference_count', 'condition', 'effect', 'active', 'active_conditions', 'still_active', 'needs_person', 'kept', 'checked', 'keyboard', 'fallback_note', 'expected_seen', 'written_by', 'steps_with_fallback']);
 
 /** Turns an answer into text and pictures, with everything that came from the app inside a marked block. */
 export function present(data: Data): Content[] {
@@ -58,6 +58,14 @@ export function present(data: Data): Content[] {
 }
 
 const LOCATOR = z.object({ by: z.enum(['id', 'label', 'text']), value: z.string() });
+const INSIDE = LOCATOR.optional().describe('For row: the control in the row. Without it, the row itself.');
+const FIND = z.object({
+  by: z.enum(['id', 'label', 'text', 'row']), value: z.string().optional().describe('For id, label and text.'), position: z.number().int().min(0).optional().describe('0 for the first of several. Weak.'),
+  row_id: z.string().optional().describe('For row: the id that all rows share.'), row_text: z.string().optional().describe('For row: a text that only this row has.'), inside: INSIDE,
+});
+const FIND_NOW = FIND.extend({
+  by: z.enum(['id', 'label', 'text', 'row', 'near']), side: z.enum(['right_of', 'left_of', 'below', 'above']).optional().describe('For near.'), anchor: LOCATOR.optional().describe('For near: the control next to it.'), type: z.string().optional().describe('For near: type of the control, for example android.widget.EditText.'),
+});
 
 export function buildServer(bridgeFor: (client: () => string) => Bridge): McpServer {
   const server = new McpServer({ name: 'vortex', version: VERSION }, { instructions: INSTRUCTIONS });
@@ -87,8 +95,11 @@ export function buildServer(bridgeFor: (client: () => string) => Bridge): McpSer
   tool('do_action', 'action', 'Do one action', 'Taps, types, scrolls, goes back or opens the app, and returns the screen before and after with what appeared and disappeared. It watches the screen until it stands still and reports "screen_problems": blank or black screens, loading that does not end, and content that jumps, with times. Risky actions wait for the person. If the screen changed since you looked, nothing is done and you must look again.', z.object({
     action: z.enum(['tap', 'type', 'scroll', 'back', 'open_app']),
     element: z.string().optional().describe('Element of the last screen, for example e12. Preferred over x and y. For tap, type and scroll.'),
-    x: z.number().optional().describe('Only when there is no element: point in the last picture.'),
+    locator: FIND_NOW.optional().describe('Instead of element, for tap and type: finds the control on the screen as it is now.'),
+    fallbacks: z.array(FIND_NOW).max(5).optional().describe('With locator: used in this order when it does not find exactly one control. The answer says so in fallback_used.'),
+    x: z.number().optional().describe('Last choice, when there is no element (for example a web page that cannot be read): point in the last picture. Needs expect.'),
     y: z.number().optional(),
+    expect: z.object({ text: z.string().optional().describe('Must be on the screen afterwards.'), gone: z.string().optional().describe('Must not be there any more.'), picture_changes: z.literal(true).optional().describe('Only when no text can be read.') }).optional().describe('What must be true after the action. The answer says expected_seen. Needed for x and y.'),
     text: z.string().optional().describe('Text to type. It replaces what is in the field.'),
     secret_name: z.string().optional().describe('Types the value of a VORTEX_SECRET_... variable, for passwords. You never see the value.'),
     direction: z.enum(['down', 'up', 'left', 'right']).optional().describe('For scroll: where to go in the content. Default down.'),
@@ -97,6 +108,9 @@ export function buildServer(bridgeFor: (client: () => string) => Bridge): McpSer
     why: z.string().max(300).optional().describe('One short sentence. Shown to the person when approval is needed.'),
     approval_id: z.string().optional().describe('From an earlier answer with needs_approval, after the person allowed it.'),
   }), { ...acts, destructiveHint: true });
+  tool('get_locators', 'locators', 'Find the best locator', 'For one control: every way to find it again, best first (test id, label, text, relative position), each with a confidence from 0 to 100, plus the fallback. Use it before you write a test.', z.object({
+    element: z.string().optional().describe('Element of the last screen, for example e12.'), locator: FIND_NOW.optional().describe('Instead of element.'), fallbacks: z.array(FIND_NOW).max(5).optional(),
+  }), looks);
   tool('check_screen', 'check', 'Check how the screen looks', 'Finds overlapping, cut-off, crooked, missing and hidden controls and empty images on the open screen, and frames them in the picture. For controls under the keyboard, tap a text field first. Fixed rules: "maybe" needs your look at the picture.', z.object({
     expected: z.array(z.object({ by: z.enum(['id', 'label', 'text']), value: z.string() })).max(50).optional().describe('What must be on this screen, from the story, the business rules or the person. Not from the app.'),
   }), looks);
@@ -119,8 +133,13 @@ export function buildServer(bridgeFor: (client: () => string) => Bridge): McpSer
     recording_id: z.string().optional().describe('Default: the newest recording.'),
     test: z.string().optional().describe('A saved test, as module/name.'),
   }), looks);
-  tool('generate_test', 'generate', 'Write the test', 'Writes a MobileWright test from a recording. Add checks for what must be true, and say where each expected result comes from. An existing test is not replaced unless you ask for it.', z.object({
+  tool('generate_test', 'generate', 'Write the test', 'Writes a MobileWright test from a recording, or from steps that you write yourself, for example a variation of a recorded flow. Prefer what a person recorded. Every tap and text gets a fallback locator when there is one; the test reports it when it is used. Add checks for what must be true, and say where each expected result comes from. An existing test is not replaced unless you ask for it.', z.object({
     recording_id: z.string().optional().describe('Default: the newest recording.'),
+    steps: z.array(z.object({
+      do: z.enum(['tap', 'long_press', 'type', 'clear', 'scroll_to', 'scroll', 'back', 'enter', 'wait_for', 'wait_until_gone', 'open_link', 'picture']),
+      element: FIND.optional(), fallback: FIND.optional(), text: z.string().optional(), secret_name: z.string().optional().describe('For passwords: a VORTEX_SECRET_... variable.'),
+      direction: z.enum(['down', 'up']).optional(), url: z.string().optional().describe('For open_link: a link of the app.'), only_if_shown: z.boolean().optional().describe('For a popup that does not always come.'),
+    })).max(200).optional().describe('Instead of recording_id. The app starts fresh before the first step. Needs name. Controls with an id must have been on your screen before.'),
     name: z.string().max(100).optional(), module: z.string().max(60).optional().describe('Folder for the test, for example login.'),
     style: z.enum(['plain', 'pom', 'both']).optional().describe('One file, page objects, or both. Default plain.'),
     checks: z.array(z.object({

@@ -156,7 +156,7 @@ test('risky steps of a saved test are listed', () => {
   assert.deepEqual(riskySteps(rec.events).map((r) => [r.step, r.risk.kind]), [[2, 'delete'], [3, 'command'], [4, 'call'], [5, 'unknown']]);
 });
 
-const seenOf = (nodes: TreeNode[]): SeenScreen => ({ id: 's', scale: 1, size: { width: 1000, height: 2000 }, layout: nodes.map((n) => `${n.type}|${n.identifier}|${n.rect.x},${n.rect.y},${n.rect.h}`).join('\n'), nodes, refs: new Map(nodes.map((n) => [`e${n.id + 1}`, { node: n, parts: n.text ? { by: 'text' as const, value: n.text } : null }])) });
+const seenOf = (nodes: TreeNode[], more: Partial<SeenScreen> = {}): SeenScreen => ({ grey: { data: new Float32Array(240 * 480), width: 240, height: 480 }, id: 's', scale: 1, size: { width: 1000, height: 2000 }, layout: nodes.map((n) => `${n.type}|${n.identifier}|${n.rect.x},${n.rect.y},${n.rect.h}`).join('\n'), nodes, refs: new Map(nodes.map((n) => [`e${n.id + 1}`, { node: n, parts: n.text ? { by: 'text' as const, value: n.text } : null }])), ...more });
 
 test('an element is found again only when it is certain', () => {
   const old = seenOf(screen({ text: 'Edit', at: [0, 0, 100, 50] }, { text: 'Carbon', at: [0, 100, 100, 50] }));
@@ -164,8 +164,14 @@ test('an element is found again only when it is certain', () => {
   assert.throws(() => findAgain(old, 'e2', screen({ text: 'Carbon', at: [0, 300, 100, 50] }, { text: 'Carbon', at: [0, 500, 100, 50] })), { code: 'SCREEN_CHANGED' });
   assert.throws(() => findAgain(old, 'e2', screen({ text: 'Steel', at: [0, 100, 100, 50] })), { code: 'SCREEN_CHANGED' });
   assert.throws(() => findAgain(old, 'e9', old.nodes), { code: 'NO_ELEMENT' });
-  samePlace(old, old.nodes, 10, 10);
-  assert.throws(() => samePlace(old, screen({ text: 'Edit', at: [0, 0, 100, 50] }), 10, 10), { code: 'SCREEN_CHANGED' });
+  samePlace(old, seenOf(old.nodes), 10, 10);
+  assert.throws(() => samePlace(old, seenOf(screen({ text: 'Edit', at: [0, 0, 100, 50] })), 10, 10), { code: 'SCREEN_CHANGED' });
+  // A point is guarded: another size, or another picture there, and nothing is tapped.
+  assert.throws(() => samePlace(old, seenOf(old.nodes, { size: { width: 2000, height: 1000 } }), 10, 10), /size of the screen changed from 1000x2000 to 2000x1000/);
+  const other = seenOf(old.nodes);
+  for (let y = 200; y < 280; y++) other.grey.data.fill(200, y * 240, y * 240 + 240);
+  assert.throws(() => samePlace(old, other, 500, 1000), /picture around this point/);
+  samePlace(old, other, 10, 10);
 });
 
 test('one session per phone, and a silent session loses it', () => {
