@@ -88,6 +88,8 @@ function linuxInspector(exec: Exec): ProcessInspector {
       try {
         stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
         cmd = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
+        // Right after the start it can be empty for a moment. Noted like that, the process would never be recognised again.
+        for (let i = 0; !cmd && i < 5; i++) { await new Promise((r) => setTimeout(r, 10)); cmd = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8'); }
       } catch {
         return null;
       }

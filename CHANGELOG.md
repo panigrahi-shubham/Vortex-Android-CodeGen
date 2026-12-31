@@ -8,10 +8,11 @@
 - **MCP server (phase 4, strict verification)**: `verify_test` answers VERIFIED only after three passes from a clean start, a failure with a wrong expected value, a real check and pictures. Otherwise FLAKY, WEAK CHECK, POSSIBLE APP BUG or COULD NOT RUN, with the reason. Tests written through the MCP server take a picture of the result.
 - **MCP server (phase 5, memory)**: business rules, past bugs, flaky tests and a map of the screens in files next to the tests. Rules and bugs get in only when the person allows the exact words. `suggest_cases` lists the elements, inputs and states that no test covers, and similar past bugs. A check that names "business rules" must name a rule that exists.
 - From the first run on a real phone (moto g32): offline works on phones with two SIM slots, and falls back to flight mode and says so; mobile data that was off stays off; an incoming SMS is no longer taken for sending one. A tap on a control behind the open keyboard is refused, because it would press a key; the keys are no longer read as cut-off letters.
-- **MCP server (phase 6)**: tested setup steps for Claude Code, Codex and Gemini CLI in the README, and a [benchmark](docs/BENCHMARK_STOCKPILOT.md) with 20 planted bugs in the StockPilot demo app.
+- **MCP server (phase 6)**: tested setup steps for Claude Code, Codex and Gemini CLI in the README, and a [benchmark](docs/BENCHMARK_STOCKPILOT.md) with 20 planted bugs in the StockPilot demo app. The last of six runs found all 20 without a false alarm; Vortex was corrected with the same bugs in between, so read the limits on that page.
 - **Safety:** a tap or typing on a harmless control that lies under another button, such as "Buy now" in a bar at the bottom, now asks the person first.
 - Content that jumps after `do_action` has finished watching, such as a late notice, is reported at the next look.
 - `do_action` says when a window of another app, such as Google's question to save a password, lies over your app.
+- Fix a rare fault on Linux: Vortex could leave its own Mobilecli helper running, and then did not end.
 - Reading the screen waits for up to a second when Android shows no controls for a moment, for example while a dialog opens. Before, it failed at once.
 - Fix dialogs and sheets of React Native apps: Vortex showed no controls while one was open, in the recorder and in the MCP server.
 - `check_screen` no longer reports drawers, swipe buttons, number badges and headings, and `do_action` waits for the first picture of an app that starts slowly.
