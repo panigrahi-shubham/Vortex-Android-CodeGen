@@ -231,6 +231,7 @@ export function createAgent(d: AgentDeps) {
       ...(l.otherApp || !l.nodes.length ? {} : { screen_name: screenName(l.nodes, l.masked, l.activity, l.seen.size) }),
       picture: picture ? l.picture : null,
       ...(l.otherApp ? { other_app: l.otherApp, note: `Another app (${l.otherApp}) is in front. Vortex shows only the app under test. Use do_action "back" or "open_app" to return.` } : {}),
+      ...(l.over ? { window_in_front: l.over, note: `A window of ${l.over} lies over the app, for example a question of Google to save a password. Vortex does not read or touch it. Close it with do_action "back", then look again.` } : {}),
       elements: l.elements,
       ...(l.more ? { more_elements: l.more } : {}),
       ...(l.hidden ? { hidden_private_areas: l.hidden } : {}),
@@ -372,6 +373,7 @@ export function createAgent(d: AgentDeps) {
     if (kind === 'back') return { what: 'Press Back', key: 'back', risk: null, run: (p) => p.key('BACK') };
     if (kind === 'open_app') return { what: `Open ${app}`, key: 'open', risk: null, run: (p) => p.launchApp(app) };
     if (now.otherApp) throw new AgentError('OTHER_APP', `Another app (${now.otherApp}) is in front. Use "back" or "open_app" to return to the app under test.`);
+    if (now.over) throw new AgentError('WINDOW_IN_FRONT', `A window of ${now.over} lies over the app. Nothing was done. Close it with do_action "back", then look again.`);
     if (kind === 'scroll') {
       const dirs = { down: [0, -1], up: [0, 1], right: [-1, 0], left: [1, 0] } as const;
       const direction = String(body.direction ?? 'down') as keyof typeof dirs;
@@ -450,7 +452,7 @@ export function createAgent(d: AgentDeps) {
           seen = await watch(phone, { before: before.tree, maxMs: longest ?? WATCH_MS, loadingMs: longest ?? LOADING_MS });
           after = await take(phone, app, pictures !== 'none', 2000, { tree: seen.trees.at(-1)?.nodes });
           // The expected result can come a little later than the still screen.
-          for (const until = t0 + actionMs + (longest ?? WATCH_MS); expect && !isMet(expect, before, after) && Date.now() < until;) { await new Promise((r) => setTimeout(r, 300)); after = await take(phone, app, pictures !== 'none', 1000); }
+          for (const until = t0 + actionMs + (longest ?? WATCH_MS); expect && !after.over && !isMet(expect, before, after) && Date.now() < until;) { await new Promise((r) => setTimeout(r, 300)); after = await take(phone, app, pictures !== 'none', 1000); }
         } catch (e) {
           s.screen = null;
           return { ...done, warning: `The action was done, but the screen could not be read after it (${mask(redact((e as Error).message)).slice(0, 200)}). Do not repeat the action. Call get_screen.` };

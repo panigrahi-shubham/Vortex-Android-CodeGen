@@ -135,7 +135,11 @@ test('raw captures for the rules', { skip: skip || (evidence ? false : 'only wit
   await step('password', { action: 'type', locator: { by: 'id', value: 'login-password-input' }, text: 'Pilot@123' });
   await step('close-keyboard', { action: 'back' });
   const signedIn = await step('sign-in', { action: 'tap', locator: { by: 'id', value: 'login-submit-button' }, wait_seconds: 15, expect: { text: 'autofill' } });
-  assert.equal(signedIn.own.expected_seen, true, signedIn.text); // says what is on the screen instead of the code
+  if (signedIn.data.after.window_in_front) {
+    // Google asks to save the password, on phones and emulators with Google Play. The code waits behind it.
+    await step('google-window', { action: 'back' });
+    ref(keep('code', await ai.call('get_screen')), 'otp-sms-banner');
+  } else assert.equal(signedIn.own.expected_seen, true, signedIn.text); // says what is on the screen instead of the code
   await step('fill-code', { action: 'tap', locator: { by: 'id', value: 'otp-sms-banner' } });
   await step('close-number-keys', { action: 'back' });
   await step('verify', { action: 'tap', locator: { by: 'id', value: 'otp-verify-button' }, wait_seconds: 15 });

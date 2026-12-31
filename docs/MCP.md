@@ -60,6 +60,8 @@ To practise without a phone, add `--mock` at the end of the command. Results of 
 
 The commands follow the documentation of each program on that day. The tools themselves are tested on an Android 14 emulator and partly on a Moto G32. **Not tested yet:** the three commands on Windows, and a full conversation with an AI, because the test computer has no accounts for these programs.
 
+**A window of Google over the app:** on phones and emulators with Google Play, Google may ask to save the password after a sign-in. Vortex then says `window_in_front` and touches nothing but "back". In your own tests, sign in once by hand and choose "Never" or "Not now", or turn off the password service of the test phone in Android's settings.
+
 ## Try it
 
 > Use Vortex. Lock my phone for the app com.stockpilot.b2b. I will show you the login. Record it, then write a test. The story says: after login, the seller sees "My Products".

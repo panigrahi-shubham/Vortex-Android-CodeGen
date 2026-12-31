@@ -5,7 +5,7 @@ import { isEditableControl } from '../../public/input-controls.js';
 import { annotate } from '../locators.js';
 import type { LocatorParts } from '../model/recording.ts';
 import { resolveParts } from '../model/resolve.ts';
-import { screenNodes, type TreeNode } from '../tree.js';
+import { detectPackage, screenNodes, type TreeNode } from '../tree.js';
 import { shrink } from './frames.ts';
 import { decodePng, encodePng, gray, resize, type Image } from '../visual/png.ts';
 import { maskId, maskNodes, paintOver, privateBoxes, unreadableAreas, withoutIcons, type Box, type MaskedNode } from './privacy.ts';
@@ -44,6 +44,8 @@ export interface Look {
   settleMs: number;
   /** Package in front when it is not the app under test. */
   otherApp: string | null;
+  /** Package of a window that lies over the app, such as Google's question to save a password. */
+  over: string | null;
   /** For checks inside this process. `full` (only with the option "full") is not masked and never leaves it; `safe` is. */
   full: Image;
   safe: Image | null;
@@ -148,9 +150,15 @@ export async function look(phone: Phone, o: LookOptions): Promise<Look> {
     seen: { id: randomUUID().slice(0, 8), scale, size, layout: layout(nodes), nodes, refs, grey },
     serial: phone.serial, tree: after,
     full, safe: picture ? img : null, nodes, masked,
-    activity, picture, elements, more, hidden, covered, settled, settleMs, otherApp,
+    activity, picture, elements, more, hidden, covered, settled, settleMs, otherApp, over: otherApp || nodes.length ? null : coveringWindow(after),
     texts: [...new Set(masked.map((m) => (m.text || m.label).trim()).filter(Boolean))],
   };
+}
+
+/** The app is in front, but none of its controls can be read: which other window is there? */
+export function coveringWindow(raw: TreeNode[]): string | null {
+  const found = detectPackage(raw.filter((n) => !/inputmethod|keyboard/i.test(n.identifier)));
+  return found && /^[\w.]{3,100}$/.test(found) ? found : null;
 }
 
 const CHANGED = 'The screen has changed since you last looked. Call get_screen again and choose from the new screen.';

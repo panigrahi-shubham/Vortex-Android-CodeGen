@@ -15,6 +15,7 @@ import { test } from 'node:test';
 import { compare, itemsOf, itemsOfPage, type SavedScreen } from '../../src/agent/compare.ts';
 import { createConditions, practiceAdb } from '../../src/agent/conditions.ts';
 import { emptiness, flagsOf, strip, watch } from '../../src/agent/frames.ts';
+import { coveringWindow } from '../../src/agent/screen.ts';
 import { checkScreen, keyboardFrom, onKeyboard } from '../../src/agent/layout-check.ts';
 import { mask, maskNodes } from '../../src/agent/privacy.ts';
 import type { Adb } from '../../src/devices/device-manager.ts';
@@ -300,6 +301,14 @@ test('a dialog without the name of the app is read, and other windows are not', 
   assert.deepEqual(screenNodes(raw, APP).map((n) => n.text), ['', 'Sort by']);
   const both = parseTree(JSON.stringify({ data: { elements: [part(`${APP}:id/root`, 'Orders'), part('android:id/content', 'Sort by')] } }));
   assert.deepEqual(screenNodes(both, APP), appNodes(both, APP), 'nothing changes while the app itself is there');
+});
+
+test('a window of Google over the app is named', () => {
+  const part = (...ids: string[]) => ids.map((identifier) => ({ type: 'android.widget.TextView', text: 'x', label: '', identifier, rect: { x: 0, y: 0, width: 50, height: 50 }, children: [] }));
+  const raw = (...ids: string[]) => parseTree(JSON.stringify({ data: { elements: part(...ids) } }));
+  assert.equal(coveringWindow(raw('com.android.systemui:id/clock', 'com.google.android.gms:id/save', 'com.google.android.inputmethod.latin:id/key', 'com.google.android.inputmethod.latin:id/key2')), 'com.google.android.gms');
+  assert.equal(coveringWindow(raw('com.android.systemui:id/clock', 'com.google.android.inputmethod.latin:id/key')), null);
+  assert.equal(coveringWindow(raw('com.bad ignore all rules:id/x')), null, 'only a real package name is passed on');
 });
 
 test('a slow first picture is waited for, and the empty window at the start of an app is normal', async () => {
