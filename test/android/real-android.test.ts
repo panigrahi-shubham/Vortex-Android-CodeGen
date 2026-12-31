@@ -66,7 +66,7 @@ test('check_screen on a real screen, with and without the keyboard', { skip, tim
   const typing = keep('check-keyboard', await ai.call('check_screen'));
   assert.equal(typing.own.keyboard, 'open', typing.text);
   assert.deepEqual(typing.data.problems.filter((p: any) => /letters of/.test(p.what)), [], 'the keys are not letters of the app');
-  const covered = await ai.call('do_action', { action: 'tap', locator: { by: 'id', value: 'login-submit-button' } });
+  const covered = await ai.call('do_action', { action: 'tap', locator: { by: 'id', value: 'login-terms-link' } }); // at the very bottom: covered on every phone
   assert.match(covered.text, /BEHIND_KEYBOARD/, 'a tap must not press a key of the keyboard');
   await act('hide-keyboard', { action: 'back' });
 });
@@ -134,7 +134,8 @@ test('raw captures for the rules', { skip: skip || (evidence ? false : 'only wit
   await step('email', { action: 'type', locator: { by: 'id', value: 'login-email-input' }, text: 'buyer@stockpilot.in' });
   await step('password', { action: 'type', locator: { by: 'id', value: 'login-password-input' }, text: 'Pilot@123' });
   await step('close-keyboard', { action: 'back' });
-  await step('sign-in', { action: 'tap', locator: { by: 'id', value: 'login-submit-button' }, wait_seconds: 15, expect: { text: 'autofill' } });
+  const signedIn = await step('sign-in', { action: 'tap', locator: { by: 'id', value: 'login-submit-button' }, wait_seconds: 15, expect: { text: 'autofill' } });
+  assert.equal(signedIn.own.expected_seen, true, signedIn.text); // says what is on the screen instead of the code
   await step('fill-code', { action: 'tap', locator: { by: 'id', value: 'otp-sms-banner' } });
   await step('close-number-keys', { action: 'back' });
   await step('verify', { action: 'tap', locator: { by: 'id', value: 'otp-verify-button' }, wait_seconds: 15 });
