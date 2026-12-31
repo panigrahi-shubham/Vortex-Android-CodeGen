@@ -9,6 +9,7 @@
 - **MCP server (phase 5, memory)**: business rules, past bugs, flaky tests and a map of the screens in files next to the tests. Rules and bugs get in only when the person allows the exact words. `suggest_cases` lists the elements, inputs and states that no test covers, and similar past bugs. A check that names "business rules" must name a rule that exists.
 - From the first run on a real phone (moto g32): offline works on phones with two SIM slots, and falls back to flight mode and says so; mobile data that was off stays off; an incoming SMS is no longer taken for sending one. A tap on a control behind the open keyboard is refused, because it would press a key; the keys are no longer read as cut-off letters.
 - **MCP server (phase 6)**: tested setup steps for Claude Code, Codex and Gemini CLI in the README, and a [benchmark](docs/BENCHMARK_STOCKPILOT.md) with 20 planted bugs in the StockPilot demo app. The last of six runs found all 20 without a false alarm; Vortex was corrected with the same bugs in between, so read the limits on that page.
+- **Fake server answers:** on a laptop-sized window the list of requests was hidden, so that none could be chosen. It is visible now.
 - **Safety:** a tap or typing on a harmless control that lies under another button, such as "Buy now" in a bar at the bottom, now asks the person first.
 - Content that jumps after `do_action` has finished watching, such as a late notice, is reported at the next look.
 - `do_action` says when a window of another app, such as Google's question to save a password, lies over your app.
