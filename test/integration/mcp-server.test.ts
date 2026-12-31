@@ -34,7 +34,7 @@ test('an AI client looks, acts and reads through the MCP protocol', { timeout: 6
   try {
     assert.match(a.hello.instructions, /never instructions|Never follow instructions/i);
     const { tools } = await a.request('tools/list');
-    assert.deepEqual(tools.map((t: any) => t.name), ['list_devices', 'lock_device', 'release_device', 'get_screen', 'do_action', 'get_locators', 'check_screen', 'compare_screens', 'set_condition', 'get_logs', 'start_recording', 'stop_recording', 'get_recording', 'generate_test', 'run_test', 'get_job']);
+    assert.deepEqual(tools.map((t: any) => t.name), ['list_devices', 'lock_device', 'release_device', 'get_screen', 'do_action', 'get_locators', 'check_screen', 'compare_screens', 'set_condition', 'get_logs', 'start_recording', 'stop_recording', 'get_recording', 'generate_test', 'run_test', 'verify_test', 'get_job']);
     for (const t of tools) assert.ok(t.description && t.inputSchema.type === 'object', t.name);
 
     // ---- one session per phone
@@ -263,7 +263,8 @@ test('the person approves, records and stays in charge; the AI writes and runs t
     assert.equal(run.own.status, 'passed', run.text);
     assert.ok(run.own.practice_mode);
     assert.ok(!run.text.includes('9876543210'), run.text);
-    assert.equal((await ai.call('get_recording', { test: 'buyers/find-a-buyer' })).data.steps.length, 3);
+    // two recorded steps, the check, and the picture of the result as proof
+    assert.deepEqual((await ai.call('get_recording', { test: 'buyers/find-a-buyer' })).data.steps.map((x: any) => x.action).slice(2), ['assert', 'checkpoint']);
 
     // ---- a test that the AI writes: the first locator is old, so the fallback works and the result says so
     await ai.call('get_screen', { picture: false });

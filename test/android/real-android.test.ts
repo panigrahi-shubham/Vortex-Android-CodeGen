@@ -62,7 +62,7 @@ test('check_screen on a real screen, with and without the keyboard', { skip, tim
   assert.equal(plain.own.keyboard, 'closed', plain.text);
   assert.equal(plain.data.problems.filter((p: any) => p.problem === 'missing').length, 1);
   const seen = await ai.call('get_screen', { picture: false });
-  await act('type', { action: 'type', element: ref(seen, 'login-email-input'), text: 'priya@freshmart.in' });
+  await act('type', { action: 'type', element: ref(seen, 'id=login-email-input '), text: 'priya@freshmart.in' });
   const typing = keep('check-keyboard', await ai.call('check_screen'));
   assert.equal(typing.own.keyboard, 'open', typing.text);
   await act('hide-keyboard', { action: 'back' });
@@ -114,6 +114,17 @@ test('raw captures for the rules', { skip: skip || (evidence ? false : 'only wit
   const { createRealDevice } = await import('../../src/device.js') as any;
   const { createRequire } = await import('node:module');
   const phone = await createRealDevice({ serial, mobilecli: createRequire(path.join(process.cwd(), 'package.json')).resolve('mobilecli') });
+  // Signed in, so that every screen opens. The accounts and the password are shown in the demo app itself.
+  ai ??= await startMcp(['--no-start', '--port', new URL(srv.base).port], {}, 'Real Android check');
+  await ai.call('lock_device', { serial, app: APP });
+  await ai.call('do_action', { action: 'open_app' });
+  const step = async (name: string, input: object) => act(name, { pictures: 'after', ...input });
+  await step('email', { action: 'type', locator: { by: 'id', value: 'login-email-input' }, text: 'buyer@stockpilot.in' });
+  await step('password', { action: 'type', locator: { by: 'id', value: 'login-password-input' }, text: 'Pilot@123' });
+  await step('sign-in', { action: 'tap', locator: { by: 'id', value: 'login-submit-button' }, wait_seconds: 15, expect: { text: 'autofill' } });
+  await step('fill-code', { action: 'tap', locator: { by: 'id', value: 'otp-sms-banner' } });
+  await step('verify', { action: 'tap', locator: { by: 'id', value: 'otp-verify-button' }, wait_seconds: 15 });
+  await ai.call('release_device');
   const dir = path.join(evidence!, 'raw');
   fs.mkdirSync(dir, { recursive: true });
   for (const link of ['login', 'home', 'catalog', 'cart', 'checkout', 'orders', 'compare', 'messages', 'notifications', 'qa-lab', 'seller', 'seller/leads', 'seller/product-form', 'settings', 'reports', 'help', 'market', 'browser', 'kyc', 'quick-list']) {

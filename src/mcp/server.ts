@@ -25,7 +25,7 @@ type Data = Record<string, unknown>;
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 
 /** Answers written by Vortex itself. Everything else can hold text from the app and is marked as data. */
-const OWN = new Set(['note', 'warning', 'action_done', 'needs_approval', 'approval_id', 'refused_by_person', 'approved_by_person', 'nothing_changed', 'finished', 'status', 'job_id', 'recording_id', 'crashed', 'not_responding', 'practice_mode', 'covered_note', 'still_changing', 'locked', 'released', 'window', 'vortex_window', 'unconfirmed_checks', 'checks', 'stands_still', 'still_after_ms', 'watched_ms', 'measured_every_ms', 'problem_count', 'difference_count', 'condition', 'effect', 'active', 'active_conditions', 'still_active', 'needs_person', 'kept', 'checked', 'keyboard', 'fallback_note', 'expected_seen', 'written_by', 'steps_with_fallback']);
+const OWN = new Set(['note', 'warning', 'action_done', 'needs_approval', 'approval_id', 'refused_by_person', 'approved_by_person', 'nothing_changed', 'finished', 'status', 'job_id', 'recording_id', 'crashed', 'not_responding', 'practice_mode', 'covered_note', 'still_changing', 'locked', 'released', 'window', 'vortex_window', 'unconfirmed_checks', 'checks', 'stands_still', 'still_after_ms', 'watched_ms', 'measured_every_ms', 'problem_count', 'difference_count', 'condition', 'effect', 'active', 'active_conditions', 'still_active', 'needs_person', 'kept', 'checked', 'keyboard', 'fallback_note', 'expected_seen', 'written_by', 'steps_with_fallback', 'verdict', 'verified', 'clean_start', 'bug_note', 'now']);
 
 /** Turns an answer into text and pictures, with everything that came from the app inside a marked block. */
 export function present(data: Data): Content[] {
@@ -145,7 +145,7 @@ export function buildServer(bridgeFor: (client: () => string) => Bridge): McpSer
     checks: z.array(z.object({
       after_step: z.number().int().min(0).optional().describe('Step number after which to check. Default: the end.'),
       kind: z.enum(['visible', 'hidden', 'enabled', 'disabled', 'text', 'contains', 'checked', 'unchecked', 'count']),
-      element: LOCATOR, expected: z.union([z.string(), z.number()]).optional().describe('For text, contains and count.'),
+      element: FIND, expected: z.union([z.string(), z.number()]).optional().describe('For text, contains and count.'),
       expected_from: z.enum(['story', 'business_rules', 'person', 'unconfirmed']).describe('Where the expected result comes from. Use "unconfirmed" when you only saw it in the app.'),
       note: z.string().max(300).optional().describe('The sentence or rule it comes from.'),
     })).max(50).optional(),
@@ -157,7 +157,12 @@ export function buildServer(bridgeFor: (client: () => string) => Bridge): McpSer
     wait_seconds: z.number().min(0).max(45).optional().describe('Default 25.'),
     approval_id: z.string().optional(),
   }), { ...acts, destructiveHint: true });
-  tool('get_job', 'job', 'Get the result of a run', 'Waits for a test run and returns its result.', z.object({
+  tool('verify_test', 'verify', 'Verify a test strictly', 'Proves with fixed rules that a test is worth something. VERIFIED only when it passes 3 times in a row from a clean start, fails when its main expected value is changed on purpose, checks a real result and has pictures as proof. Otherwise: FLAKY, WEAK CHECK, POSSIBLE APP BUG or COULD NOT RUN, with the reason. Takes a few minutes: it returns a job_id for get_job. Say that a test works only after VERIFIED.', z.object({
+    test: z.string().describe('module/name'), style: z.enum(['plain', 'pom']).optional(),
+    start: z.enum(['clear_data', 'restart']).optional().describe('Default clear_data: the data of the app is deleted before every run, and the person must allow it. The test must then begin with the first start of the app, with sign-in. "restart" keeps the data; use it when the person wants that.'),
+    wait_seconds: z.number().min(0).max(45).optional(), approval_id: z.string().optional(),
+  }), { ...acts, destructiveHint: true });
+  tool('get_job', 'job', 'Get the result of a run', 'Waits for a test run or a verification and returns its result.', z.object({
     job_id: z.string(), wait_seconds: z.number().min(0).max(45).optional().describe('Default 25.'),
   }), looks);
   return server;

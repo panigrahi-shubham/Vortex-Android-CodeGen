@@ -230,3 +230,14 @@ test('the sample screens keep their meaning', () => {
   const items = itemsOf(nodes, maskNodes(nodes), { width: 1080, height: 2400 });
   assert.ok(items.some((i) => i.kind === 'button' && i.text === 'Delete') && items.some((i) => i.kind === 'field'));
 });
+
+test('icon characters are not text, and a box that is too narrow for its text is found', () => {
+  const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
+  const nodes = parseTree(JSON.stringify({ data: { elements: [{ type: 'android.widget.FrameLayout', rect: at(0, 0, 1080, 1920), children: [
+    { type: 'android.widget.TextView', text: '\u{F0000}\uE12A', rect: at(10, 10, 50, 50) },
+    { type: 'android.widget.TextView', text: 'Forgot password?', rect: at(985, 1185, 52, 43) },
+    { type: 'android.widget.TextView', text: 'Remember me', rect: at(180, 1180, 240, 50) }] }] } }));
+  assert.deepEqual(maskNodes(nodes).map((m) => m.text), ['', '', 'Forgot password?', 'Remember me']);
+  const found = checkScreen({ nodes, img: { width: 1080, height: 1920, data: new Uint8Array(1080 * 1920 * 4).fill(255) }, keyboard: null, name: (n) => n.text });
+  assert.deepEqual(found.map((p) => [p.kind, p.nodes[0].text]), [['cut_off', 'Forgot password?']]);
+});

@@ -147,13 +147,13 @@ export async function createVortex(o: VortexOptions) {
   }
   const retryNext = new Map<string, string>();
   type Engine = 'mobilewright';
-  async function startTracked(engine: Engine, args: { testsDir: string; files?: string[]; file?: string; serial: string | null; appPackage: string; timeoutMs: number; reportDir?: string; label?: string; allowAutomationSwitch?: boolean }, retries: number, attempt = 1, previous: string | null = null): Promise<{ id: string }> {
+  async function startTracked(engine: Engine, args: { testsDir: string; files?: string[]; file?: string; serial: string | null; appPackage: string; timeoutMs: number; reportDir?: string; label?: string; record?: boolean; allowAutomationSwitch?: boolean }, retries: number, attempt = 1, previous: string | null = null): Promise<{ id: string }> {
     const label = args.label && attempt > 1 ? `${args.label} (retry ${attempt - 1})` : args.label;
     const mwDevice = args.serial && !o.mock ? await devices.details(args.serial).catch(() => null) : null;
     const started = await mwRunner.start({ testsDir: args.testsDir, files: args.files ?? [], serial: args.serial, appPackage: args.appPackage,
           deviceModel: mwDevice?.model, androidVersion: mwDevice?.androidVersion,
           deviceType: mwDevice ? (mwDevice.isEmulator ? 'emulator' : 'real') : null,
-          timeoutMs: args.timeoutMs, reportDir: args.reportDir, label });
+          timeoutMs: args.timeoutMs, reportDir: args.reportDir, label, record: args.record });
     const x = mwRunner;
     const run = x.get(started.id);
     const m = args.serial ? await runMeta(args.serial, args.appPackage).catch(() => null) : null;
@@ -340,7 +340,7 @@ export async function createVortex(o: VortexOptions) {
       const runner = needs ? detectMobilewright(ctx.outDir()).version : null;
       const [major, minor] = String(runner ?? '').split('.').map(Number);
       if (needs && runner && (major < 1 || (major === 1 && minor < needs.minor))) throw new RunError('RUNNER_TOO_OLD', 409, `${needs.what} MobileWright 1.${needs.minor}. The installed runner is ${runner}. Run: npm install -D --save-exact @mobilewright/test@${MW_PINNED}`);
-      return await startTracked(engine, { testsDir: ctx.outDir(), files: t.files, serial: ctx.serial(), appPackage: t.appPackage, timeoutMs, reportDir: t.reportDir, label: t.label, allowAutomationSwitch }, retries);
+      return await startTracked(engine, { testsDir: ctx.outDir(), files: t.files, serial: ctx.serial(), appPackage: t.appPackage, timeoutMs, reportDir: typeof body.reportDir === 'string' ? body.reportDir : t.reportDir, label: typeof body.label === 'string' ? body.label : t.label, record: body.record !== false, allowAutomationSwitch }, retries);
     }
   }
 
@@ -488,7 +488,8 @@ export async function createVortex(o: VortexOptions) {
       } else if (!POST && p === '/api/mobilewright/env') out = { ...detectMobilewright(ctx.outDir()), simulated: o.mock };
       // ---- runs ----
       else if (POST && p === '/api/runs') {
-        out = await startRun(body, ctx);
+        const { reportDir: _dir, label: _label, record: _record, ...asked } = body; // only for calls inside Vortex
+        out = await startRun(asked, ctx);
       } else if (!POST && p === '/api/runs') {
         out = {
           active: mwRunner.active(),

@@ -2,7 +2,7 @@
 
 Vortex has an MCP server. An AI program that you already use can then look at your phone, do one action at a time, ask you to record a flow, and write and run MobileWright tests. The AI program thinks; **Vortex itself calls no AI service** through this server.
 
-Phases 1 to 3 are here: the tools, evidence about how a screen looks and behaves, and smart locators. Strict test verification and memory of past bugs come later.
+Phases 1 to 4 are here: the tools, evidence about how a screen looks and behaves, smart locators and strict verification. Memory of past bugs comes later.
 
 ## Before you start
 
@@ -72,7 +72,9 @@ The AI opens the Vortex window. Do the steps **on the phone picture in that wind
 | `start_recording`, `stop_recording`, `get_recording` | Your flow as clean JSON steps |
 | `get_logs` | Crashes and errors of the app since the last action |
 | `generate_test` | Writes the test from a recording, or from steps that the AI writes. Every added check says where its expected result comes from: story, business rules, you, or "unconfirmed" |
-| `run_test`, `get_job` | Runs the test and returns the result |
+| `run_test` | Runs the test and returns the result |
+| `verify_test` | Proves with fixed rules that a test is worth something |
+| `get_job` | The result of a run or a verification that takes longer |
 
 ## Evidence: what to know
 
@@ -91,6 +93,23 @@ The AI opens the Vortex window. Do the steps **on the phone picture in that wind
 - Two controls that match are never a match. Vortex stops instead of choosing one.
 - A release build often hides the web page inside the app. Then a **guarded tap on a point** is possible: Vortex first compares the size of the screen, the controls and the picture around the point with what the AI saw. If anything differs, it does not tap. The AI must say what will be true afterwards (`expect`), and the answer says whether it happened.
 - Tests that you save in the recorder window are written as before.
+
+## Strict verification
+
+`verify_test` runs the test and decides with fixed rules, not with AI.
+
+| Answer | Meaning |
+| --- | --- |
+| **VERIFIED** | It passed 3 times in a row from a clean start, it failed when Vortex changed its main expected value on purpose, it checks a real result, and there is a picture of the result from every run |
+| **FLAKY** | It passed and failed with the same app and the same steps, or it needed a retry |
+| **WEAK CHECK** | It would also pass when the app is wrong: no check, only "something is visible", a value copied from the app that nobody confirmed, or a text that is there anyway |
+| **POSSIBLE APP BUG** | The app does not show what the story, the rules or you say, twice in a row, or it crashed |
+| **COULD NOT RUN** | The test stopped before its checks, or the phone or the setup had a problem |
+
+- **Clean start**: before every run Vortex deletes the data of the app (sign-in, settings, cart). It asks you first, once for all runs. The test must then begin with the first start of the app. With `start: "restart"` the data stays, and the answer says so.
+- The wrong expected value is written into a copy. Your test is not changed, and the copy is deleted afterwards.
+- A test that a person edited by hand is not verified, because Vortex does not know its expected value any more.
+- It takes 4 to 5 runs. The AI gets a job number and asks for the result.
 
 ## What keeps you safe
 

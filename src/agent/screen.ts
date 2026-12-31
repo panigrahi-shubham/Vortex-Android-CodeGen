@@ -8,7 +8,7 @@ import { resolveParts } from '../model/resolve.ts';
 import { appNodes, type TreeNode } from '../tree.js';
 import { shrink } from './frames.ts';
 import { decodePng, encodePng, gray, resize, type Image } from '../visual/png.ts';
-import { maskId, maskNodes, paintOver, privateBoxes, unreadableAreas, type Box, type MaskedNode } from './privacy.ts';
+import { maskId, maskNodes, paintOver, privateBoxes, unreadableAreas, withoutIcons, type Box, type MaskedNode } from './privacy.ts';
 import { AgentError, type SeenScreen } from './sessions.ts';
 
 /** The parts of the phone (src/device.js) that the AI tools use. */
@@ -136,7 +136,7 @@ export async function look(phone: Phone, o: LookOptions): Promise<Look> {
     const px = (v: number) => Math.round(v / scale);
     elements.push([
       ref, n.type.split('.').pop() || 'View',
-      m.text ? JSON.stringify(m.text.slice(0, 300)) : '',
+      m.text ? JSON.stringify(m.text.slice(0, 300)) : withoutIcons(n.text) === n.text ? '' : 'icon',
       m.label && m.label !== m.text ? `label=${JSON.stringify(m.label.slice(0, 200))}` : '',
       m.placeholder && m.placeholder !== m.text ? `hint=${JSON.stringify(m.placeholder.slice(0, 120))}` : '',
       n.identifier ? `id=${maskId(n.identifier.startsWith(`${o.app}:id/`) ? n.identifier.slice(o.app.length + 4) : n.identifier)}` : '',

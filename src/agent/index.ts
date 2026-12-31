@@ -28,6 +28,7 @@ import { riskOfSwipe, riskOfTap, riskySteps, rowOf, touched, type Risk } from '.
 import { changedAround, findAgain, look, samePlace, toPicture, type Look, type Phone } from './screen.ts';
 import { AgentError, Approvals, Sessions, type Session } from './sessions.ts';
 import { partsFrom, remember, stepsFrom } from './steps.ts';
+import { RUNS, verify, type VerifyResult } from './verify.ts';
 
 export const AGENT_API = 1;
 /** Clients stop a tool after about a minute (Codex: 60 s), so a question to the person must return before that. */
@@ -134,6 +135,9 @@ export function createAgent(d: AgentDeps) {
       try { return await job(phone); } finally { release(); }
     }
   }
+  /** Long jobs of the AI besides single test runs: get_job reads them too. */
+  interface LongJob { session: string; test: string; phase: string; result: Body | null; error: string | null; done: Promise<void> }
+  const longJobs = new Map<string, LongJob>();
   const phoneClock = async (serial: string): Promise<number | null> => {
     if (d.mock) return null;
     const offset = await clockOffset(adb, serial);
@@ -592,8 +596,7 @@ export function createAgent(d: AgentDeps) {
     if (!Number.isInteger(after) || after < 0 || after > count) throw new AgentError('BAD_INPUT', `${where}.after_step must be 0 to ${count}.`, 400);
     if (!CHECKS.includes(c.kind as AssertionKind)) throw new AgentError('BAD_INPUT', `${where}.kind must be one of: ${CHECKS.join(', ')}.`, 400);
     const kind = c.kind as AssertionKind, el = (c.element ?? {}) as Body;
-    if (!['id', 'label', 'text'].includes(String(el.by))) throw new AgentError('BAD_INPUT', `${where}.element needs by (id, label or text) and value.`, 400);
-    const value = text(el.value, `${where}.element.value`, 500);
+    const parts = partsFrom(el, `${where}.element`), value = parts.value ?? parts.inner?.value ?? parts.anchorText!;
     const needs = ['text', 'contains', 'count'].includes(kind);
     if (needs && (c.expected === undefined || c.expected === '')) throw new AgentError('BAD_INPUT', `${where} needs expected.`, 400);
     if (kind === 'count' && (!Number.isInteger(c.expected) || Number(c.expected) < 0)) throw new AgentError('BAD_INPUT', `${where}.expected must be a whole number.`, 400);
@@ -602,7 +605,7 @@ export function createAgent(d: AgentDeps) {
     const note = optional(c.note, `${where}.note`, 300);
     return { after, step: {
       type: 'assert', title: value.split('/').pop()!.slice(0, 80), args: { assertion: kind, ...(needs ? { expected: kind === 'count' ? Number(c.expected) : String(c.expected) } : {}) },
-      target: { kind: el.by === 'id' ? 'testId' : String(el.by), parts: { by: el.by as 'id' | 'label' | 'text', value } }, screen: { name: 'App', activity: null },
+      target: { kind: parts.by === 'scoped' ? 'scoped' : parts.index !== undefined ? 'nth' : parts.by === 'id' ? 'testId' : parts.by, parts }, screen: { name: 'App', activity: null },
       comment: `Expected value from ${String(c.expected_from).replace('_', ' ')}${note ? `: ${note}` : ''}`,
     } };
   }
@@ -644,6 +647,9 @@ export function createAgent(d: AgentDeps) {
     if (!['plain', 'pom', 'both'].includes(mode)) throw new AgentError('BAD_INPUT', 'style must be plain, pom or both.', 400);
     const checks = (Array.isArray(body.checks) ? body.checks : []).map((c, i) => checkStep(c, i, r.steps.length));
     const steps = [...checks.filter((c) => c.after === 0).map((c) => c.step), ...r.steps.flatMap((st, i) => [st, ...checks.filter((c) => c.after === i + 1).map((c) => ({ ...c.step, screen: st.screenAfter ?? st.screen ?? c.step.screen, context: 'NATIVE_APP' as const }))])];
+    // A picture of the result is the proof of a passed run.
+    const lastCheck = steps.findLastIndex((st) => st.type === 'assert');
+    if (lastCheck >= 0 && !steps.slice(lastCheck).some((st) => st.type === 'checkpoint')) steps.splice(lastCheck + 1, 0, { type: 'checkpoint', title: 'result', args: { name: 'result' }, screen: steps[lastCheck].screen });
     let saved: ReturnType<AgentDeps['saveProject']>;
     try {
       saved = d.saveProject({ steps, name, module, mode, pkg: r.app, assets: r.assets, scenarios: r.scenarios, launchValues: r.launchValues, createOnly: body.replace !== true },
@@ -707,8 +713,80 @@ export function createAgent(d: AgentDeps) {
     return job(s, { job_id: run.id, wait_seconds: body.wait_seconds });
   }
 
+  // ---- strict verification ----
+  async function verifyTest(s: Session, body: Body) {
+    const { serial } = locked(s);
+    notRecording(serial);
+    const test = text(body.test, 'test', 200), ref = refOf(test), outDir = d.recorder.outDir(), saved = readCaseRecording(outDir, ref), rec = saved.recording;
+    if (body.start !== undefined && body.start !== 'clear_data' && body.start !== 'restart') throw new AgentError('BAD_INPUT', 'start must be clear_data or restart.', 400);
+    const wipe = body.start !== 'restart';
+    if ([...longJobs.values()].some((j) => j.session === s.id && !j.result && !j.error)) throw new AgentError('BUSY', 'A verification is already running in this session. Wait for it with get_job.');
+    if (editedFiles(ref).length) return { test, verdict: 'COULD NOT RUN', verified: false, reasons: ['The test file was changed by hand after Vortex wrote it, so Vortex does not know its main expected value. Put the change into the steps and checks, and write it again with generate_test.'] };
+    const risky = riskySteps(rec.events), times = RUNS + 2;
+    if (risky.length || wipe) {
+      const key = `verify|${serial}|${test}|${rec.updatedAt}|${wipe}`;
+      if (!(typeof body.approval_id === 'string' && approvals.use(body.approval_id, key))) {
+        const because = [...(wipe ? [`before each run it deletes all data of ${rec.app.package} on this phone (sign-in, settings, cart), so that every run starts clean`] : []), ...risky.slice(0, 10).map((r) => `each run does step ${r.step}: ${mask(describeEvent(rec.events[r.step - 1]))}`)].join('; ');
+        const risk: Risk = { kind: risky[0]?.risk.kind ?? 'delete', because }, what = `Verify the test ${test}: up to ${times} runs`;
+        const a = approvals.ask({ session: s.id, client: s.client, kind: risk.kind, what, because, why: null, app: rec.app.package, serial, key });
+        const state = await answer(a.id);
+        if (state !== 'allowed' || !approvals.use(a.id, key)) return { ...waitingOrRefused(a.id, state === 'allowed' ? 'refused' : state, what, risk), ...(wipe && state === 'refused' && !risky.length ? { hint: 'The person may prefer start: "restart", which keeps the data of the app. Ask them.' } : {}) };
+      }
+    }
+    const id = `verify-${Date.now().toString(36)}-${randomUUID().slice(0, 6)}`, temp = path.join(outDir, '.vortex-verify', id);
+    const j: LongJob = { session: s.id, test, phase: 'starting', result: null, error: null, done: Promise.resolve() };
+    const variant = body.style === 'plain' || body.style === 'pom' ? body.style : undefined;
+    const size = rec.device?.screen ?? null, ctx: RecorderContext = { ...d.recorder, serial: () => serial, pkg: () => rec.app.package, size: () => size ?? d.recorder.size() };
+    const run = async (steps: UiStep[] | null, what: string) => {
+      if (sessions.owner(serial) !== s) throw new AgentError('STOPPED', 'The phone was released, so the verification stopped.');
+      j.phase = what;
+      if (wipe && !d.mock) {
+        const release = d.leases.acquire(serial, { kind: 'agent', id: randomUUID(), label: 'Preparing a clean start' });
+        try {
+          const said = await adb(['-s', serial, 'shell', 'pm', 'clear', assertPackage(rec.app.package)]).catch((e) => String((e as Error).message));
+          if (!/Success/.test(said)) throw new AgentError('NOT_CLEAN', 'The phone did not let Vortex delete the data of the app, so no run can start clean. Use start: "restart", or allow it in the developer options.');
+        } finally { release(); }
+      }
+      let target = ref, dirOf = ctx;
+      if (steps) {
+        dirOf = { ...ctx, outDir: () => temp };
+        target = d.saveProject({ steps, name: rec.name, module: ref.module, mode: saved.manifest?.mode ?? 'plain', target: saved.manifest?.target ?? undefined, pkg: rec.app.package, assets: saved.assets, scenarios: rec.scenarios, launchValues: rec.app.launchValues, replace: ['*'] }, dirOf).ref;
+      }
+      d.phoneUsed(serial);
+      s.screen = null;
+      const started = await d.startRun({ scope: 'case', module: target.module, case: target.case, variant, label: `${test}: ${what}`, ...(steps ? { record: false, reportDir: path.join(caseDir(outDir, ref), 'reports') } : {}) }, dirOf);
+      return { result: await d.runner.wait(started.id), folder: d.runner.get(started.id).dir };
+    };
+    const known = (e: RecordedEvent) => { const p = e.target?.parts; return p?.by !== 'id' || !p.value || s.ids.has(p.value) || rec.events.some((x) => x !== e && x.target?.parts?.by === 'id' && x.target.parts.value === p.value); };
+    j.done = verify({ events: rec.events, steps: saved.steps, run, known })
+      .then((r) => { j.result = verdictOf(test, r, wipe); d.log('[ai]', `${test}: ${r.verdict}`); atomicWrite(path.join(caseDir(outDir, ref), 'reports', `${id}.json`), JSON.stringify({ at: new Date().toISOString(), test, app: rec.app.package, serial, ...j.result }, null, 2)); })
+      .catch((e) => { j.error = mask(redact((e as Error).message)).slice(0, 1000); })
+      .finally(() => { mayFail(() => fs.rmSync(temp, { recursive: true, force: true }), undefined); mayFail(() => fs.rmdirSync(path.dirname(temp)), undefined); });
+    longJobs.set(id, j);
+    return job(s, { job_id: id, wait_seconds: body.wait_seconds });
+  }
+  function verdictOf(test: string, r: VerifyResult, wiped: boolean): Body {
+    const safe = (v: string | null) => (v === null ? null : mask(v)), m = r.main?.event;
+    return {
+      verdict: r.verdict, verified: r.verdict === 'VERIFIED', test, reasons: r.reasons.map((x) => mask(x)),
+      clean_start: d.mock ? 'practice phone' : wiped ? 'the data of the app was deleted before every run' : 'the app was closed before every run; its data was kept',
+      main_check: m && r.main ? { step: m.seq, what: mask(describeEvent(m)), kind: m.check!.kind, ...(m.check!.expected !== undefined ? { expected: mask(String(m.check!.expected)) } : {}), expected_from: r.main.source } : null,
+      runs: r.runs.map((x) => ({ ...x, failed_step: safe(x.failed_step) })),
+      changed_value: r.changed && { from: mask(r.changed.from), to: mask(r.changed.to), test_failed_as_it_should: r.changed.caught },
+      ...(r.bug ? { possible_bug: { step: safe(r.bug.step), expected: safe(r.bug.expected), expected_from: r.bug.source, app_shows: safe(r.bug.actual), evidence: r.bug.evidence.map((x) => mask(x)), pictures: r.bug.pictures }, bug_note: 'The expected result does not come from the app, so the app may be wrong. Do not change the expected value to make the test pass. Tell the person.' } : {}),
+      ...(r.fallbacks.length ? { fallback_used: r.fallbacks.map((x) => mask(x)), fallback_note: 'These steps did not find their control with the first locator. Tell the person, and correct the test.' } : {}),
+      ...(d.mock ? { practice_mode: 'Ran on a simulated phone. This says nothing about a real phone.' } : {}),
+    };
+  }
+
   async function job(s: Session, body: Body) {
-    const id = text(body.job_id, 'job_id', 80);
+    const id = text(body.job_id, 'job_id', 80), long = longJobs.get(id);
+    if (long?.session === s.id) {
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([long.done, new Promise((done) => { timer = setTimeout(done, Math.min(MAX_JOB_WAIT_MS, Math.max(0, (body.wait_seconds === undefined ? 25 : Number(body.wait_seconds) || 0) * 1000))); })]).finally(() => clearTimeout(timer));
+      if (long.error) return { job_id: id, finished: true, test: long.test, verdict: 'COULD NOT RUN', verified: false, reasons: [long.error] };
+      return long.result ? { job_id: id, finished: true, ...long.result } : { job_id: id, finished: false, test: long.test, status: 'running', now: long.phase, note: 'Still running. Call get_job with this job_id.' };
+    }
     if (!s.jobs.has(id) || !d.runner.has(id)) throw new AgentError('NO_JOB', 'There is no such job in this session.', 404);
     const wait = Math.min(MAX_JOB_WAIT_MS, Math.max(0, (body.wait_seconds === undefined ? 25 : Number(body.wait_seconds) || 0) * 1000));
     let timer: NodeJS.Timeout | undefined;
@@ -780,7 +858,7 @@ export function createAgent(d: AgentDeps) {
         screen: () => screen(s, body), action: () => act(s, body), logs: () => logs(s),
         check: () => evidence.check(s, body), compare: () => evidence.compareScreens(s, body), condition: () => evidence.setCondition(s, body),
         'recording/start': () => startRecording(s, body), 'recording/stop': () => stopRecording(s), recording: () => getRecording(body),
-        generate: () => generate(s, body), locators: () => locators(s, body), run: () => runTest(s, body), job: () => job(s, body),
+        generate: () => generate(s, body), locators: () => locators(s, body), run: () => runTest(s, body), verify: () => verifyTest(s, body), job: () => job(s, body),
       };
       if (!Object.hasOwn(ops, op)) throw new AgentError('NOT_FOUND', 'not found', 404);
       json(res, 200, await ops[op]());

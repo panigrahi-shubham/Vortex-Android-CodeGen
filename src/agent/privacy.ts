@@ -88,6 +88,9 @@ export const hasMask = (text: string): boolean => /\[(?:email|token|phone|card|c
 export interface MaskedNode { text: string; label: string; placeholder: string; found: string[] }
 
 /** The text of every control with private data hidden, using what stands next to it ("Your OTP is" above "482913"). */
+/** Icon fonts put their pictures into the text, as characters that mean nothing to a reader. */
+export const withoutIcons = (s: string) => (/[\uE000-\uF8FF\u{F0000}-\u{10FFFD}]/u.test(s) ? s.replace(/[\uE000-\uF8FF\u{F0000}-\u{10FFFD}]/gu, '').trim() : s);
+
 export function maskNodes(nodes: TreeNode[], secrets: readonly string[] = secretValues()): MaskedNode[] {
   const plain = (n: TreeNode | undefined) => (n ? `${n.text} ${n.label}` : '');
   return nodes.map((n) => {
@@ -106,7 +109,7 @@ export function maskNodes(nodes: TreeNode[], secrets: readonly string[] = secret
     else text = clean(n.text);
     // A label that repeats the typed value would give it away.
     const label = found.length && n.label && found.includes(n.label) ? '[hidden]' : clean(n.label);
-    return { text, label, placeholder: clean(n.placeholder), found };
+    return { text: withoutIcons(text), label: withoutIcons(label), placeholder: clean(n.placeholder), found };
   });
 
   function codeNear(n: TreeNode): boolean {

@@ -5,7 +5,7 @@ import { isEditableControl } from '../../public/input-controls.js';
 import { matching } from '../model/resolve.ts';
 import type { TreeNode } from '../tree.js';
 import type { Image } from '../visual/png.ts';
-import type { Box } from './privacy.ts';
+import { withoutIcons, type Box } from './privacy.ts';
 
 export type ProblemKind = 'overlap' | 'cut_off' | 'misaligned' | 'missing' | 'broken_image' | 'under_keyboard';
 export interface Problem { kind: ProblemKind; sure: 'yes' | 'maybe'; nodes: TreeNode[]; what: string; box: Box | null }
@@ -25,7 +25,7 @@ export function checkScreen(c: CheckInput): Problem[] {
   const shown = nodes.filter((n) => n.visible !== false && n.rect.w > 0 && n.rect.h > 0 && area(common(n.rect, screen)) > 0);
   const parents = (n: TreeNode) => { const out: TreeNode[] = []; for (let p = n.parentId; p !== null; p = nodes[p].parentId) out.push(nodes[p]); return out; };
   const scroller = (n: TreeNode) => parents(n).find((p) => SCROLLS.test(p.type) || p.identifier && /scroll|list/i.test(p.identifier.split('/').pop()!));
-  const textLeaf = (n: TreeNode) => !!n.text.trim() && !n.childIds.some((id) => nodes[id].text === n.text);
+  const textLeaf = (n: TreeNode) => !!withoutIcons(n.text).trim() && !n.childIds.some((id) => nodes[id].text === n.text);
   const out: Problem[] = [];
   const add = (kind: ProblemKind, sure: 'yes' | 'maybe', list: TreeNode[], what: string, box: Box | null = list[0]?.rect ?? null) => out.push({ kind, sure, nodes: list, what, box });
 
@@ -57,6 +57,9 @@ export function checkScreen(c: CheckInput): Problem[] {
     if (!textLeaf(n)) continue;
     if (/(?:…|\.\.\.)\s*$/.test(n.text)) { add('cut_off', 'maybe', [n], `The text "${name(n)}" ends with dots, so a part of it is missing.`); continue; }
     if (isEditableControl(n) || inScroll && (r.y <= inScroll.rect.y + 2 || bottom(r) >= bottom(inScroll.rect) - 2)) continue; // may simply be scrolled halfway
+    // One line of text needs about half its height per letter. A box much narrower than that cannot show it all.
+    const letters = [...withoutIcons(n.text)].length, edge = inScroll && (r.x <= inScroll.rect.x + 2 || right(r) >= right(inScroll.rect) - 2);
+    if (letters >= 4 && r.h < 28 * dp && r.w < 0.18 * letters * r.h && !edge && right(r) < screen.w - 2) { add('cut_off', 'maybe', [n], `The box of "${name(n)}" is too narrow for its text, so a part of it is not shown.`); continue; }
     const spot = inkOf(img, common(r, screen));
     if (spot && r.h > 8 * dp && (spot.edges.bottom > 0.08 || spot.edges.top > 0.08)) add('cut_off', 'maybe', [n], `The letters of "${name(n)}" touch the ${spot.edges.bottom > 0.08 ? 'bottom' : 'top'} edge of their box, so they look cut off.`);
     else if (spot && spot.edges.right > 0.12) add('cut_off', 'maybe', [n], `The letters of "${name(n)}" run into the right edge of their box, so the end may be cut off.`);
