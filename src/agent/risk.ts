@@ -7,7 +7,7 @@ import type { RecordedEvent } from '../model/recording.ts';
 import type { TreeNode } from '../tree.js';
 import { idWords, withoutIcons } from './privacy.ts';
 
-export type RiskKind = 'pay' | 'call' | 'message' | 'delete' | 'post' | 'unknown' | 'command';
+export type RiskKind = 'pay' | 'call' | 'message' | 'delete' | 'post' | 'unknown' | 'command' | 'memory';
 export interface Risk { kind: RiskKind; because: string }
 
 const WORDS: [RiskKind, RegExp][] = [

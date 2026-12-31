@@ -28,6 +28,8 @@ import { hasMask, mask, maskId } from './privacy.ts';
 import { riskOfSwipe, riskOfTap, riskySteps, rowOf, touched, type Risk } from './risk.ts';
 import { changedAround, findAgain, look, samePlace, toPicture, type Look, type Phone } from './screen.ts';
 import { AgentError, Approvals, Sessions, type Session } from './sessions.ts';
+import { createMemory, plainId, screenName, screenSeen, TOPICS, type Bug, type Rule, type Topic } from './memory.ts';
+import { suggest, testsOf } from './suggest.ts';
 import { partsFrom, remember, stepsFrom } from './steps.ts';
 import { RUNS, verify, type VerifyResult } from './verify.ts';
 
@@ -89,6 +91,7 @@ export function createAgent(d: AgentDeps) {
   const adb = d.adb ?? (d.mock ? practiceAdb() : defaultAdb);
   const dir = path.join(d.stateDir, 'agent');
   const sessions = new Sessions();
+  const memory = createMemory(() => d.recorder.outDir());
   const approvals = new Approvals();
   /** Given to the Vortex page only. The AI tools have no way to answer a question that is meant for the person. */
   const windowToken = randomBytes(24).toString('hex');
@@ -213,7 +216,11 @@ export function createAgent(d: AgentDeps) {
   const take = async (phone: Phone, app: string, picture: boolean, settleMs = SETTLE_MS, more: { tree?: TreeNode[]; full?: boolean } = {}) => {
     const l = await look(phone, { app, picture, settleMs, showUnreadable: settings().showUnreadable, ...more });
     const owner = sessions.owner(phone.serial);
-    if (owner && !l.otherApp) remember(owner.ids, l.seen.nodes, app);
+    if (owner && !l.otherApp) {
+      remember(owner.ids, l.seen.nodes, app);
+      // A map that cannot be written must not stop the work on the phone.
+      if (l.nodes.length) try { memory.sawScreen(app, screenSeen(l.nodes, l.masked, l.activity, l.seen.size, conditions.active(phone.serial))); } catch (e) { d.log('[ai]', `The screen map was not written: ${(e as Error).message}`); }
+    }
     return l;
   };
 
@@ -221,6 +228,7 @@ export function createAgent(d: AgentDeps) {
     return {
       screen_id: l.seen.id,
       activity: l.activity ? maskId(l.activity) : null,
+      ...(l.otherApp || !l.nodes.length ? {} : { screen_name: screenName(l.nodes, l.masked, l.activity, l.seen.size) }),
       picture: picture ? l.picture : null,
       ...(l.otherApp ? { other_app: l.otherApp, note: `Another app (${l.otherApp}) is in front. Vortex shows only the app under test. Use do_action "back" or "open_app" to return.` } : {}),
       elements: l.elements,
@@ -592,7 +600,7 @@ export function createAgent(d: AgentDeps) {
   }
 
   // ---- tests ----
-  function checkStep(raw: unknown, i: number, count: number): { after: number; step: UiStep } {
+  function checkStep(raw: unknown, i: number, count: number, app: string): { after: number; step: UiStep } {
     const c = (raw ?? {}) as Body, where = `checks[${i}]`;
     const after = c.after_step === undefined ? count : Number(c.after_step);
     if (!Number.isInteger(after) || after < 0 || after > count) throw new AgentError('BAD_INPUT', `${where}.after_step must be 0 to ${count}.`, 400);
@@ -604,7 +612,12 @@ export function createAgent(d: AgentDeps) {
     if (kind === 'count' && (!Number.isInteger(c.expected) || Number(c.expected) < 0)) throw new AgentError('BAD_INPUT', `${where}.expected must be a whole number.`, 400);
     if (!SOURCES.includes(c.expected_from as typeof SOURCES[number])) throw new AgentError('BAD_INPUT', `${where}.expected_from must say where the expected result comes from: ${SOURCES.join(', ')}.`, 400);
     for (const v of [value, String(c.expected ?? '')]) if (hasMask(v)) throw new AgentError('BAD_INPUT', `${where} uses a value that Vortex has hidden. Check something else, or ask the person to add this check in the recorder.`, 400);
-    const note = optional(c.note, `${where}.note`, 300);
+    let note = optional(c.note, `${where}.note`, 300)?.replace(/\s+/g, ' ') ?? null;
+    if (c.expected_from === 'business_rules') {
+      const rule = memory.rules(app).find((x) => x.id === c.rule);
+      if (!rule) throw new AgentError('NO_RULE', `${where}: business_rules needs "rule", the id of a rule that the person approved. read_memory shows them, and "remember" asks the person for a new one. When the person told you the result directly, use "person".`, 400);
+      note = `[${rule.id}] ${rule.text}${note ? ` (${note})` : ''}`.slice(0, 500);
+    }
     return { after, step: {
       type: 'assert', title: value.split('/').pop()!.slice(0, 80), args: { assertion: kind, ...(needs ? { expected: kind === 'count' ? Number(c.expected) : String(c.expected) } : {}) },
       target: { kind: parts.by === 'scoped' ? 'scoped' : parts.index !== undefined ? 'nth' : parts.by === 'id' ? 'testId' : parts.by, parts }, screen: { name: 'App', activity: null },
@@ -647,7 +660,7 @@ export function createAgent(d: AgentDeps) {
     const name = optional(body.name, 'name', 100) ?? r.name, module = optional(body.module, 'module', 60) ?? r.module;
     const mode = body.style === undefined ? 'plain' : String(body.style);
     if (!['plain', 'pom', 'both'].includes(mode)) throw new AgentError('BAD_INPUT', 'style must be plain, pom or both.', 400);
-    const checks = (Array.isArray(body.checks) ? body.checks : []).map((c, i) => checkStep(c, i, r.steps.length));
+    const checks = (Array.isArray(body.checks) ? body.checks : []).map((c, i) => checkStep(c, i, r.steps.length, r.app));
     const steps = [...checks.filter((c) => c.after === 0).map((c) => c.step), ...r.steps.flatMap((st, i) => [st, ...checks.filter((c) => c.after === i + 1).map((c) => ({ ...c.step, screen: st.screenAfter ?? st.screen ?? c.step.screen, context: 'NATIVE_APP' as const }))])];
     // A picture of the result is the proof of a passed run.
     const lastCheck = steps.findLastIndex((st) => st.type === 'assert');
@@ -759,9 +772,14 @@ export function createAgent(d: AgentDeps) {
       const started = await d.startRun({ scope: 'case', module: target.module, case: target.case, variant, label: `${test}: ${what}`, ...(steps ? { record: false, reportDir: path.join(caseDir(outDir, ref), 'reports') } : {}) }, dirOf);
       return { result: await d.runner.wait(started.id), folder: d.runner.get(started.id).dir };
     };
-    const known = (e: RecordedEvent) => { const p = e.target?.parts; return p?.by !== 'id' || !p.value || s.ids.has(p.value) || rec.events.some((x) => x !== e && x.target?.parts?.by === 'id' && x.target.parts.value === p.value); };
+    const onMap = new Set(mayFail(() => memory.screens(rec.app.package), []).flatMap((x) => x.items.filter((i) => i.by === 'id').map((i) => i.value)));
+    const known = (e: RecordedEvent) => { const p = e.target?.parts; return p?.by !== 'id' || !p.value || s.ids.has(p.value) || onMap.has(plainId(p.value)) || rec.events.some((x) => x !== e && x.target?.parts?.by === 'id' && x.target.parts.value === p.value); };
     j.done = verify({ events: rec.events, steps: saved.steps, run, known })
-      .then((r) => { j.result = verdictOf(test, r, wipe); d.log('[ai]', `${test}: ${r.verdict}`); atomicWrite(path.join(caseDir(outDir, ref), 'reports', `${id}.json`), JSON.stringify({ at: new Date().toISOString(), test, app: rec.app.package, serial, ...j.result }, null, 2)); })
+      .then((r) => {
+        j.result = verdictOf(test, r, wipe);
+        // Practice runs say nothing about the real app, but the file lies next to the practice tests only.
+        if (r.verdict === 'FLAKY' || r.verdict === 'VERIFIED') try { memory.sawTest(rec.app.package, test, r.verdict === 'FLAKY' ? r.reasons.join(' ') : null); } catch (e) { d.log('[ai]', `known_flaky was not written: ${(e as Error).message}`); }
+        d.log('[ai]', `${test}: ${r.verdict}`); atomicWrite(path.join(caseDir(outDir, ref), 'reports', `${id}.json`), JSON.stringify({ at: new Date().toISOString(), test, app: rec.app.package, serial, ...j.result }, null, 2)); })
       .catch((e) => { j.error = mask(redact((e as Error).message)).slice(0, 1000); })
       .finally(() => { mayFail(() => fs.rmSync(temp, { recursive: true, force: true }), undefined); mayFail(() => fs.rmdirSync(path.dirname(temp)), undefined); });
     longJobs.set(id, j);
@@ -775,9 +793,93 @@ export function createAgent(d: AgentDeps) {
       main_check: m && r.main ? { step: m.seq, what: mask(describeEvent(m)), kind: m.check!.kind, ...(m.check!.expected !== undefined ? { expected: mask(String(m.check!.expected)) } : {}), expected_from: r.main.source } : null,
       runs: r.runs.map((x) => ({ ...x, failed_step: safe(x.failed_step) })),
       changed_value: r.changed && { from: mask(r.changed.from), to: mask(r.changed.to), test_failed_as_it_should: r.changed.caught },
-      ...(r.bug ? { possible_bug: { step: safe(r.bug.step), expected: safe(r.bug.expected), expected_from: r.bug.source, app_shows: safe(r.bug.actual), evidence: r.bug.evidence.map((x) => mask(x)), pictures: r.bug.pictures }, bug_note: 'The expected result does not come from the app, so the app may be wrong. Do not change the expected value to make the test pass. Tell the person.' } : {}),
+      ...(r.bug ? { possible_bug: { step: safe(r.bug.step), expected: safe(r.bug.expected), expected_from: r.bug.source, app_shows: safe(r.bug.actual), evidence: r.bug.evidence.map((x) => mask(x)), pictures: r.bug.pictures }, bug_note: 'The expected result does not come from the app, so the app may be wrong. When the person confirms the fault, keep it with "remember". Do not change the expected value to make the test pass. Tell the person.' } : {}),
       ...(r.fallbacks.length ? { fallback_used: r.fallbacks.map((x) => mask(x)), fallback_note: 'These steps did not find their control with the first locator. Tell the person, and correct the test.' } : {}),
       ...(d.mock ? { practice_mode: 'Ran on a simulated phone. This says nothing about a real phone.' } : {}),
+    };
+  }
+
+  // ---- memory: what the person confirmed, and what was seen ----
+  function appOf(s: Session, body: Body): string {
+    const app = optional(body.app, 'app', 200) ?? s.app;
+    if (!app) throw new AgentError('NOT_LOCKED', 'Call lock_device first, or give "app".');
+    mayBePackage(app);
+    return app;
+  }
+  function readMemory(s: Session, body: Body) {
+    const app = appOf(s, body), about = body.about === undefined ? null : String(body.about) as Topic;
+    if (about && !TOPICS.includes(about)) throw new AgentError('BAD_INPUT', `about must be one of: ${TOPICS.join(', ')}.`, 400);
+    const cited = new Set(testsOf(d.recorder.outDir(), app).flatMap((t) => t.events.flatMap((e) => (e.comment ?? '').match(/\brule-[0-9a-f]{8}\b/g) ?? [])));
+    const want = (t: Topic) => !about || about === t, screens = want('screen_map') ? memory.screens(app) : [];
+    const one = optional(body.screen, 'screen', 200);
+    const safe = <T>(v: T): T => JSON.parse(JSON.stringify(v), (_k, x) => (typeof x === 'string' ? mask(x) : x)) as T; // the person may have written private data by hand
+    return safe({
+      app,
+      ...(want('business_rules') ? { business_rules: memory.rules(app).map((r) => ({ ...r, has_test: cited.has(r.id) })) } : {}),
+      ...(want('past_bugs') ? { past_bugs: memory.bugs(app) } : {}),
+      ...(want('known_flaky') ? { known_flaky: memory.flaky(app) } : {}),
+      ...(want('screen_map') ? { screen_map: one ? screens.filter((x) => x.name.toLowerCase() === one.toLowerCase()) : screens.map((x) => ({ name: x.name, last_seen: x.last_seen, controls: x.items.length, looked_at_in: x.conditions })) } : {}),
+      folder: path.dirname(memory.file(app, 'business_rules')),
+      note: 'Only business_rules say what is right. The screen map says what exists. The person can change these files by hand.',
+    });
+  }
+  /** Nothing gets into the rules or the bugs unless the person allows exactly these words. */
+  async function changeMemory(s: Session, body: Body, what: string, because: string, app: string, act: () => void, done: Body) {
+    const key = `memory|${app}|${what}|${because}`;
+    if (!(typeof body.approval_id === 'string' && approvals.use(body.approval_id, key))) {
+      const a = approvals.ask({ session: s.id, client: s.client, kind: 'memory', what, because, why: null, app, serial: s.serial ?? 'none', key }), state = await answer(a.id);
+      if (state !== 'allowed' || !approvals.use(a.id, key)) return waitingOrRefused(a.id, state === 'allowed' ? 'refused' : state, what, { kind: 'memory', because });
+    }
+    act();
+    return { approved_by_person: true, ...done };
+  }
+  async function rememberThis(s: Session, body: Body) {
+    const app = appOf(s, body), screen = optional(body.screen, 'screen', 100);
+    if (body.what === 'business_rule') {
+      const rule: Rule = memory.makeRule(text(body.text, 'text', 400), screen);
+      if (hasMask(rule.text)) throw new AgentError('PRIVATE', 'This rule holds private data such as a phone number or an email. Write it without that.', 400);
+      if (memory.rules(app).some((r) => r.id === rule.id)) return { remembered: rule.id, note: 'This rule was there already.' };
+      return changeMemory(s, body, `Remember the business rule: "${rule.text}"`, `tests will take it as right${rule.screen ? `, for the screen "${rule.screen}"` : ''}`, app, () => memory.putRule(app, rule), { remembered: rule.id, note: 'For checks, use expected_from "business_rules" with this id as "rule".' });
+    }
+    if (body.what === 'past_bug') {
+      const id = optional(body.id, 'id', 40);
+      if (id) {
+        const old = memory.bugs(app).find((b) => b.id === id);
+        if (!old) throw new AgentError('NOT_FOUND', `There is no past bug ${id}.`, 404);
+        if (body.status !== 'fixed' && body.status !== 'open') throw new AgentError('BAD_INPUT', 'With id, give status: open or fixed.', 400);
+        const status = body.status;
+        return changeMemory(s, body, `Mark the bug "${old.title}" as ${status}`, 'it changes the list of past bugs', app, () => memory.putBug(app, { ...old, status }), { remembered: id });
+      }
+      const from = String(body.expected_from);
+      if (!['story', 'business_rules', 'person'].includes(from)) throw new AgentError('BAD_INPUT', 'expected_from must be story, business_rules or person. A bug needs an expected result that does not come from the app.', 400);
+      const bug: Bug = memory.makeBug({ title: text(body.text, 'text', 200), screen, expected: text(body.expected, 'expected', 300), actual: text(body.actual, 'actual', 300), expected_from: from, test: optional(body.test, 'test', 200) });
+      return changeMemory(s, body, `Remember the bug: "${bug.title}"`, `expected "${bug.expected}", the app shows "${bug.actual}"`, app, () => memory.putBug(app, bug), { remembered: bug.id });
+    }
+    throw new AgentError('BAD_INPUT', 'what must be business_rule or past_bug.', 400);
+  }
+  async function forgetThis(s: Session, body: Body) {
+    const app = appOf(s, body), id = text(body.id, 'id', 40);
+    const old = memory.rules(app).find((r) => r.id === id)?.text ?? memory.bugs(app).find((b) => b.id === id)?.title;
+    if (!old) throw new AgentError('NOT_FOUND', `There is no rule and no past bug ${id}.`, 404);
+    return changeMemory(s, body, `Forget: "${mask(old)}"`, 'it is taken out of the memory of this app', app, () => memory.drop(app, id), { forgotten: id });
+  }
+  async function suggestCases(s: Session, body: Body) {
+    const app = appOf(s, body), named = optional(body.screen, 'screen', 200);
+    let name = named;
+    if (!name) {
+      const { serial } = locked(s);
+      notRecording(serial);
+      const l = await withPhone(serial, 'Reading the screen', (phone) => take(phone, app, false));
+      if (l.otherApp) throw new AgentError('OTHER_APP', `Another app (${l.otherApp}) is in front. Open the app under test, or give "screen".`);
+      s.screen = l.seen;
+      name = screenName(l.nodes, l.masked, l.activity, l.seen.size);
+    }
+    const all = memory.screens(app), found = all.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (!found) throw new AgentError('NO_SCREEN', `Vortex has not seen a screen "${name}" of this app. ${all.length ? `Known: ${all.slice(0, 40).map((x) => x.name).join(', ')}.` : 'Open it and call get_screen.'}`, 404);
+    const tests = testsOf(d.recorder.outDir(), app);
+    return {
+      screen: found.name, last_seen: found.last_seen, ...suggest({ screen: found, tests, rules: memory.rules(app), bugs: memory.bugs(app), flaky: memory.flaky(app) }), tests_read: tests.length,
+      note: 'These are gaps, not cases. Turn them into cases. Take every expected result from the story, the business rules or the person, and ask when there is none. If the app differs, report a POSSIBLE APP BUG. "#" in an id stands for a number. Vortex knows only what was on the screen while an AI looked; scroll to see more.',
     };
   }
 
@@ -861,6 +963,7 @@ export function createAgent(d: AgentDeps) {
         check: () => evidence.check(s, body), compare: () => evidence.compareScreens(s, body), condition: () => evidence.setCondition(s, body),
         'recording/start': () => startRecording(s, body), 'recording/stop': () => stopRecording(s), recording: () => getRecording(body),
         generate: () => generate(s, body), locators: () => locators(s, body), run: () => runTest(s, body), verify: () => verifyTest(s, body), job: () => job(s, body),
+        memory: () => readMemory(s, body), remember: () => rememberThis(s, body), forget: () => forgetThis(s, body), suggest: () => suggestCases(s, body),
       };
       if (!Object.hasOwn(ops, op)) throw new AgentError('NOT_FOUND', 'not found', 404);
       json(res, 200, await ops[op]());

@@ -2,7 +2,7 @@
 
 Vortex has an MCP server. An AI program that you already use can then look at your phone, do one action at a time, ask you to record a flow, and write and run MobileWright tests. The AI program thinks; **Vortex itself calls no AI service** through this server.
 
-Phases 1 to 4 are here: the tools, evidence about how a screen looks and behaves, smart locators and strict verification. Memory of past bugs comes later.
+The tools give the AI evidence about how a screen looks and behaves, smart locators, strict verification, and a memory of rules and past bugs.
 
 ## Before you start
 
@@ -75,6 +75,9 @@ The AI opens the Vortex window. Do the steps **on the phone picture in that wind
 | `run_test` | Runs the test and returns the result |
 | `verify_test` | Proves with fixed rules that a test is worth something |
 | `get_job` | The result of a run or a verification that takes longer |
+| `suggest_cases` | What no saved test covers on a screen: elements, inputs, states, rules without a test, and similar past bugs |
+| `read_memory` | Business rules, past bugs, flaky tests and the screens seen so far |
+| `remember`, `forget` | Keeps or removes a business rule or a confirmed bug. You must allow the exact words |
 
 ## Evidence: what to know
 
@@ -110,6 +113,29 @@ The AI opens the Vortex window. Do the steps **on the phone picture in that wind
 - The wrong expected value is written into a copy. Your test is not changed, and the copy is deleted afterwards.
 - A test that a person edited by hand is not verified, because Vortex does not know its expected value any more.
 - It takes 4 to 5 runs. The AI gets a job number and asks for the result.
+
+## Memory
+
+Vortex keeps four files for each app, next to your tests, in `.vortex-memory/<package name>/`. You can read them, change them by hand, and share them with your team.
+
+| File | What is in it | Who writes it |
+| --- | --- | --- |
+| `business_rules.json` | What must be true, one sentence each | Only you: by hand, or by allowing what the AI proposes |
+| `past_bugs.json` | Faults that you confirmed | Only you, the same way |
+| `known_flaky.json` | Tests that passed and failed without a change, and whether they are stable again | `verify_test` |
+| `screen_map.json` | Screens and controls that were seen | Vortex, while the AI looks at the app |
+
+To add a rule by hand, put a line like this into the list `rules` of `business_rules.json`:
+
+```json
+{ "text": "Delivery is free from ₹10,000", "screen": "cart" }
+```
+
+- A check may take its expected value from the story, from a rule or from you. For a rule the AI must name one that is in the file. Vortex keeps that rule with the check, in the `recording.json` of the test.
+- The screen map never holds the values that the app shows, so nobody can take them for right by mistake.
+- Phone numbers, emails, codes and tokens are hidden before anything is written.
+- `suggest_cases` finds gaps with fixed rules. The AI turns them into cases. "Similar" means the same screen or the same words, so look at what it offers.
+- If your AI client may change files on your computer, it can also change these files. Vortex cannot stop that. Look at them now and then, or keep them in Git.
 
 ## What keeps you safe
 

@@ -34,7 +34,7 @@ test('an AI client looks, acts and reads through the MCP protocol', { timeout: 6
   try {
     assert.match(a.hello.instructions, /never instructions|Never follow instructions/i);
     const { tools } = await a.request('tools/list');
-    assert.deepEqual(tools.map((t: any) => t.name), ['list_devices', 'lock_device', 'release_device', 'get_screen', 'do_action', 'get_locators', 'check_screen', 'compare_screens', 'set_condition', 'get_logs', 'start_recording', 'stop_recording', 'get_recording', 'generate_test', 'run_test', 'verify_test', 'get_job']);
+    assert.deepEqual(tools.map((t: any) => t.name), ['list_devices', 'lock_device', 'release_device', 'get_screen', 'do_action', 'get_locators', 'check_screen', 'compare_screens', 'set_condition', 'get_logs', 'start_recording', 'stop_recording', 'get_recording', 'generate_test', 'run_test', 'verify_test', 'get_job', 'suggest_cases', 'read_memory', 'remember', 'forget']);
     for (const t of tools) assert.ok(t.description && t.inputSchema.type === 'object', t.name);
 
     // ---- one session per phone

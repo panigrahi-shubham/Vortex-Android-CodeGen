@@ -1,7 +1,7 @@
 // The strip at the top of the recorder that shows which AI is connected (Claude Code, Codex, Gemini CLI, ...).
 // The person allows or refuses risky actions here, records a flow for the AI, and can take the phone back.
 
-const WHAT = { pay: 'It could pay for something', call: 'It could start a call', message: 'It could send a message', delete: 'It could delete or remove something', post: 'It could post or submit something', unknown: 'Vortex cannot tell what it does', command: 'It runs a phone command' };
+const WHAT = { pay: 'It could pay for something', call: 'It could start a call', message: 'It could send a message', delete: 'It could delete or remove something', post: 'It could post or submit something', unknown: 'Vortex cannot tell what it does', command: 'It runs a phone command', memory: 'Vortex will remember this' };
 
 export function setupAiPanel(app) {
   const panel = document.querySelector('#aiPanel');
