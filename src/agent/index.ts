@@ -283,9 +283,9 @@ export function createAgent(d: AgentDeps) {
 
   // ---- actions ----
   /** What happened between the action and the still screen. */
-  function story(w: Watched, l: Look, app: string, moves: boolean, asked: boolean) {
+  function story(w: Watched, l: Look, app: string, moves: boolean, starts: boolean, asked: boolean) {
     w.trees.push({ start: w.tookMs, end: w.tookMs, nodes: l.tree }); // read after the last picture, so that picture can be judged too
-    const flags = l.otherApp ? [] : flagsOf(w, app, moves).map((f) => ({ ...f, what: mask(f.what) }));
+    const flags = l.otherApp ? [] : flagsOf(w, app, moves, starts).map((f) => ({ ...f, what: mask(f.what) }));
     const pics = !l.otherApp && (asked || flags.length) ? strip(w, app, settings().showUnreadable.includes(app)) : null;
     return {
       screen_problems: flags, stands_still: w.stable, still_after_ms: w.stable ? w.stableAt : null, watched_ms: w.tookMs,
@@ -458,7 +458,7 @@ export function createAgent(d: AgentDeps) {
         s.screen = after.seen;
         const was = new Set(before.texts), is = new Set(after.texts);
         return {
-          ...done, ...(expect ? isMet(expect, before, after) ? { expected_seen: true } : { expected_seen: false, warning: 'What you expected did not happen. The tap may have hit something else. Do not repeat it before you have looked.' } : {}), ...story(seen, after, app, !!p.moves, pictures === 'way'), before: { picture: before.picture }, after: shown(after, pictures !== 'none'),
+          ...done, ...(expect ? isMet(expect, before, after) ? { expected_seen: true } : { expected_seen: false, warning: 'What you expected did not happen. The tap may have hit something else. Do not repeat it before you have looked.' } : {}), ...story(seen, after, app, !!p.moves, body.action === 'open_app', pictures === 'way'), before: { picture: before.picture }, after: shown(after, pictures !== 'none'),
           appeared: after.texts.filter((t) => !was.has(t)).slice(0, 40), gone: before.texts.filter((t) => !is.has(t)).slice(0, 40),
           nothing_changed: before.seen.layout === after.seen.layout && before.texts.join('\n') === after.texts.join('\n'),
         };

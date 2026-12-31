@@ -5,7 +5,7 @@ import { isEditableControl } from '../../public/input-controls.js';
 import { annotate } from '../locators.js';
 import type { LocatorParts } from '../model/recording.ts';
 import { resolveParts } from '../model/resolve.ts';
-import { appNodes, type TreeNode } from '../tree.js';
+import { screenNodes, type TreeNode } from '../tree.js';
 import { shrink } from './frames.ts';
 import { decodePng, encodePng, gray, resize, type Image } from '../visual/png.ts';
 import { maskId, maskNodes, paintOver, privateBoxes, unreadableAreas, withoutIcons, type Box, type MaskedNode } from './privacy.ts';
@@ -102,7 +102,7 @@ export async function look(phone: Phone, o: LookOptions): Promise<Look> {
   const front = activity?.split('/')[0] ?? null;
   const otherApp = front && front !== o.app && !PART_OF_FLOW.test(front) ? front : null;
 
-  const nodes = otherApp ? [] : appNodes(after, o.app, front && front !== o.app ? [front] : []);
+  const nodes = otherApp ? [] : screenNodes(after, o.app, front && front !== o.app ? [front] : []);
   annotate(nodes, o.app);
   const masked = maskNodes(nodes);
   const all = maskNodes(after);

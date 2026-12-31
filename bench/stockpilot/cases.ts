@@ -224,10 +224,11 @@ const SIGN_IN = [
   { do: 'tap', element: id('onboarding-skip-button') },
   { do: 'type', element: id('login-email-input'), text: 'buyer@stockpilot.in' },
   { do: 'type', element: id('login-password-input'), text: 'Pilot@123' },
-  { do: 'enter' },
+  { do: 'tap', element: id('login-title') }, // closes the keyboard
+  { do: 'tap', element: id('login-submit-button') },
   { do: 'wait_for', element: id('otp-sms-banner') },
   { do: 'tap', element: id('otp-sms-banner') },
-  { do: 'back' }, // closes the keyboard, which covers the button
+  { do: 'enter' }, // closes the keyboard, which covers the button
   { do: 'tap', element: id('otp-verify-button') },
   { do: 'wait_for', element: id('home-screen') },
   { do: 'tap', element: { by: 'label', value: 'Close offer' }, only_if_shown: true },

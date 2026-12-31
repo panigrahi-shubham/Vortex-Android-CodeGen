@@ -18,7 +18,7 @@ import { emptiness, flagsOf, strip, watch } from '../../src/agent/frames.ts';
 import { checkScreen, keyboardFrom, onKeyboard } from '../../src/agent/layout-check.ts';
 import { mask, maskNodes } from '../../src/agent/privacy.ts';
 import type { Adb } from '../../src/devices/device-manager.ts';
-import { appNodes, parseTree, type TreeNode } from '../../src/tree.js';
+import { appNodes, parseTree, screenNodes, type TreeNode } from '../../src/tree.js';
 import { encodePng, type Image } from '../../src/visual/png.ts';
 
 const APP = 'com.demo.shop', W = 540, H = 1200;
@@ -291,4 +291,20 @@ test('layers, swipe buttons, badges and headings are not faults, and the faults 
   const lines = [100, 160, 220].map((y, i) => ({ text: `line ${i}`, at: [60, y, 300, 24] as [number, number, number, number] }));
   assert.deepEqual(problems(tree([...lines, { text: 'Recent leads', at: [40, 300, 300, 44] }]), paint(WHITE)), []);
   assert.match(problems(tree([...lines, { text: 'line 3', at: [48, 280, 300, 24] }]), paint(WHITE)).join(), /^misaligned/);
+});
+
+test('a dialog without the name of the app is read, and other windows are not', () => {
+  const part = (id: string, text: string): object => ({ type: 'android.widget.FrameLayout', text: '', label: '', identifier: id, rect: { x: 0, y: 0, width: W, height: H }, children: [{ type: 'android.widget.TextView', text, label: '', identifier: text ? 'sheet-title' : '', rect: { x: 0, y: 0, width: 50, height: 50 }, children: [] }] });
+  const raw = parseTree(JSON.stringify({ data: { elements: [part('com.android.systemui:id/bar', '9:41'), part('android:id/content', 'Sort by'), part('com.google.android.inputmethod.latin:id/keys', 'q'), part('', '')] } }));
+  assert.equal(appNodes(raw, APP).length, 0);
+  assert.deepEqual(screenNodes(raw, APP).map((n) => n.text), ['', 'Sort by']);
+  const both = parseTree(JSON.stringify({ data: { elements: [part(`${APP}:id/root`, 'Orders'), part('android:id/content', 'Sort by')] } }));
+  assert.deepEqual(screenNodes(both, APP), appNodes(both, APP), 'nothing changes while the app itself is there');
+});
+
+test('a slow first picture is waited for, and the empty window at the start of an app is normal', async () => {
+  const w = await watch(phone([{ until: 900, img: paint(WHITE), nodes: tree([{ text: 'Welcome', at: [20, 400, 300, 40] }]) }, { until: 1e9, img: paint(WHITE, letters(20, 400, 300, 40)), nodes: tree([{ text: 'Welcome', at: [20, 400, 300, 40] }]) }]), { ...FAST, maxMs: 4000 });
+  assert.deepEqual([w.stable, flagsOf(w, APP).map((f) => [f.flag, f.at_the_end]), flagsOf(w, APP, false, true)], [true, [['BLANK_SCREEN', false]], []]);
+  const never = await watch(phone([{ until: 1e9, img: paint(WHITE), nodes: tree([{ text: 'Welcome', at: [20, 400, 300, 40] }]) }]), FAST);
+  assert.deepEqual(flagsOf(never, APP, false, true).map((f) => [f.flag, f.at_the_end]), [['BLANK_SCREEN', true]]);
 });

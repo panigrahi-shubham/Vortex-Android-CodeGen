@@ -71,6 +71,14 @@ test('check_screen on a real screen, with and without the keyboard', { skip, tim
   await act('hide-keyboard', { action: 'back' });
 });
 
+test('a sheet of the app, which Android shows in a window without the name of the app', { skip, timeout: 120_000 }, async () => {
+  const r = await act('sheet', { action: 'tap', locator: { by: 'id', value: 'login-language-button' } });
+  const list: string[] = r.data.after.elements;
+  assert.ok(list.some((e) => /हिन्दी|తెలుగు|English/.test(e)), JSON.stringify(list).slice(0, 600));
+  await act('sheet-closed', { action: 'back' });
+  ref(await ai.call('get_screen', { picture: false }), 'login-email-input');
+});
+
 test('logs are readable', { skip, timeout: 60_000 }, async () => {
   const r = keep('logs', await ai.call('get_logs'));
   assert.equal(r.own.crashed, false, r.text);

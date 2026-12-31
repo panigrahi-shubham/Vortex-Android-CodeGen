@@ -19,4 +19,5 @@ export interface TreeNode {
 }
 export function parseTree(raw: Buffer | string): TreeNode[];
 export function appNodes(nodes: TreeNode[], pkg: string, extraPackages?: string[]): TreeNode[];
+export function screenNodes(nodes: TreeNode[], pkg: string, extraPackages?: string[]): TreeNode[];
 export function detectPackage(nodes: TreeNode[]): string | null;

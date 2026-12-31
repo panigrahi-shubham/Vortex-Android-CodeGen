@@ -64,6 +64,8 @@ export class Tester {
   }
   /** Opens a screen by its link. A shortcut: Vortex has no tool for links, a person would tap there. */
   async open(link: string, id: string): Promise<void> {
+    // The same product again would stay as the last case left it: scrolled, with another amount.
+    if (link.startsWith('product/')) await this.open('home', 'home-screen');
     this.adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-d', `'stockpilot://${link}'`, this.app);
     await sleep(700);
     await this.look();
@@ -71,12 +73,13 @@ export class Tester {
   }
   async scrollTo(by: By): Promise<Element> {
     const high = () => Math.max(...this.screen.map((e) => e.y + e.h));
-    for (let i = 0; i < 9; i++) {
+    // Down to the end, then back up to the top.
+    for (let i = 0, back = false; i < 24; i++) {
       const e = this.get(by), h = high();
       if (e && e.y > 0.1 * h && e.y + e.h < 0.84 * h) return e;
       const before = JSON.stringify(this.screen.map((x) => [x.id, x.text, x.y]));
-      await this.act({ action: 'scroll', direction: e && e.y <= 0.1 * h ? 'up' : 'down' });
-      if (JSON.stringify(this.screen.map((x) => [x.id, x.text, x.y])) === before) { const last = this.get(by); if (last) return last; break; }
+      await this.act({ action: 'scroll', direction: (e ? e.y <= 0.1 * h : back) ? 'up' : 'down' });
+      if (JSON.stringify(this.screen.map((x) => [x.id, x.text, x.y])) === before) { const last = this.get(by); if (last) return last; if (back) break; back = true; }
     }
     throw new Error(`not found by scrolling: ${JSON.stringify(by)}`);
   }

@@ -1,7 +1,7 @@
 // Watches the phone after an action until the picture stands still, and says what was wrong on the way:
 // a blank or black screen, loading that does not end, and content that jumps. Fixed rules, no AI.
 
-import { appNodes, type TreeNode } from '../tree.js';
+import { screenNodes, type TreeNode } from '../tree.js';
 import { decodePng, gray, type Image } from '../visual/png.ts';
 import { maskNodes, paintOver, privateBoxes, unreadableAreas, type Box } from './privacy.ts';
 
@@ -93,13 +93,17 @@ export interface WatchOptions {
 export async function watch(phone: Source, o: WatchOptions): Promise<Watched> {
   const now = o.now ?? Date.now, t0 = now(), at = () => now() - t0, quiet = o.quietMs ?? 450;
   const frames: Frame[] = [], trees: TreeAt[] = o.before ? [{ start: -1, end: 0, nodes: o.before }] : [];
-  let done = false, failed: unknown = null;
+  let done = false, unpainted = false, failed: unknown = null;
   const still = () => {
+    unpainted = false;
     const f = frames.at(-1), t = trees.at(-1), p = trees.at(-2);
     if (!f || !t || !p || t.start < 0 || p.start < 0 || layout(t.nodes) !== layout(p.nodes)) return false;
     let from = f;
     for (let i = frames.length - 2; i >= 0 && motion(frames[i], f).share <= SAME; i--) from = frames[i];
-    return from !== f && f.end - from.start >= quiet && !loadingSigns(t.nodes).length;
+    if (from === f || f.end - from.start < quiet || loadingSigns(t.nodes).length) return false;
+    // Nothing is drawn yet, although the controls are there: a slow phone needs more time.
+    unpainted = t.nodes.some((n) => n.text && n.rect.y > 0.14 * f.full.height && n.rect.y < 0.9 * f.full.height) && emptiness(f.img) === 'blank';
+    return !unpainted;
   };
   const limit = () => (trees.length && loadingSigns(trees.at(-1)!.nodes).length ? Math.max(o.maxMs, o.loadingMs) : o.maxMs);
   const over = () => done || failed !== null || at() >= limit();
@@ -124,6 +128,7 @@ export async function watch(phone: Source, o: WatchOptions): Promise<Watched> {
   const guard = (job: Promise<void>) => job.catch((e) => { failed ??= e; });
   await Promise.all([guard(pictures()), guard(controls())]);
   if (failed !== null) throw failed;
+  done ||= unpainted;
   let settled = frames.length - 1;
   while (settled > 0 && motion(frames[settled - 1], frames.at(-1)!).share <= SAME) settled--;
   return { frames, trees, stable: done, stableAt: done ? frames[settled]?.end ?? 0 : at(), tookMs: at(), every: frames.length > 1 ? Math.round((frames.at(-1)!.start - frames[0].start) / (frames.length - 1)) : 0 };
@@ -131,11 +136,12 @@ export async function watch(phone: Source, o: WatchOptions): Promise<Watched> {
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
-/** `moves`: the action itself moves the content (a scroll), so moving is not a fault. */
-export function flagsOf(w: Watched, app: string, moves = false): Flag[] {
+/** `moves`: the action itself moves the content (a scroll), so moving is not a fault. `starts`: the action starts the app,
+ * and Android shows an empty window until the app draws its first screen. */
+export function flagsOf(w: Watched, app: string, moves = false, starts = false): Flag[] {
   const flags: Flag[] = [], last = w.frames.at(-1), lastTree = w.trees.at(-1);
   if (!last || !lastTree) return flags;
-  const mine = (t: TreeAt) => appNodes(t.nodes, app);
+  const mine = (t: TreeAt) => screenNodes(t.nodes, app);
   const finalNodes = mine(lastTree);
 
   // ---- blank and black: each stretch of empty pictures
@@ -146,6 +152,7 @@ export function flagsOf(w: Watched, app: string, moves = false): Flag[] {
     let j = i;
     while (j + 1 < empty.length && empty[j + 1] === kind) j++;
     const atEnd = j === empty.length - 1, from = w.frames[i].start, to = w.frames[j].end;
+    if (starts && !atEnd && to - from < 2000) { i = j; continue; }
     const named = finalNodes.filter((n) => n.text && n.rect.h > 0).length;
     if (kind === 'black' && atEnd && named >= 2) flags.push({ flag: 'PICTURE_BLOCKED', what: 'The picture is black, but the controls have text. The app probably forbids screenshots of this screen, so Vortex cannot judge how it looks.', from_ms: from, to_ms: to, at_the_end: true });
     else {
@@ -226,7 +233,7 @@ export function strip(w: Watched, app: string, showUnreadable: boolean): { img: 
   picks.forEach((f, k) => {
     const from = w.trees.findLastIndex((t) => t.end <= f.start), to = w.trees.findIndex((t) => t.start >= f.end);
     const around = from >= 0 && to >= 0 ? w.trees.slice(from, to + 1) : [];
-    const known = around.length > 0 && around.every((t) => same(t.nodes, around[0].nodes)) && appNodes(around[0].nodes, app).length > 0;
+    const known = around.length > 0 && around.every((t) => same(t.nodes, around[0].nodes)) && screenNodes(around[0].nodes, app).length > 0;
     const pic = { ...f.img, data: Uint8Array.from(f.img.data) };
     const s = f.img.width / f.full.width, small = (b: Box) => ({ x: b.x * s, y: b.y * s, w: b.w * s, h: b.h * s });
     if (known) paintOver(pic, [...privateBoxes(around[0].nodes, maskNodes(around[0].nodes)), ...(showUnreadable ? [] : unreadableAreas(around[0].nodes))].map(small), 2);

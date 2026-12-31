@@ -158,6 +158,21 @@ export function appNodes(nodes, pkg, extraPackages = []) {
   return reindex(nodes.filter((n) => keep.has(n.id)));
 }
 
+// The same, also for a dialog or a sheet. React Native opens these in a window of their own, where no control carries
+// the name of the app. Use it only while the app is in front. The status bar and the keyboard do carry names.
+export function screenNodes(nodes, pkg, extraPackages = []) {
+  const own = appNodes(nodes, pkg, extraPackages);
+  if (own.length) return own;
+  const all = (id) => [nodes[id], ...nodes[id].childIds.flatMap(all)];
+  const keep = new Set();
+  for (const root of nodes.filter((n) => n.parentId === null)) {
+    const part = all(root.id);
+    if (part.some((n) => n.identifier.includes(':id/') && !n.identifier.startsWith('android:id/'))) continue;
+    if (part.some((n) => n.text || n.label || n.identifier && !n.identifier.startsWith('android:id/'))) part.forEach((n) => keep.add(n.id));
+  }
+  return reindex(nodes.filter((n) => keep.has(n.id)));
+}
+
 function reindex(list) {
   const map = new Map(list.map((n, i) => [n.id, i]));
   return list.map((n, i) => ({

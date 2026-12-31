@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { exec, spawn } from 'node:child_process';
-import { appNodes, hashNodes, detectPackage, toNested } from './tree.js';
+import { appNodes, screenNodes, hashNodes, detectPackage, toNested } from './tree.js';
 import { annotate } from './locators.js';
 import { suggest } from './suggest.js';
 import { generate } from './codegen.js';
@@ -239,8 +239,9 @@ const recorderContext = {
   screenshot: () => state.shot || null,
 };
 
-function annotatedApp(rawNodes) {
-  let nodes = appNodes(rawNodes, opts.pkg);
+function annotatedApp(rawNodes, activity) {
+  // Dialogs and sheets of the app carry no package name, so the activity has to say that the app is in front.
+  let nodes = (activity?.startsWith(`${opts.pkg}/`) ? screenNodes : appNodes)(rawNodes, opts.pkg);
   if (!nodes.length) {
     // Inspect another foreground app without replacing the configured launch target.
     const found = detectPackage(rawNodes);
@@ -264,7 +265,7 @@ async function capture(settledRaw) {
   const began=performance.now();
   try {
   const {shot,raw,activity,capturedAt}=await captureEvidence(dev,settledRaw);
-  const nodes = annotatedApp(raw);
+  const nodes = annotatedApp(raw, activity);
   const size = pngSize(shot) || (await dev.size());
   state = { nodes, size, raw, shot, activity, capturedAt, screenId: randomUUID(), captureMs: Math.round(performance.now()-began) };
   return payload(shot, nodes, size, dev, activity);
@@ -285,7 +286,8 @@ async function suggestLocator(body, signal) {
     async readScreen() {
       const dev = await getDevice();
       const raw = await readTree(dev);
-      return { nodes: annotatedApp(raw), activity: await Promise.resolve(dev.activity?.()).catch(() => null) };
+      const activity = await Promise.resolve(dev.activity?.()).catch(() => null);
+      return { nodes: annotatedApp(raw, activity), activity };
     },
     webviews: { list: () => webviews.list(), evaluate: (id, script) => readWebview(['eval', id, script]) },
     providers: locatorAi.makeProviders(config),
@@ -348,7 +350,7 @@ async function settle(dev, maxMs = 8000) {
   await sleep(250);
   for (;;) {
     raw = await readTree(dev);
-    const nodes = appNodes(raw, opts.pkg);
+    const nodes = screenNodes(raw, opts.pkg);
     const h = hashNodes(nodes);
     if (prev !== null && h === prev) {matched=true;break;}
     prev = h;
