@@ -39,6 +39,12 @@ jobs:
           heap-size: 256M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
           script: bash scripts/android-check.sh
+      - name: Put the evidence in the log
+        if: ${{ !cancelled() }}
+        run: |
+          tar -C android-evidence -czf "$RUNNER_TEMP/evidence.tgz" . || exit 0
+          ls -l "$RUNNER_TEMP/evidence.tgz"
+          echo EVIDENCE-BEGIN; base64 -w 4000 "$RUNNER_TEMP/evidence.tgz"; echo EVIDENCE-END
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

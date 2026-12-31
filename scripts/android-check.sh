@@ -11,4 +11,5 @@ $A shell settings put secure show_ime_with_hard_keyboard 1
 $A install -r "$RUNNER_TEMP/app.apk"
 $A shell dumpsys window policy > "$VORTEX_EVIDENCE_DIR/policy.txt" || true
 $A shell dumpsys package com.stockpilot.b2b > "$VORTEX_EVIDENCE_DIR/package.txt" || true
+node node_modules/mobilecli/index.js devices || true
 npm run test:android

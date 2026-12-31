@@ -7,6 +7,7 @@
  * Run: npm run test:unit
  * Needs: Node.js 22.18+
  */
+import { avdNameFrom } from '../../src/device.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { abiFamily, assertSerial, createDeviceManager, detailsFrom, parseAdbDevices, parseGetprop, parseWmDensity, parseWmSize } from '../../src/devices/device-manager.ts';
@@ -141,4 +142,10 @@ test('Wi-Fi connection validates its endpoint and requires a ready transport', a
 test('a successful adb exit with a failed connection is not ready', async () => {
   const dm = createDeviceManager(async (args) => args[0] === 'connect' ? 'failed to connect: refused' : 'List of devices attached\n');
   await assert.rejects(dm.connect('phone.example:5555'), /refused/);
+});
+
+test('an emulator has the name of its virtual device in Mobilecli', () => {
+  assert.equal(avdNameFrom('Pixel_7_API_34\r\nOK\r\n'), 'Pixel_7_API_34');
+  assert.equal(avdNameFrom('KO: unknown command'), null);
+  assert.equal(avdNameFrom(''), null);
 });

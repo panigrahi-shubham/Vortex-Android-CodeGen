@@ -151,7 +151,7 @@ async function networkBridge() {
   if (!make) throw Object.assign(new Error('Fake server answers need MobileWright 1.6 or newer. Run npm ci in the Vortex folder (and in your output project), then start Vortex again.'), { httpStatus: 409, code: 'RUNNER_TOO_OLD' });
   const dev = await getDevice();
   await liveWebviewRpc.ready();
-  return make((method, params, timeoutMs) => liveWebviewRpc.network(method, { deviceId: opts.mobilecliDevice || dev.serial, ...params }, timeoutMs));
+  return make((method, params, timeoutMs) => dev.mobilecliId().then((deviceId) => liveWebviewRpc.network(method, { deviceId, ...params }, timeoutMs)));
 }
 
 async function getDevice() {
@@ -185,7 +185,7 @@ async function readWebviewOf(dev, args, raw) {
     return mockWebHost.page.evaluate(args[2]);
   }
   if (dev.source !== 'mobilecli' || opts.treeCmd !== 'mobilecli dump ui') throw Object.assign(new Error('DOM inspection uses the existing Mobilecli owner. Start with the default tree command and --tree-source mobilecli; do not mix it with uiautomator or another inspector.'), { httpStatus: 409, code: 'WEBVIEW_SOURCE_CONFLICT' });
-  return webviewRead(localMobilecli(), (dev.serial === currentSerial() && opts.mobilecliDevice) || dev.serial, args);
+  return webviewRead(localMobilecli(), await dev.mobilecliId(), args);
 }
 
 /** An action of the connected AI takes a few seconds. The person's click waits for it instead of failing. */
@@ -513,7 +513,7 @@ const server = http.createServer(async (req, res) => {
               const expression = `(${performDomAction.toString()})(${JSON.stringify(command)})`;
               if (opts.mock) return mockWebHost.page.evaluate(expression);
               const dev = await getDevice();
-              return liveWebviewRpc.call('device.webview.evaluate', { deviceId: opts.mobilecliDevice || dev.serial, id: prepared.viewId, expression });
+              return liveWebviewRpc.call('device.webview.evaluate', { deviceId: await dev.mobilecliId(), id: prepared.viewId, expression });
             },
             observe: async prepared => {
               const screen = await capture();
