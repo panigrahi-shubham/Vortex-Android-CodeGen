@@ -65,6 +65,9 @@ test('check_screen on a real screen, with and without the keyboard', { skip, tim
   await act('type', { action: 'type', element: ref(seen, 'id=login-email-input '), text: 'priya@freshmart.in' });
   const typing = keep('check-keyboard', await ai.call('check_screen'));
   assert.equal(typing.own.keyboard, 'open', typing.text);
+  assert.deepEqual(typing.data.problems.filter((p: any) => /letters of/.test(p.what)), [], 'the keys are not letters of the app');
+  const covered = await ai.call('do_action', { action: 'tap', locator: { by: 'id', value: 'login-submit-button' } });
+  assert.match(covered.text, /BEHIND_KEYBOARD/, 'a tap must not press a key of the keyboard');
   await act('hide-keyboard', { action: 'back' });
 });
 
@@ -87,15 +90,16 @@ test('every condition works on Android and is undone', { skip, timeout: 400_000 
   await set('normal');
   await set('offline');
   assert.throws(() => adb('shell', 'ping', '-c', '1', '-W', '3', '8.8.8.8'), 'really offline');
-  await set('slow_network');
+  if (Number(adb('shell', 'getprop', 'ro.build.version.sdk')) >= 33) await set('slow_network');
+  else assert.match((await ai.call('set_condition', { condition: 'slow_network' })).text, /version 13/);
   await set('normal');
   await set('background');
   assert.ok(!adb('shell', 'dumpsys', 'activity', 'activities').match(/topResumedActivity=.*com\.stockpilot/), 'not in front');
   await set('normal');
   ref(await ai.call('get_screen', { picture: false }), 'login-email-input');
-  await set('locked');
-  await set('normal');
-  ref(await ai.call('get_screen', { picture: false }), 'login-email-input');
+  const lock = await ai.call('set_condition', { condition: 'locked' });
+  if (lock.isError) assert.match(lock.text, /PERSON_NEEDED/); // a phone with a PIN: Vortex must not lock itself out
+  else { keep('locked', lock); await set('normal'); ref(await ai.call('get_screen', { picture: false }), 'login-email-input'); }
   await set('app_closed');
   assert.throws(() => adb('shell', 'pidof', APP));
   await set('normal');
@@ -121,6 +125,7 @@ test('raw captures for the rules', { skip: skip || (evidence ? false : 'only wit
   const step = async (name: string, input: object) => act(name, { pictures: 'after', ...input });
   await step('email', { action: 'type', locator: { by: 'id', value: 'login-email-input' }, text: 'buyer@stockpilot.in' });
   await step('password', { action: 'type', locator: { by: 'id', value: 'login-password-input' }, text: 'Pilot@123' });
+  await step('close-keyboard', { action: 'back' });
   await step('sign-in', { action: 'tap', locator: { by: 'id', value: 'login-submit-button' }, wait_seconds: 15, expect: { text: 'autofill' } });
   await step('fill-code', { action: 'tap', locator: { by: 'id', value: 'otp-sms-banner' } });
   await step('verify', { action: 'tap', locator: { by: 'id', value: 'otp-verify-button' }, wait_seconds: 15 });

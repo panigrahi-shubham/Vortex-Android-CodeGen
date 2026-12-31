@@ -5,7 +5,7 @@
 import { isEditableControl } from '../../public/input-controls.js';
 import type { RecordedEvent } from '../model/recording.ts';
 import type { TreeNode } from '../tree.js';
-import { idWords } from './privacy.ts';
+import { idWords, withoutIcons } from './privacy.ts';
 
 export type RiskKind = 'pay' | 'call' | 'message' | 'delete' | 'post' | 'unknown' | 'command';
 export interface Risk { kind: RiskKind; because: string }
@@ -22,8 +22,8 @@ const SUBMIT = /^\s*(?:submit|सबमिट करें|జమ చేయం�
 /** Says nothing by itself; the dialog around it does. */
 const YES = /^\s*(?:yes|ok|okay|confirm|continue|proceed|agree|accept|allow|done|yes,.*|हाँ|हां|ठीक है|అవును|సరే)\s*[.!]?\s*$/i;
 
-/** Words that only name a place or a setting, which are safe to open. */
-const PLACES = /\b(?:messages|calls|payments|payment methods?|orders|comments|shared|recent calls|call history|phone number|email address|e-mail address|post office|post code|postcode)\b/gi;
+/** Words that only name a place, a setting or something that arrived, which are safe to open. */
+const PLACES = /\b(?:messages|calls|payments|payment methods?|orders|comments|incoming (?:sms|messages?)|(?:sms|e-?mail) (?:code|otp)|shared|recent calls|call history|phone number|email address|e-mail address|post office|post code|postcode)\b/gi;
 
 export function riskOfText(text: string): Risk | null {
   const plain = text.replace(PLACES, ' ');
@@ -87,7 +87,7 @@ export function riskOfTap(nodes: TreeNode[], x: number, y: number, chosen?: Tree
 
 /** Visible words of the smallest box around a control, such as the row it is in: tells one "Delete" from another. */
 export function rowOf(nodes: TreeNode[], n: TreeNode): string | null {
-  const words = (m: TreeNode): string[] => [...(m === n ? [] : [m.text]), ...(m === n ? [] : m.childIds.flatMap((id) => words(nodes[id])))].filter(Boolean);
+  const words = (m: TreeNode): string[] => [...(m === n ? [] : [withoutIcons(m.text)]), ...(m === n ? [] : m.childIds.flatMap((id) => words(nodes[id])))].filter(Boolean);
   for (let cur = n; cur.parentId !== null;) {
     cur = nodes[cur.parentId];
     const found = words(cur);

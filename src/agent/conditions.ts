@@ -46,21 +46,40 @@ export function createConditions(o: { adb: Adb; dir: string; log?: (...a: unknow
     return { showing: yes(/(?:mIsShowing|isKeyguardShowing|\bshowing)=(true|false)/), secure: yes(/(?:mKeyguardSecure|isKeyguardSecure|\bsecure)=(true|false)/) };
   };
   const running = async (sh: Shell, app: string) => (await sh('pidof', app).catch(() => '')) !== '';
-  const online = async (sh: Shell) => ({ wifi: await setting(sh, 'global', 'wifi_on'), data: await setting(sh, 'global', 'mobile_data') });
+  /** A phone with two SIM slots keeps one mobile data setting for each SIM. The plain one then says nothing. */
+  const dataOn = async (sh: Shell) => {
+    const sim = await setting(sh, 'global', 'multi_sim_data_call'), own = /^\d+$/.test(sim) ? await setting(sh, 'global', `mobile_data${sim}`) : 'null';
+    return own === 'null' || own === '' ? setting(sh, 'global', 'mobile_data') : own;
+  };
+  const flight = (sh: Shell) => setting(sh, 'global', 'airplane_mode_on');
+  const online = async (sh: Shell) => ({ wifi: await setting(sh, 'global', 'wifi_on'), data: await dataOn(sh) });
+  /** What Android uses now counts more than its settings. */
+  const isOffline = async (sh: Shell) => {
+    const used = /Active default network:\s*(\S+)/i.exec(await sh('dumpsys', 'connectivity').catch(() => ''))?.[1];
+    if (used) return used === 'none';
+    const n = await online(sh);
+    return n.wifi === '0' && ['0', 'null'].includes(n.data);
+  };
 
   /** Each one: read how it is, change it, check it, and put it back. */
   const kinds: Record<Condition, { before(sh: Shell, s: SetOptions): Promise<Record<string, string>>; set(sh: Shell, s: SetOptions, serial: string): Promise<string>; restore(sh: Shell, e: Entry, serial: string): Promise<void> }> = {
     offline: {
       async before(sh, s) {
         if (s.network) throw new AgentError('WOULD_LOSE_PHONE', 'This phone is connected over Wi-Fi. Going offline would cut it off, and Vortex could not bring it back. Use a USB cable for this check.');
-        return online(sh);
+        return { ...await online(sh), flight: await flight(sh) };
       },
       async set(sh) {
         await sh('svc', 'wifi', 'disable'); await sh('svc', 'data', 'disable');
-        await until('Android did not switch the network off. Some phones do not allow it over USB. Switch on flight mode by hand.', async () => (await setting(sh, 'global', 'wifi_on')) === '0' && ['0', 'null'].includes(await setting(sh, 'global', 'mobile_data')));
-        return 'Wi-Fi and mobile data are off.';
+        try { await until('', () => isOffline(sh)); return 'Wi-Fi and mobile data are off.'; } catch { /* some phones need flight mode */ }
+        await sh('cmd', 'connectivity', 'airplane-mode', 'enable').catch(() => {});
+        await until('Android did not switch the network off. Some phones do not allow it over USB. Switch on flight mode by hand.', () => isOffline(sh));
+        return 'The phone is in flight mode, because switching off Wi-Fi and mobile data was not enough. Calls do not reach it until this ends.';
       },
       async restore(sh, e) {
+        if (e.before.flight === '0' && await flight(sh) === '1') {
+          await sh('cmd', 'connectivity', 'airplane-mode', 'disable');
+          await until('Flight mode is still on.', async () => await flight(sh) !== '1');
+        }
         // 2 and 3 are Wi-Fi together with flight mode.
         if (e.before.wifi !== '0') await sh('svc', 'wifi', 'enable');
         if (e.before.data !== '0' && e.before.data !== 'null') await sh('svc', 'data', 'enable');

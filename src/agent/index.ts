@@ -19,6 +19,7 @@ import type { TreeNode } from '../tree.js';
 import type { RecorderContext } from '../vortex/index.ts';
 import type { createWebviewInspector } from '../webview-inspector.ts';
 import { createConditions, practiceAdb } from './conditions.ts';
+import { onKeyboard } from './layout-check.ts';
 import { createEvidence } from './evidence.ts';
 import { flagsOf, strip, watch, type Watched } from './frames.ts';
 import { candidates, resolve, SIDES, stepConfidence, type Finder, type Found } from './locators.ts';
@@ -343,7 +344,7 @@ export function createAgent(d: AgentDeps) {
     return (!e.text || has(e.text)) && (!e.gone || !has(e.gone)) && (!e.picture_changes || moved());
   }
 
-  interface Plan { what: string; key: string; risk: Risk | null; found?: Found; moves?: boolean; run(phone: Phone): Promise<unknown> }
+  interface Plan { what: string; key: string; risk: Risk | null; found?: Found; moves?: boolean; /** Where the finger goes down. */ touch?: { x: number; y: number }; run(phone: Phone): Promise<unknown> }
 
   function plan(s: Session, body: Body, now: Look, raw: TreeNode[]): Plan {
     const kind = body.action, { app } = locked(s);
@@ -375,7 +376,7 @@ export function createAgent(d: AgentDeps) {
       const from = { x: clamp(c.x - dx * far.x, size.width), y: clamp(c.y - dy * far.y, size.height) }, to = { x: clamp(c.x + dx * far.x, size.width), y: clamp(c.y + dy * far.y, size.height) };
       // The finger moves the other way: scrolling right means swiping left.
       const risk = riskOfSwipe(raw, from.x, from.y, direction === 'right' ? 'left' : direction === 'left' ? 'right' : direction, size.width);
-      return { what: `Scroll ${direction}${at ? ` on "${name(at)}"` : ''}`, key: `scroll|${direction}|${from.x},${from.y}`, risk, moves: true, run: (p) => p.swipe(from.x, from.y, to.x, to.y, 400) };
+      return { what: `Scroll ${direction}${at ? ` on "${name(at)}"` : ''}`, key: `scroll|${direction}|${from.x},${from.y}`, risk, moves: true, touch: from, run: (p) => p.swipe(from.x, from.y, to.x, to.y, 400) };
     }
     if (kind === 'type') {
       const found = body.locator !== undefined ? findNow(now, findersFrom(body)) : undefined;
@@ -391,7 +392,7 @@ export function createAgent(d: AgentDeps) {
       if (typeof value !== 'string' || !value.length || value.length > 2000) throw new AgentError('BAD_INPUT', 'Give the text to type (1 to 2000 characters), or secret_name.', 400);
       if (/[^\x20-\x7e]/.test(value)) throw new AgentError('BAD_INPUT', 'Android can only type plain letters, digits and signs this way, without line breaks. Ask the person to type other text.', 400);
       const p0 = middle(n), typed = value;
-      return { what: `Type into "${name(n)}"`, key: `type|${print(n)}`, risk: null, found, run: async (p) => { await p.replaceText(p0.x, p0.y); await p.text(typed); } };
+      return { what: `Type into "${name(n)}"`, key: `type|${print(n)}`, risk: null, found, touch: p0, run: async (p) => { await p.replaceText(p0.x, p0.y); await p.text(typed); } };
     }
     if (kind === 'tap') {
       let point: { x: number; y: number }, chosen: TreeNode | undefined;
@@ -410,7 +411,7 @@ export function createAgent(d: AgentDeps) {
       // "Delete" says little: the person must see on which row, and the approval holds for that row only.
       const at = chosen ?? touched(now.seen.nodes, point.x, point.y)[0];
       const row = risk && at ? rowOf(now.seen.nodes, at) : null;
-      return { what: (chosen ? `Tap "${name(chosen)}"` : `Tap the point ${body.x}, ${body.y}`) + (row ? `, next to "${mask(row).slice(0, 160)}"` : ''), key: `tap|${chosen ? print(chosen) : ''}|${point.x},${point.y}|${row ?? ''}`, risk, found, run: (p) => p.tap(point.x, point.y) };
+      return { what: (chosen ? `Tap "${name(chosen)}"` : `Tap the point ${body.x}, ${body.y}`) + (row ? `, next to "${mask(row).slice(0, 160)}"` : ''), key: `tap|${chosen ? print(chosen) : ''}|${point.x},${point.y}|${row ?? ''}`, risk, found, touch: point, run: (p) => p.tap(point.x, point.y) };
     }
     throw new AgentError('BAD_INPUT', 'action must be tap, type, scroll, back or open_app.', 400);
   }
@@ -427,6 +428,7 @@ export function createAgent(d: AgentDeps) {
         const before = await take(phone, app, pictures === 'both', 1500);
         const p = plan(s, body, before, before.seen.nodes);
         const key = `${serial}|${app}|${p.key}`;
+        if (p.touch && !d.mock && onKeyboard(await evidence.keyboard(serial, before.seen.size), p.touch)) throw new AgentError('BEHIND_KEYBOARD', 'The open keyboard covers this place, so the finger would press a key and not the app. Nothing was done. Close the keyboard with do_action "back", then try again.');
         if (p.risk && !(approval && approvals.use(approval, key))) return { ask: { ...p, key, risk: p.risk } };
         s.logsSince = await phoneClock(serial) ?? s.logsSince;
         const t0 = Date.now();

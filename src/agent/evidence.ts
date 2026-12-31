@@ -169,7 +169,7 @@ export function createEvidence(d: EvidenceDeps) {
     });
   }
 
-  return { check, compareScreens, setCondition, savedNames };
+  return { check, compareScreens, setCondition, savedNames, keyboard };
 }
 
 /** Two pictures next to each other, as high as the higher one. */

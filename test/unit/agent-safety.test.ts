@@ -104,8 +104,9 @@ test('a web page that cannot be read is covered', () => {
 
 test('risky words are found and harmless ones are not', () => {
   const kinds: [string, string][] = [['Pay ₹500', 'pay'], ['Place order', 'pay'], ['Buy now', 'pay'], ['Call supplier', 'call'], ['Send enquiry', 'message'], ['Share', 'message'], ['WhatsApp', 'message'], ['Delete', 'delete'], ['Remove item', 'delete'], ['Cancel order', 'delete'], ['Publish', 'post'], ['Submit review', 'post'], ['हटाएं', 'delete'], ['భుగతాన', 'x']];
+  for (const text of ['Send SMS', 'Reply to incoming SMS']) assert.equal(riskOfText(text)?.kind, 'message', text);
   for (const [text, kind] of kinds) if (kind !== 'x') assert.equal(riskOfText(text)?.kind, kind, text);
-  for (const text of ['My Products', 'Messages', 'Orders', 'Payment methods', 'Edit', 'Search', 'Login', 'Add to cart', 'Phone number', 'Email address', 'Cancel', 'Next', 'Categories']) assert.equal(riskOfText(text), null, text);
+  for (const text of ['My Products', 'Messages', 'Orders', 'Payment methods', 'Edit', 'Search', 'Login', 'Add to cart', 'Phone number', 'Email address', 'Cancel', 'Next', 'Categories', 'Incoming SMS. Tap to autofill', 'Enter SMS code']) assert.equal(riskOfText(text), null, text);
   for (const [url, kind] of [['tel:123', 'call'], ['sms:123', 'message'], ['mailto:a@b.c', 'message'], ['upi://pay?pa=x', 'pay'], ['stockpilot://order/delete/4', 'delete']]) assert.equal(riskOfLink(url)?.kind, kind, url);
   assert.equal(riskOfLink('stockpilot://product/12'), null);
 });

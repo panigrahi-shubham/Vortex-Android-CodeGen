@@ -15,7 +15,7 @@ import { test } from 'node:test';
 import { compare, itemsOf, itemsOfPage, type SavedScreen } from '../../src/agent/compare.ts';
 import { createConditions, practiceAdb } from '../../src/agent/conditions.ts';
 import { emptiness, flagsOf, strip, watch } from '../../src/agent/frames.ts';
-import { checkScreen, keyboardFrom } from '../../src/agent/layout-check.ts';
+import { checkScreen, keyboardFrom, onKeyboard } from '../../src/agent/layout-check.ts';
 import { mask, maskNodes } from '../../src/agent/privacy.ts';
 import type { Adb } from '../../src/devices/device-manager.ts';
 import { appNodes, parseTree, type TreeNode } from '../../src/tree.js';
@@ -240,4 +240,35 @@ test('icon characters are not text, and a box that is too narrow for its text is
   assert.deepEqual(maskNodes(nodes).map((m) => m.text), ['', '', 'Forgot password?', 'Remember me']);
   const found = checkScreen({ nodes, img: { width: 1080, height: 1920, data: new Uint8Array(1080 * 1920 * 4).fill(255) }, keyboard: null, name: (n) => n.text });
   assert.deepEqual(found.map((p) => [p.kind, p.nodes[0].text]), [['cut_off', 'Forgot password?']]);
+});
+
+test('the keys of an open keyboard are not read as cut-off letters, and a touch there is not a touch on the app', () => {
+  const nodes = tree([{ text: 'Remember me', at: [40, 800, 200, 40] }]), keys = paint(WHITE, letters(40, 790, 200, 60)), keyboard = { x: 0, y: 700, w: W, h: 500 };
+  assert.equal(problems(nodes, keys).length, 1, 'without a keyboard these are cut-off letters');
+  assert.deepEqual(problems(nodes, keys, { keyboard }), []);
+  assert.deepEqual([onKeyboard(keyboard, { x: 5, y: 900 }), onKeyboard(keyboard, { x: 5, y: 699 }), onKeyboard(null, { x: 5, y: 900 }), onKeyboard('unknown', { x: 5, y: 900 })], [true, false, false, false]);
+});
+
+test('offline on a phone with two SIM slots, and on one that needs flight mode', async () => {
+  const o = { app: APP, network: false, emulator: false };
+  /** Data setting of SIM 2 only; `net` says what is still connected. */
+  const phoneWith = (data: string, stubborn: boolean) => {
+    const v: Record<string, string> = { wifi_on: '1', mobile_data: '1', multi_sim_data_call: '2', mobile_data2: data, airplane_mode_on: '0' };
+    const adb: Adb = async (args) => {
+      const a = args.slice(3);
+      if (a[0] === 'settings') return v[a[3]] ?? 'null';
+      if (a[0] === 'svc') { if (!(stubborn && a[1] === 'data')) v[a[1] === 'wifi' ? 'wifi_on' : 'mobile_data2'] = a[2] === 'enable' ? '1' : '0'; return ''; }
+      if (a[0] === 'cmd' && a[1] === 'connectivity') { v.airplane_mode_on = a[3] === 'enable' ? '1' : '0'; return ''; }
+      if (a[0] === 'dumpsys') return `Active default network: ${v.airplane_mode_on === '0' && (v.wifi_on === '1' || v.mobile_data2 === '1') ? '104 VALIDATED' : 'none'}`;
+      throw new Error(a.join(' '));
+    };
+    return { v, c: createConditions({ adb, dir: fs.mkdtempSync(path.join(os.tmpdir(), 'vortex-cond-')), wait: async () => {} }) };
+  };
+  for (const [data, stubborn, says] of [['1', false, /Wi-Fi and mobile data are off/], ['0', false, /are off/], ['1', true, /flight mode/]] as const) {
+    const { v, c } = phoneWith(data, stubborn), was = { ...v };
+    assert.match(await c.set('p1', 'offline', o), says);
+    assert.notDeepEqual(v, was);
+    assert.deepEqual((await c.restore('p1')).failed, []);
+    assert.deepEqual(v, was, 'mobile data that was off stays off');
+  }
 });

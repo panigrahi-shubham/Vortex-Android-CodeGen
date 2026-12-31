@@ -31,8 +31,10 @@ export function checkScreen(c: CheckInput): Problem[] {
 
   // ---- text on text, or a button on another one
   const solid = shown.filter((n) => textLeaf(n) || BUTTON.test(n.type) || isEditableControl(n));
+  /** The pixels there belong to the keyboard, not to the app. */
+  const behindKeys = (n: TreeNode) => !!c.keyboard && area(common(n.rect, c.keyboard)) > 0;
   const inked = new Map<number, Box | null>();
-  const ink = (n: TreeNode) => { if (!inked.has(n.id)) inked.set(n.id, inkOf(img, common(n.rect, screen))?.box ?? null); return inked.get(n.id)!; };
+  const ink = (n: TreeNode) => { if (!inked.has(n.id)) inked.set(n.id, behindKeys(n) ? null : inkOf(img, common(n.rect, screen))?.box ?? null); return inked.get(n.id)!; };
   for (let i = 0; i < solid.length; i++) for (let j = i + 1; j < solid.length; j++) {
     const a = solid[i], b = solid[j], both = common(a.rect, b.rect);
     if (both.w < 4 * dp || both.h < 4 * dp || parents(a).includes(b) || parents(b).includes(a)) continue;
@@ -60,6 +62,7 @@ export function checkScreen(c: CheckInput): Problem[] {
     // One line of text needs about half its height per letter. A box much narrower than that cannot show it all.
     const letters = [...withoutIcons(n.text)].length, edge = inScroll && (r.x <= inScroll.rect.x + 2 || right(r) >= right(inScroll.rect) - 2);
     if (letters >= 4 && r.h < 28 * dp && r.w < 0.18 * letters * r.h && !edge && right(r) < screen.w - 2) { add('cut_off', 'maybe', [n], `The box of "${name(n)}" is too narrow for its text, so a part of it is not shown.`); continue; }
+    if (behindKeys(n)) continue;
     const spot = inkOf(img, common(r, screen));
     if (spot && r.h > 8 * dp && (spot.edges.bottom > 0.08 || spot.edges.top > 0.08)) add('cut_off', 'maybe', [n], `The letters of "${name(n)}" touch the ${spot.edges.bottom > 0.08 ? 'bottom' : 'top'} edge of their box, so they look cut off.`);
     else if (spot && spot.edges.right > 0.12) add('cut_off', 'maybe', [n], `The letters of "${name(n)}" run into the right edge of their box, so the end may be cut off.`);
@@ -90,7 +93,7 @@ export function checkScreen(c: CheckInput): Problem[] {
 
   // ---- images that show nothing
   for (const n of shown) {
-    if (!IMAGE.test(n.type) || n.rect.w < 40 * dp || n.rect.h < 40 * dp || area(n.rect) > 0.9 * area(screen)) continue;
+    if (!IMAGE.test(n.type) || n.rect.w < 40 * dp || n.rect.h < 40 * dp || area(n.rect) > 0.9 * area(screen) || behindKeys(n)) continue;
     const seen = common(n.rect, screen);
     if (area(seen) < 0.6 * area(n.rect) || n.childIds.length || shown.some((m) => m !== n && m.text && area(common(m.rect, seen)) > 0)) continue;
     if (flat(img, seen)) add('broken_image', 'maybe', [n], `The image "${name(n)}" shows only one colour. It may not have loaded.`);
@@ -156,6 +159,9 @@ export function keyboardFrom(shownDump: string, windowDump: string, size: { widt
   if (!Number.isFinite(top) || top < 0.2 * size.height || top >= size.height) return 'unknown';
   return { x: 0, y: top, w: size.width, h: size.height - top };
 }
+
+/** A touch there presses a key of the open keyboard, not the control behind it. */
+export const onKeyboard = (keyboard: Box | null | 'unknown', p: { x: number; y: number }): boolean => !!keyboard && keyboard !== 'unknown' && p.x >= keyboard.x && p.x < keyboard.x + keyboard.w && p.y >= keyboard.y && p.y < keyboard.y + keyboard.h;
 
 /** Frames around the problems, drawn into the picture. */
 export function outline(img: Image, boxes: Box[]): void {
