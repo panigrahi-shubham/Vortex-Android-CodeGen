@@ -6,7 +6,7 @@ import { annotate } from '../locators.js';
 import type { LocatorParts } from '../model/recording.ts';
 import { resolveParts } from '../model/resolve.ts';
 import { detectPackage, screenNodes, type TreeNode } from '../tree.js';
-import { shrink } from './frames.ts';
+import { emptiness, shrink } from './frames.ts';
 import { decodePng, encodePng, gray, resize, type Image } from '../visual/png.ts';
 import { maskId, maskNodes, paintOver, privateBoxes, unreadableAreas, withoutIcons, type Box, type MaskedNode } from './privacy.ts';
 import { AgentError, type SeenScreen } from './sessions.ts';
@@ -30,6 +30,8 @@ export interface Look {
   serial: string;
   /** Everything on the screen, also from other apps. Never leaves this process. */
   tree: TreeNode[];
+  /** Nothing is drawn, whatever the controls say. */
+  blank: boolean;
   seen: SeenScreen;
   activity: string | null;
   /** Null when Vortex may not show it. */
@@ -113,7 +115,7 @@ export async function look(phone: Phone, o: LookOptions): Promise<Look> {
   const img = decodePng(shot);
   const full = o.full ? { ...img, data: Uint8Array.from(img.data) } : img;
   const size = { width: img.width, height: img.height };
-  const small = shrink(img, 240), grey = { data: gray(small), width: small.width, height: small.height };
+  const small = shrink(img, 240), blank = emptiness(small) !== null, grey = { data: gray(small), width: small.width, height: small.height };
   const scale = Math.max(1, Math.max(img.width, img.height) / LONG_EDGE);
   if (o.picture && !otherApp) {
     const boxes: Box[] = privateBoxes(after, all);
@@ -148,7 +150,7 @@ export async function look(phone: Phone, o: LookOptions): Promise<Look> {
   }
   return {
     seen: { id: randomUUID().slice(0, 8), scale, size, layout: layout(nodes), nodes, refs, grey },
-    serial: phone.serial, tree: after,
+    serial: phone.serial, tree: after, blank,
     full, safe: picture ? img : null, nodes, masked,
     activity, picture, elements, more, hidden, covered, settled, settleMs, otherApp, over: otherApp || nodes.length ? null : coveringWindow(after),
     texts: [...new Set(masked.map((m) => (m.text || m.label).trim()).filter(Boolean))],

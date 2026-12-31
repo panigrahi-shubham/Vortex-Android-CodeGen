@@ -35,6 +35,7 @@ const person = (async () => {
     for (const a of (await windowCall('poll', { visible: true }).catch(() => ({ approvals: [] }))).approvals ?? []) {
       const allow = EXPECTED.some((e) => e.test(a.what));
       asked.push(`${allow ? 'allowed' : 'refused'}: ${a.what}`);
+      if (!allow) console.log(`the person refused (${a.because}): ${a.what.slice(0, 120)}`);
       console.log(`    [person] ${asked.at(-1)}`);
       await windowCall('decide', { id: a.id, allow });
     }

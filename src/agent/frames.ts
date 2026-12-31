@@ -71,6 +71,13 @@ export function emptiness(img: Image): 'black' | 'blank' | null {
   return [10, 5, 0].every((s) => (color >> s & 31) <= 1) ? 'black' : 'blank';
 }
 
+/** Soft grey boxes that stand in for content while it loads: nearly one colour, but not quite. */
+function placeholder(img: Image): boolean {
+  const top = Math.round(img.height * 0.14), bottom = Math.round(img.height * 0.9), counts = new Map<number, number>();
+  for (let i = top * img.width * 4; i < bottom * img.width * 4; i += 4) { const key = img.data[i] << 16 | img.data[i + 1] << 8 | img.data[i + 2]; counts.set(key, (counts.get(key) ?? 0) + 1); }
+  return Math.max(...counts.values()) < 0.9 * img.width * (bottom - top);
+}
+
 const LOADING_TYPE = /(?:ProgressBar|ActivityIndicator|ProgressIndicator)$/i;
 const LOADING_TEXT = /^\s*(?:loading|please wait|fetching|processing|refreshing|just a moment)\b/i;
 const shownNodes = (nodes: TreeNode[]) => nodes.filter((n) => n.visible !== false && n.rect.w > 0 && n.rect.h > 0);
@@ -137,7 +144,7 @@ export async function watch(phone: Source, o: WatchOptions): Promise<Watched> {
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
 /** `moves`: the action itself moves the content (a scroll), so moving is not a fault. `starts`: the action starts the app,
- * and Android shows an empty window until the app draws its first screen. */
+ * and Android shows an empty window until the app draws its first screen. Also when the screen was still empty before the action. */
 export function flagsOf(w: Watched, app: string, moves = false, starts = false): Flag[] {
   const flags: Flag[] = [], last = w.frames.at(-1), lastTree = w.trees.at(-1);
   if (!last || !lastTree) return flags;
@@ -152,7 +159,7 @@ export function flagsOf(w: Watched, app: string, moves = false, starts = false):
     let j = i;
     while (j + 1 < empty.length && empty[j + 1] === kind) j++;
     const atEnd = j === empty.length - 1, from = w.frames[i].start, to = w.frames[j].end;
-    if (starts && !atEnd && to - from < 2000) { i = j; continue; }
+    if (!atEnd && to - from < 2000 && (starts || kind === 'blank' && w.frames.slice(i, j + 1).every((f) => placeholder(f.img)))) { i = j; continue; }
     const named = finalNodes.filter((n) => n.text && n.rect.h > 0).length;
     if (kind === 'black' && atEnd && named >= 2) flags.push({ flag: 'PICTURE_BLOCKED', what: 'The picture is black, but the controls have text. The app probably forbids screenshots of this screen, so Vortex cannot judge how it looks.', from_ms: from, to_ms: to, at_the_end: true });
     else {

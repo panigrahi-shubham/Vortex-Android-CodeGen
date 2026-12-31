@@ -471,7 +471,7 @@ export function createAgent(d: AgentDeps) {
         }
         s.screen = after.seen;
         if (!after.otherApp && !after.over && !p.moves && opened(before.tree, after.tree, app)) s.opened = { at: Date.now(), tree: after.tree, conditions: conditions.active(serial).join() };
-        const what = story(seen, after, app, !!p.moves, body.action === 'open_app', pictures === 'way');
+        const what = story(seen, after, app, !!p.moves, body.action === 'open_app' || before.blank, pictures === 'way');
         what.screen_problems.unshift(...problems);
         const was = new Set(before.texts), is = new Set(after.texts);
         return {

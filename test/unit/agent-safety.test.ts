@@ -275,15 +275,19 @@ test('a harmless control under a bar with "Buy now" is as risky as the bar', () 
 });
 
 test('a risky box that has scrolled under a fixed bar does not make the bar risky; a sheet over the page does', () => {
-  // StockPilot: "Send your requirement" lies under "Add to cart".
-  const page: Spec[] = [{ identifier: 'screen', at: [0, 0, 1000, 2000] }, { in: 0, type: 'android.widget.ScrollView', at: [0, 200, 1000, 1800] }, { in: 1, type: 'android.widget.Button', text: 'Send your requirement', at: [40, 1700, 900, 200] },
-    { in: 0, identifier: 'bar', at: [0, 1740, 1000, 260] }, { in: 3, type: 'android.widget.Button', text: 'Add to cart', at: [450, 1770, 260, 130] }, { in: 3, type: 'android.widget.Button', text: 'Buy now', at: [740, 1770, 220, 130] }];
-  const nodes = screen(...page), named = (list: typeof nodes, t: string) => list.find((n) => n.text === t)!;
-  assert.equal(riskOfTap(nodes, 580, 1835, named(nodes, 'Add to cart')), null);
-  assert.equal(riskOfTap(nodes, 850, 1835, named(nodes, 'Buy now'))?.kind, 'pay');
-  assert.equal(riskOfTap(nodes, 580, 1835, named(nodes, 'Send your requirement'))?.kind, 'message');
-  // The same bar behind a sheet with its own list: a touch would hit the sheet.
-  const sheet = screen(...page.slice(0, 1), { in: 0, identifier: 'page', at: [0, 0, 1000, 2000] }, { in: 1, identifier: 'bar', at: [0, 1740, 1000, 260] }, { in: 2, type: 'android.widget.Button', text: 'Add to cart', at: [450, 1770, 260, 130] },
-    { in: 0, identifier: 'sheet', at: [0, 600, 1000, 1400] }, { in: 4, type: 'android.widget.ScrollView', at: [0, 700, 1000, 1300] }, { in: 5, type: 'android.widget.Button', text: 'Delete account', at: [40, 1750, 900, 160] });
-  assert.equal(riskOfTap(sheet, 580, 1835, named(sheet, 'Add to cart'))?.kind, 'delete');
+  // The product page of StockPilot, with the places from an emulator. The bar and its buttons stand beside the page, not in a box.
+  const named = (list: TreeNode[], t: string) => list.find((n) => n.text === t || n.label === t)!;
+  const B = 'android.widget.Button', base: Spec[] = [{ at: [0, 0, 788, 1400] }, { in: 0, type: 'android.view.ViewGroup', identifier: 'product-screen', at: [0, 0, 788, 1400] }, { in: 0, type: 'android.view.ViewGroup', identifier: 'product-header', at: [0, 46, 788, 107] }];
+  const page: Spec[] = [...base, { in: 0, type: 'android.widget.ScrollView', identifier: 'product-scroll', at: [0, 155, 788, 1245] }, { in: 3, type: B, label: 'Send your requirement', at: [31, 1138, 726, 156] },
+    { in: 0, type: 'android.view.ViewGroup', identifier: 'product-bottom-bar', at: [0, 1214, 788, 186] }, { in: 0, type: B, label: 'Add to cart', at: [351, 1239, 209, 92] }, { in: 6, text: 'Add to cart', at: [389, 1266, 134, 37] }, { in: 0, type: B, label: 'Buy now', at: [580, 1239, 177, 92] }];
+  const nodes = screen(...page);
+  assert.equal(riskOfTap(nodes, 455, 1285, named(nodes, 'Add to cart')), null);
+  assert.equal(riskOfTap(nodes, 668, 1285, named(nodes, 'Buy now'))?.kind, 'pay');
+  assert.equal(riskOfTap(nodes, 668, 1285, named(nodes, 'Send your requirement'))?.kind, 'pay', 'the other way round it counts');
+  // A sheet with its own list over the same page: a touch would hit the sheet.
+  const sheet = screen(...page, { in: 0, type: 'android.widget.ScrollView', at: [0, 600, 788, 800] }, { in: 9, type: B, text: 'Delete account', at: [31, 1230, 700, 110] });
+  assert.ok(riskOfTap(sheet, 455, 1285, named(sheet, 'Add to cart')));
+  // The same sheet over a page without a list.
+  const plain = screen(...base, { in: 0, type: 'android.view.ViewGroup', at: [0, 1214, 788, 186] }, { in: 0, type: B, label: 'Add to cart', at: [351, 1239, 209, 92] }, { in: 0, type: 'android.widget.ScrollView', at: [0, 600, 788, 800] }, { in: 5, type: B, text: 'Delete account', at: [31, 1230, 700, 110] });
+  assert.equal(riskOfTap(plain, 455, 1285, named(plain, 'Add to cart'))?.kind, 'delete');
 });

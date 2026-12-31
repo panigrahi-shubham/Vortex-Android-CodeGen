@@ -146,7 +146,7 @@ test('raw captures for the rules', { skip: skip || (evidence ? false : 'only wit
   await ai.call('release_device');
   const dir = path.join(evidence!, 'raw');
   fs.mkdirSync(dir, { recursive: true });
-  for (const link of ['login', 'home', 'catalog', 'cart', 'checkout', 'orders', 'compare', 'messages', 'notifications', 'qa-lab', 'seller', 'seller/leads', 'seller/product-form', 'settings', 'reports', 'help', 'market', 'browser', 'kyc', 'quick-list']) {
+  for (const link of ['login', 'home', 'catalog', 'product/SKU-10009', 'cart', 'checkout', 'orders', 'compare', 'messages', 'notifications', 'qa-lab', 'seller', 'seller/leads', 'seller/product-form', 'settings', 'reports', 'help', 'market', 'browser', 'kyc', 'quick-list']) {
     adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-d', `stockpilot://${link}`, APP);
     await new Promise((r) => setTimeout(r, 2500));
     const name = link.replace('/', '-');

@@ -103,6 +103,12 @@ test('content that jumps after it was shown is flagged; a scroll or a new screen
   assert.deepEqual(flagsOf(await watch(phone([{ until: 900, img: listPic, nodes: list }, { until: 1e9, img: paint(WHITE, letters(20, 500, 400, 80)), nodes: other }]), { ...FAST, quietMs: 1200, maxMs: 3500 }), APP), []);
 });
 
+test('soft grey boxes that stand in for content are not an empty screen, unless they stay', async () => {
+  const soft = paint([242, 243, 243], [[[236, 238, 237], 20, 150, 500, 500], [[236, 238, 237], 20, 700, 400, 60]]), page = tree([{ text: 'Rice', at: [20, 400, 300, 40] }]), done = paint(WHITE, letters(20, 400, 300, 40));
+  assert.deepEqual(flagsOf(await watch(phone([{ until: 500, img: soft, nodes: tree([]) }, { until: 1e9, img: done, nodes: page }]), { ...FAST, quietMs: 800, maxMs: 4000 }), APP), []);
+  assert.deepEqual(flagsOf(await watch(phone([{ until: 1e9, img: soft, nodes: tree([]) }]), FAST), APP).map((f) => [f.flag, f.at_the_end]), [['BLANK_SCREEN', true]]);
+});
+
 test('a notice that pushes a new screen down after the watching has ended is found at the next look', () => {
   const home = tree([{ text: 'Menu', at: [20, 80, 200, 40] }]);
   const pushed = tree([{ text: 'Orders', id: 'title', at: [20, 80, 200, 40] }, { text: 'Offer of the day', at: [20, 140, 300, 90] }, { text: 'Steel rod', at: [20, 300, 300, 40] }, { text: 'Copper wire', at: [20, 400, 300, 40] }]);
