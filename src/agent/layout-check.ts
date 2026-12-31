@@ -69,9 +69,9 @@ export function checkScreen(c: CheckInput): Problem[] {
       add('cut_off', 'maybe', [n], `The text "${name(n)}" ends with dots, so a part of it is missing.`); continue;
     }
     if (isEditableControl(n) || inScroll && (r.y <= inScroll.rect.y + 2 || bottom(r) >= bottom(inScroll.rect) - 2)) continue; // may simply be scrolled halfway
-    // One line of text needs about half its height per letter. A box much narrower than that cannot show it all.
+    // A box much narrower than one line of its text cannot show it all.
     const letters = [...withoutIcons(n.text)].length, edge = inScroll && (r.x <= inScroll.rect.x + 2 || right(r) >= Math.min(right(inScroll.rect), screen.w) - 2);
-    if (letters >= 4 && r.h < 28 * dp && r.w < 0.18 * letters * r.h && !edge && right(r) < screen.w - 2) { add('cut_off', 'maybe', [n], `The box of "${name(n)}" is too narrow for its text, so a part of it is not shown.`); continue; }
+    if (letters >= 4 && r.h < 28 * dp && r.w < 0.6 * lineOf(n.text) * r.h && !edge && right(r) < screen.w - 2) { add('cut_off', 'maybe', [n], `The box of "${name(n)}" is too narrow for its text, so a part of it is not shown.`); continue; }
     // One or two letters sit on a round badge, whose edge looks like a letter. The line for gestures lies over the lowest text.
     if (behindKeys(n) || letters < 3 || bottom(r) > screen.h - 16 * dp) continue;
     // Scrolled under a fixed bar.
@@ -132,6 +132,9 @@ export function checkScreen(c: CheckInput): Problem[] {
   }
   return out;
 }
+
+/** How wide one line of the text is, in heights of its box. Rough, and different for each font: use it with a margin. */
+const lineOf = (text: string): number => [...withoutIcons(text)].reduce((sum, c) => sum + (/[\s.,:;'’|!iIjlftr·()-]/.test(c) ? 0.2 : /[mwMW@%]/.test(c) ? 0.6 : 0.4), 0);
 
 const px = (img: Image, x: number, y: number) => { const i = (y * img.width + x) * 4; return [img.data[i], img.data[i + 1], img.data[i + 2]]; };
 const apart = (a: number[], b: number[]) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));

@@ -72,6 +72,7 @@ export interface VerifyDeps {
   known(e: RecordedEvent): boolean;
 }
 
+const unnamed = (message = 'unknown') => (/no text field has focus/.test(message) ? 'no text field was open when it typed. Probably something else lies over the field, such as a bar at the bottom' : message.split('\n')[0].slice(0, 200));
 const stepNo = (r: MwRunResult) => Number(/^(\d+)\./.exec(r.failed[0]?.step ?? '')?.[1] ?? 0);
 /** Reasons that have nothing to do with the app or the test. */
 const OUTSIDE = new Set(['missing-secret', 'webview', 'unsupported-command', 'session-lost', 'server-lost', 'load-error', 'network-fake', 'permission-popup']);
@@ -107,7 +108,7 @@ export async function verify(d: VerifyDeps): Promise<VerifyResult> {
         if (!d.known(at)) return out('COULD NOT RUN', [`The check at step ${f.step} looks for a control that Vortex has never seen in this app. Check its locator first.`]);
         return out('POSSIBLE APP BUG', [`The app does not show what the ${sourceOf(at)} says, twice in a row, at step ${f.step}.`], { bug: { ...bug, expected: bug.expected ?? (at.check?.expected !== undefined ? String(at.check.expected) : at.check?.kind ?? null), actual: bug.actual ?? 'the control did not appear in this state' } });
       }
-      return out('COULD NOT RUN', [`It stops at step ${f?.step ?? '?'}, before its checks: ${f?.diagnosis?.title ?? f?.message ?? 'unknown'}. Look at the screen there: the locator is wrong, a step is missing, or the app is broken.`], { bug: null });
+      return out('COULD NOT RUN', [`${f?.step ? `It stops at step ${f.step}, before its checks: ${f.diagnosis?.title ?? f.message}` : `It stops before its checks, at a step that the report does not name: ${unnamed(f?.message)}`}. Look at the screen there: the locator is wrong, a step is missing, or the app is broken.`], { bug: null });
     }
   }
   // It fails in the first run only, and a poor test has just one.

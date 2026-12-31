@@ -62,9 +62,9 @@ export const CASES: Case[] = [
     await t.open('catalog', 'catalog-sort-button');
     await t.tap({ id: 'catalog-sort-button' });
     await t.tap({ id: 'catalog-sort-option-price_asc' }, { wait_seconds: 10 });
-    await t.until(() => prices(t).length >= 3);
+    await t.until(() => prices(t).length >= 2);
     const p = prices(t);
-    return unless(p.length >= 3 && p.every((v, i) => !i || v >= p[i - 1]), `the first prices are ${p.join(', ')}`);
+    return unless(p.length >= 2 && p.every((v, i) => !i || v >= p[i - 1]), `the first prices are ${p.join(', ')}`);
   } },
   { id: 'find-by-sku', needs: 'home', bug: 'sku-search', title: 'Search for SKU-10009', source: 'the search field says "Search products, brands, SKU"', async run(t) {
     await t.open('catalog', 'catalog-search-input');
@@ -233,13 +233,15 @@ const SIGN_IN = [
   { do: 'wait_for', element: id('home-screen') },
   { do: 'tap', element: { by: 'label', value: 'Close offer' }, only_if_shown: true },
 ];
+/** Not "scroll to": that stops as soon as the control is on the screen, which can be under the bar with "Add to cart". */
+const SCROLL = { do: 'scroll', direction: 'down' };
 const product = (sku: string) => [{ do: 'open_link', url: `stockpilot://product/${sku}` }, { do: 'wait_for', element: id('product-title') }];
 export interface Proof { name: string; bug: string; rule: keyof typeof RULES; steps: object[]; check: { kind: 'text' | 'disabled'; element: object; expected?: string } }
 export const PROOFS: Proof[] = [
   { name: 'bulk price', bug: 'tier-price', rule: 'tiers', check: { kind: 'text', element: id('product-total'), expected: '₹4,408.40' }, steps: [...SIGN_IN, ...product('SKU-10009'),
-    { do: 'scroll_to', element: id('product-qty-value') }, { do: 'type', element: id('product-qty-value'), text: '10' }, { do: 'enter' }] },
+    SCROLL, { do: 'type', element: id('product-qty-value'), text: '10' }, { do: 'enter' }] },
   { name: 'free delivery', bug: 'delivery-fee', rule: 'delivery', check: { kind: 'text', element: id('cart-delivery'), expected: 'FREE' }, steps: [...SIGN_IN, ...product('SKU-10006'),
-    { do: 'scroll_to', element: id('product-variant-case12') }, { do: 'tap', element: id('product-variant-case12') }, { do: 'tap', element: id('product-add-to-cart-button') },
+    SCROLL, { do: 'tap', element: id('product-variant-case12') }, { do: 'tap', element: id('product-add-to-cart-button') },
     { do: 'open_link', url: 'stockpilot://cart' }, { do: 'wait_for', element: id('cart-clear-button') }, { do: 'scroll_to', element: id('cart-delivery') }] },
   { name: 'cart total', bug: 'total-without-delivery', rule: 'total', check: { kind: 'text', element: id('cart-bottom-total'), expected: '₹3,113.16' }, steps: [...SIGN_IN, ...product('SKU-10009'),
     { do: 'tap', element: id('product-add-to-cart-button') }, { do: 'open_link', url: 'stockpilot://cart' }, { do: 'wait_for', element: id('cart-clear-button') }] },

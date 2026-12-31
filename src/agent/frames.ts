@@ -179,10 +179,13 @@ export function flagsOf(w: Watched, app: string, moves = false, starts = false):
   // ---- jumps: content that was already there is pushed up or down, without a touch
   if (!moves) {
     const seen = w.trees.filter((t) => t.start >= 0).map((t) => ({ t, by: unique(mine(t)) }));
+    const start = w.trees.find((t) => t.start < 0), old = start ? unique(mine(start)) : null;
     const h = last.full.height;
     for (let i = 1; i < seen.length; i++) {
       const a = seen[i - 1], b = seen[i];
       if (b.t.start < 600) continue; // this early it is the action itself, such as a list that opens
+      // Still the screen that was touched: the change is its answer, such as a message under the button.
+      if (old && [...a.by.keys()].filter((k) => old.has(k)).length >= 0.6 * a.by.size) continue;
       let shared = 0, stayed = 0;
       const moved: { name: string; dy: number }[] = [];
       for (const [key, n] of a.by) {

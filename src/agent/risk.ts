@@ -23,7 +23,7 @@ const SUBMIT = /^\s*(?:submit|सबमिट करें|జమ చేయం�
 const YES = /^\s*(?:yes|ok|okay|confirm|continue|proceed|agree|accept|allow|done|yes,.*|हाँ|हां|ठीक है|అవును|సరే)\s*[.!]?\s*$/i;
 
 /** Words that only name a place, a setting or something that arrived, which are safe to open. */
-const PLACES = /\b(?:messages|calls|payments|payment methods?|orders|comments|(?:incoming|received|otp) (?:sms|messages?)|(?:sms|e-?mail) (?:code|otp|banner|autofill)|shared|recent calls|call history|phone number|email address|e-mail address|post office|post code|postcode)\b/gi;
+const PLACES = /\b(?:messages|calls|payments|payment methods?|orders|(?:purchase|payment|order) (?:reports?|history|summary|summaries)|comments|(?:incoming|received|otp) (?:sms|messages?)|(?:sms|e-?mail) (?:code|otp|banner|autofill)|shared|recent calls|call history|phone number|email address|e-mail address|post office|post code|postcode)\b/gi;
 
 /** "Do not share this code" warns; it is not a button that shares. Only the word right after "not" is left out. */
 const WARNS = /\b(?:do not|don[’']t|never)\s+\w+/gi;

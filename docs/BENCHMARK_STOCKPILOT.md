@@ -13,6 +13,7 @@ Not measured yet. The first full run is under way.
 - **Found** means: the case named the bug in the app with the bugs, and said nothing of the kind about the original app.
 - **False alarm** means: anything that a case, `check_screen` or `do_action` called wrong in the original app, and anything that a case without a bug said about the app with the bugs. Real faults of the original app are listed on their own; a person looked at their pictures.
 - **Flaky** counts the answer FLAKY of `verify_test`.
+- **Vortex was improved with this benchmark.** The first runs showed gaps, such as dialogs that Vortex could not read, about 50 false alarms, and a text box that was too narrow by 2 pixels more than the rule allowed. The rules were then corrected, and the same bugs were used again. So the numbers show that these bugs are found now. They are not a promise for bugs that Vortex has never seen.
 - The script opens some screens by their link, which saves time. The questions for approval are answered by the script, and only for the steps that the cases need.
 
 ## The bugs and the cases

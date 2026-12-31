@@ -97,6 +97,8 @@ test('content that jumps after it was shown is flagged; a scroll or a new screen
   assert.deepEqual(flags.map((f) => f.flag), ['CONTENT_JUMPED']);
   assert.match(flags[0].what, /jumped down by 8%/);
   assert.deepEqual(flagsOf(w, APP, true), []);
+  const asked = await watch(phone(late), { ...FAST, before: list, quietMs: 1200, maxMs: 3500 });
+  assert.deepEqual(flagsOf(asked, APP), [], 'the answer to a tap on the same screen');
   const other = tree([{ text: 'Cart', at: [20, 80, 200, 40] }]);
   assert.deepEqual(flagsOf(await watch(phone([{ until: 900, img: listPic, nodes: list }, { until: 1e9, img: paint(WHITE, letters(20, 500, 400, 80)), nodes: other }]), { ...FAST, quietMs: 1200, maxMs: 3500 }), APP), []);
 });
