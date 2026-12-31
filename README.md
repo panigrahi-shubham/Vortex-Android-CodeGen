@@ -227,14 +227,38 @@ Claude Code and Codex use the login you already have on this computer.
 
 ### Use Vortex from Claude Code, Codex or Gemini CLI
 
-Vortex has an MCP server, so that the AI program you already use can look at the phone, record with you, and write and run tests. In the Vortex folder, in Git Bash:
+Vortex has an MCP server, so that the AI program you already use can look at the phone, record with you, and write and check tests. Vortex itself calls no AI service there. In the Vortex folder, in Git Bash:
+
+1. Install, once: `npm install`
+2. Connect the phone and check it: `npm run doctor`
+3. Run the two commands of your program. On Linux and macOS, write `$(pwd)` instead of `$(pwd -W)`.
+
+**Claude Code**
 
 ```bash
-npm install
 claude mcp add --scope user --transport stdio vortex -- node "$(pwd -W)/src/mcp/start.js"
+claude mcp list
 ```
 
-Setup for Codex and Gemini CLI, the safety rules and the limits are in [docs/MCP.md](docs/MCP.md).
+**Codex**
+
+```bash
+codex mcp add vortex -- node "$(pwd -W)/src/mcp/start.js"
+codex mcp list
+```
+
+**Gemini CLI**
+
+```bash
+gemini mcp add -s user vortex node "$(pwd -W)/src/mcp/start.js"
+gemini mcp list
+```
+
+4. Start the program and ask, for example: *"Use Vortex. List my phones, lock mine for the app com.stockpilot.b2b and tell me what is on the screen."*
+
+Claude Code and Gemini CLI show the server as connected only in a folder that you trust. If the list says "Not checked" or "Disconnected", start `claude` or `gemini` once in that folder and accept the question.
+
+The tools, the safety rules, the limits and what was tested are in [docs/MCP.md](docs/MCP.md). How well it finds bugs is in [docs/BENCHMARK_STOCKPILOT.md](docs/BENCHMARK_STOCKPILOT.md).
 
 ### If and repeat
 

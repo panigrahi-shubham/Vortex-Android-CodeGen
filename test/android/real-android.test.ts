@@ -128,6 +128,7 @@ test('raw captures for the rules', { skip: skip || (evidence ? false : 'only wit
   await step('close-keyboard', { action: 'back' });
   await step('sign-in', { action: 'tap', locator: { by: 'id', value: 'login-submit-button' }, wait_seconds: 15, expect: { text: 'autofill' } });
   await step('fill-code', { action: 'tap', locator: { by: 'id', value: 'otp-sms-banner' } });
+  await step('close-number-keys', { action: 'back' });
   await step('verify', { action: 'tap', locator: { by: 'id', value: 'otp-verify-button' }, wait_seconds: 15 });
   await ai.call('release_device');
   const dir = path.join(evidence!, 'raw');

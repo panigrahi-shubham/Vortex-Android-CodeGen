@@ -40,7 +40,11 @@ export class Tester {
     return r;
   }
   async act(input: Record<string, unknown>): Promise<ToolAnswer> {
-    const r = await this.tool('do_action', { pictures: 'none', ...input });
+    let a = await this.call('do_action', { pictures: 'none', ...input });
+    // Vortex says what to do: close the keyboard first.
+    if (a.isError && a.text.startsWith('BEHIND_KEYBOARD')) { await this.call('do_action', { pictures: 'none', action: 'back' }); a = await this.call('do_action', { pictures: 'none', ...input }); }
+    const r = this.take(a);
+    if (r.isError) throw new Error(`do_action: ${r.text.slice(0, 400)}`);
     this.actions++;
     if (r.own.action_done !== true) throw new Error(`do_action was not done: ${r.text.slice(0, 400)}`);
     for (const p of r.data.screen_problems ?? []) { this.reported.push(`${p.flag}: ${p.what}`); this.keep(`problem-${p.flag}`, r); }

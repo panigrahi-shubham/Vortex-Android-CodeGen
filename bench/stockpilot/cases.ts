@@ -227,6 +227,7 @@ const SIGN_IN = [
   { do: 'enter' },
   { do: 'wait_for', element: id('otp-sms-banner') },
   { do: 'tap', element: id('otp-sms-banner') },
+  { do: 'back' }, // closes the keyboard, which covers the button
   { do: 'tap', element: id('otp-verify-button') },
   { do: 'wait_for', element: id('home-screen') },
   { do: 'tap', element: { by: 'label', value: 'Close offer' }, only_if_shown: true },

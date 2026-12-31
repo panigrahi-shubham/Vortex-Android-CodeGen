@@ -30,7 +30,7 @@ codex mcp add vortex -- node "$(pwd -W)/src/mcp/start.js"
 codex mcp list
 ```
 
-Codex stops a tool after 60 seconds. For a slow phone, add `tool_timeout_sec = 120` under `[mcp_servers.vortex]` in `~/.codex/config.toml`.
+Codex stops a tool after 60 seconds unless you set another time. Vortex answers earlier: a longer run gives the AI a job number. For a slow phone, add `tool_timeout_sec = 120` under `[mcp_servers.vortex]` in `~/.codex/config.toml`.
 
 **Gemini CLI**
 
@@ -39,7 +39,7 @@ gemini mcp add -s user vortex node "$(pwd -W)/src/mcp/start.js"
 gemini mcp list
 ```
 
-If the list says "Disconnected", the folder you are in is not trusted. Start `gemini` in it and choose to trust it.
+**If the list does not say "Connected":** the folder you are in is not trusted yet. Claude Code then says "Not checked", Gemini CLI says "Disconnected". Start `claude` or `gemini` in that folder, accept the question, and look again. `codex mcp list` only shows that the server is saved; Codex starts it with your first question.
 
 To practise without a phone, add `--mock` at the end of the command. Results of the practice phone say nothing about a real phone.
 
@@ -50,7 +50,15 @@ To practise without a phone, add `--mock` at the end of the command. Results of 
 | `--device SERIAL` | Phone for the recorder window, when several are connected |
 | `--no-start` | Only use a Vortex that is already running |
 
-Checked on Linux on 28 December 2026: Claude Code and Gemini CLI 0.74.1 show the server as connected, and Codex 0.180.0 saves it and shows it as enabled. Not tried yet: a full conversation in any of the three, the commands on Windows, and a real phone.
+**What was tested**, on Linux on 31 December 2026 with the practice phone:
+
+| Program | Version | Seen |
+| --- | --- | --- |
+| Claude Code | 2.1.358 | `claude mcp list` says "Connected" |
+| Codex | 0.180.0 | Its app server started Vortex and listed all 21 tools |
+| Gemini CLI | 0.74.1 | `gemini mcp list` says "Connected" |
+
+The commands follow the documentation of each program on that day. The tools themselves are tested on an Android 14 emulator and partly on a Moto G32. **Not tested yet:** the three commands on Windows, and a full conversation with an AI, because the test computer has no accounts for these programs.
 
 ## Try it
 
