@@ -26,7 +26,7 @@ const ai = await startMcp(['--no-start', '--port', new URL(srv.base).port], {}, 
 
 // ---- the person: allows what the cases need, and refuses everything else
 const token = /name="vortex-window" content="(\w+)"/.exec(await (await fetch(srv.base)).text())![1];
-const windowCall = async (op: string, body: object = {}) => (await fetch(`${srv.base}/api/agent/window/${op}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Vortex-Window': token }, body: JSON.stringify(body) })).json() as Promise<{ approvals?: { id: string; what: string }[] }>;
+const windowCall = async (op: string, body: object = {}) => (await fetch(`${srv.base}/api/agent/window/${op}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Vortex-Window': token }, body: JSON.stringify(body) })).json() as Promise<{ approvals?: { id: string; what: string; because: string }[] }>;
 const EXPECTED = [/^Remember the business rule: /, /^Verify the test /, /^Tap "Send reset link"/, /^Tap "Clear/];
 const asked: string[] = [];
 let over = false;
