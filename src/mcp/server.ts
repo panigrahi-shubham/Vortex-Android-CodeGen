@@ -139,7 +139,7 @@ export function buildServer(bridgeFor: (client: () => string) => Bridge): McpSer
     steps: z.array(z.object({
       do: z.enum(['tap', 'long_press', 'type', 'clear', 'scroll_to', 'scroll', 'back', 'enter', 'wait_for', 'wait_until_gone', 'open_link', 'picture']),
       element: FIND.optional(), fallback: FIND.optional(), text: z.string().optional(), secret_name: z.string().optional().describe('For passwords: a VORTEX_SECRET_... variable.'),
-      direction: z.enum(['down', 'up']).optional(), url: z.string().optional().describe('For open_link: a link of the app.'), only_if_shown: z.boolean().optional().describe('For a popup that does not always come.'),
+      direction: z.enum(['down', 'up']).optional().describe('For scroll. scroll_to stops as soon as the control is on the screen, which can be under a bar at the bottom. Then use scroll.'), url: z.string().optional().describe('For open_link: a link of the app.'), only_if_shown: z.boolean().optional().describe('For a popup that does not always come.'),
     })).max(200).optional().describe('Instead of recording_id. The app starts fresh before the first step. Needs name. Controls with an id must have been on your screen before.'),
     name: z.string().max(100).optional(), module: z.string().max(60).optional().describe('Folder for the test, for example login.'),
     style: z.enum(['plain', 'pom', 'both']).optional().describe('One file, page objects, or both. Default plain.'),

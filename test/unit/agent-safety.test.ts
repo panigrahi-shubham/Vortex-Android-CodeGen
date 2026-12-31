@@ -13,7 +13,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { logsFrom } from '../../src/agent/logs.ts';
 import { hasMask, mask, maskId, maskNodes, paintOver, privateBoxes, unreadableAreas } from '../../src/agent/privacy.ts';
-import { riskOfLink, riskOfSwipe, riskOfTap, riskOfText, riskySteps, rowOf } from '../../src/agent/risk.ts';
+import { riskOfLink, riskOfSwipe, riskBeside, riskOfTap, riskOfText, riskySteps, rowOf } from '../../src/agent/risk.ts';
 import { findAgain, samePlace } from '../../src/agent/screen.ts';
 import { Approvals, APPROVAL_TIMEOUT_MS, Sessions, SESSION_TIMEOUT_MS, type SeenScreen } from '../../src/agent/sessions.ts';
 import { fromUiSteps } from '../../src/model/recording.ts';
@@ -260,4 +260,16 @@ test('no kill-server, and every adb call of the MCP code names the phone', () =>
   for (const f of [...filesIn('src/agent'), ...filesIn('src/mcp')]) {
     for (const m of fs.readFileSync(f, 'utf8').matchAll(/\badb\(\s*\[([^\]]*)/g)) assert.match(m[1], /^'-s', serial/, `${path.basename(f)}: adb([${m[1]}`);
   }
+});
+
+test('a harmless control under a bar with "Buy now" is as risky as the bar', () => {
+  // As on a product page of StockPilot: the amount had scrolled under the bar, and the finger bought instead of typing.
+  const nodes = screen({ type: 'android.widget.ScrollView', at: [0, 100, 1000, 1900] }, { in: 0, type: 'android.widget.EditText', text: '6', at: [700, 1820, 80, 80] }, { in: 0, type: 'android.widget.Button', text: '+', at: [800, 1820, 80, 80] },
+    { type: 'android.widget.Button', text: 'Buy now', at: [600, 1780, 380, 160] }, { type: 'android.widget.Button', text: 'Save', at: [20, 1780, 380, 160] }, { in: 0, type: 'android.widget.Button', text: '-', at: [100, 1820, 80, 80] });
+  const named = (t: string) => nodes.find((n) => n.text === t)!;
+  assert.equal(riskBeside(nodes, 740, 1860, named('6'))?.kind, 'pay');
+  assert.equal(riskOfTap(nodes, 840, 1860, named('+'))?.kind, 'pay');
+  assert.equal(riskOfTap(nodes, 840, 1860)?.kind, 'pay', 'also for a tap on a point');
+  assert.match(riskOfTap(nodes, 840, 1860, named('+'))!.because, /"Buy now" lies on the same place/);
+  assert.equal(riskOfTap(nodes, 140, 1860, named('-')), null, 'a harmless bar changes nothing');
 });

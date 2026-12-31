@@ -65,9 +65,27 @@ export function touched(nodes: TreeNode[], x: number, y: number): TreeNode[] {
   return chain;
 }
 
+/** Another button on the same place, such as "Buy now" in a bar that lies over the page. Android does not say which one is
+ * on top, so a risky one counts always. */
+export function riskBeside(nodes: TreeNode[], x: number, y: number, target: TreeNode | undefined): Risk | null {
+  if (!target) return null;
+  const above = (n: TreeNode) => { const out = new Set<number>(); for (let p = n.parentId; p !== null; p = nodes[p].parentId) out.add(p); return out; };
+  const mine = above(target), screen = Math.max(...nodes.map(area));
+  for (const n of nodes) {
+    if (n.id === target.id || !/Button$/i.test(n.type) || n.visible === false || area(n) > 0.6 * screen) continue;
+    if (!(x >= n.rect.x && x < n.rect.x + n.rect.w && y >= n.rect.y && y < n.rect.y + n.rect.h) || mine.has(n.id) || above(n).has(target.id)) continue;
+    for (const s of [...textsIn(nodes, n), idWords(n.identifier)]) {
+      const r = s ? riskOfText(s) : null;
+      if (r) return { kind: r.kind, because: `"${(n.text || n.label || textsIn(nodes, n)[0] || s).slice(0, 60)}" lies on the same place` };
+    }
+  }
+  return null;
+}
+
 /** What a tap at a point could do. `chosen` is the control the AI named, when it named one. */
 export function riskOfTap(nodes: TreeNode[], x: number, y: number, chosen?: TreeNode): Risk | null {
-  const chain = touched(nodes, x, y);
+  const chain = touched(nodes, x, y), beside = riskBeside(nodes, x, y, chosen ?? chain[0]);
+  if (beside) return beside;
   const list = [...(chosen ? [chosen] : []), ...chain.filter((n) => n !== chosen)];
   if (!list.length) return { kind: 'unknown', because: 'nothing on this point has a name' };
   if (isEditableControl(list[0])) return null; // choosing a text field does nothing yet

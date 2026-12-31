@@ -25,7 +25,7 @@ import { flagsOf, strip, watch, type Watched } from './frames.ts';
 import { candidates, resolve, SIDES, stepConfidence, type Finder, type Found } from './locators.ts';
 import { readLogs } from './logs.ts';
 import { hasMask, mask, maskId } from './privacy.ts';
-import { riskOfSwipe, riskOfTap, riskySteps, rowOf, touched, type Risk } from './risk.ts';
+import { riskBeside, riskOfSwipe, riskOfTap, riskySteps, rowOf, touched, type Risk } from './risk.ts';
 import { changedAround, findAgain, look, samePlace, toPicture, type Look, type Phone } from './screen.ts';
 import { AgentError, Approvals, Sessions, type Session } from './sessions.ts';
 import { createMemory, plainId, screenName, screenSeen, TOPICS, type Bug, type Rule, type Topic } from './memory.ts';
@@ -402,7 +402,7 @@ export function createAgent(d: AgentDeps) {
       if (typeof value !== 'string' || !value.length || value.length > 2000) throw new AgentError('BAD_INPUT', 'Give the text to type (1 to 2000 characters), or secret_name.', 400);
       if (/[^\x20-\x7e]/.test(value)) throw new AgentError('BAD_INPUT', 'Android can only type plain letters, digits and signs this way, without line breaks. Ask the person to type other text.', 400);
       const p0 = middle(n), typed = value;
-      return { what: `Type into "${name(n)}"`, key: `type|${print(n)}`, risk: null, found, touch: p0, run: async (p) => { await p.replaceText(p0.x, p0.y); await p.text(typed); } };
+      return { what: `Type into "${name(n)}"`, key: `type|${print(n)}`, risk: riskBeside(now.seen.nodes, p0.x, p0.y, n), found, touch: p0, run: async (p) => { await p.replaceText(p0.x, p0.y); await p.text(typed); } };
     }
     if (kind === 'tap') {
       let point: { x: number; y: number }, chosen: TreeNode | undefined;
@@ -468,7 +468,7 @@ export function createAgent(d: AgentDeps) {
       if (!('ask' in result)) return result;
       const { what, key, risk } = result.ask!;
       const why = optional(body.why, 'why', 300);
-      const a = approvals.ask({ session: s.id, client: s.client, kind: risk.kind, what, because: risk.because, why: why && mask(why), app, serial, key });
+      const a = approvals.ask({ session: s.id, client: s.client, kind: risk.kind, what, because: mask(risk.because), why: why && mask(why), app, serial, key });
       if (turn > 2) throw new AgentError('SCREEN_CHANGED', 'The screen keeps changing, so the approval does not fit any more. Nothing was done. Call get_screen again.');
       const state = await answer(a.id);
       if (state === 'allowed') { approval = a.id; continue; }
@@ -482,7 +482,7 @@ export function createAgent(d: AgentDeps) {
   }
   function waitingOrRefused(id: string, state: string, what: string, risk: Risk) {
     return state === 'waiting'
-      ? { action_done: false, needs_approval: true, approval_id: id, action: what, reason: `${risk.kind}: ${risk.because}`, note: `Vortex did nothing yet. The person must allow this in the Vortex window (${d.url}). Tell them, then call the same tool again with the same input and this approval_id.` }
+      ? { action_done: false, needs_approval: true, approval_id: id, action: what, reason: `${risk.kind}: ${mask(risk.because)}`, note: `Vortex did nothing yet. The person must allow this in the Vortex window (${d.url}). Tell them, then call the same tool again with the same input and this approval_id.` }
       : { action_done: false, refused_by_person: true, action: what, note: 'The person did not allow this. Do not try to reach the same result another way. Ask them how to go on.' };
   }
 

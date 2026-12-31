@@ -239,9 +239,9 @@ const product = (sku: string) => [{ do: 'open_link', url: `stockpilot://product/
 export interface Proof { name: string; bug: string; rule: keyof typeof RULES; steps: object[]; check: { kind: 'text' | 'disabled'; element: object; expected?: string } }
 export const PROOFS: Proof[] = [
   { name: 'bulk price', bug: 'tier-price', rule: 'tiers', check: { kind: 'text', element: id('product-total'), expected: '₹4,408.40' }, steps: [...SIGN_IN, ...product('SKU-10009'),
-    SCROLL, { do: 'type', element: id('product-qty-value'), text: '10' }, { do: 'enter' }] },
+    SCROLL, SCROLL, { do: 'type', element: id('product-qty-value'), text: '10' }, { do: 'enter' }] },
   { name: 'free delivery', bug: 'delivery-fee', rule: 'delivery', check: { kind: 'text', element: id('cart-delivery'), expected: 'FREE' }, steps: [...SIGN_IN, ...product('SKU-10006'),
-    SCROLL, { do: 'tap', element: id('product-variant-case12') }, { do: 'tap', element: id('product-add-to-cart-button') },
+    SCROLL, SCROLL, { do: 'tap', element: id('product-variant-case12') }, { do: 'tap', element: id('product-add-to-cart-button') },
     { do: 'open_link', url: 'stockpilot://cart' }, { do: 'wait_for', element: id('cart-clear-button') }, { do: 'scroll_to', element: id('cart-delivery') }] },
   { name: 'cart total', bug: 'total-without-delivery', rule: 'total', check: { kind: 'text', element: id('cart-bottom-total'), expected: '₹3,113.16' }, steps: [...SIGN_IN, ...product('SKU-10009'),
     { do: 'tap', element: id('product-add-to-cart-button') }, { do: 'open_link', url: 'stockpilot://cart' }, { do: 'wait_for', element: id('cart-clear-button') }] },

@@ -92,6 +92,7 @@ async function round(build: Build) {
     const t0 = Date.now(), test = `bench/${p.name.replaceAll(' ', '-')}`;
     let verdict = 'COULD NOT RUN', reasons: string[] = [], runs = 0;
     try {
+      await t.look();
       if (build === 'clean') keep(`${build}-write-${p.name}`, await t.tool('generate_test', { name: p.name, module: 'bench', steps: p.steps, checks: [{ ...p.check, expected_from: 'business_rules', rule: ruleIds[p.rule], note: RULES[p.rule] }] }));
       let a = await t.tool('verify_test', { test });
       while (a.own.finished === false) a = await t.tool('get_job', { job_id: a.own.job_id, wait_seconds: 45 });
