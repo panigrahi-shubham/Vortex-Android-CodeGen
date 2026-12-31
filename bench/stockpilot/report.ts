@@ -9,7 +9,7 @@ export interface ProofResult { name: string; build: Build; bug: string; verdict:
 export interface Alarm { where: string; what: string; sure: 'yes' | 'maybe' }
 export interface Results {
   date: string; phone: string; stockpilot: string; vortex: string;
-  cases: CaseResult[]; proofs: ProofResult[]; sweep: { screen: string; findings: string[] }[]; reported: { build: Build; what: string }[];
+  cases: CaseResult[]; proofs: ProofResult[]; sweep: { screen: string; findings: string[]; error?: string }[]; reported: { build: Build; what: string }[];
   approvals: number; actions: number; minutes: number;
 }
 
@@ -39,7 +39,7 @@ export function score(r: Results, cases: Case[], knownFaults: readonly { shows: 
   return {
     found, alarms, real,
     tests: { written: clean.length, verified: clean.filter((p) => p.verdict === 'VERIFIED').length, bugs: buggy.filter((p) => p.verdict === 'POSSIBLE APP BUG').length, of: buggy.length, flaky: r.proofs.filter((p) => p.verdict === 'FLAKY').length },
-    errors: r.cases.filter((c) => c.error), again: r.cases.filter((c) => c.second_try && !c.error),
+    errors: r.cases.filter((c) => c.error), unseen: r.sweep.filter((x) => x.error), again: r.cases.filter((c) => c.second_try && !c.error),
   };
 }
 
@@ -62,6 +62,7 @@ export function markdown(r: Results, s: ReturnType<typeof score>): string {
   ];
   if (s.alarms.length) lines.push('', '| False alarm on | How sure | What Vortex said |', '| --- | --- | --- |', ...s.alarms.map((a) => `| ${a.where} | ${a.sure} | ${cell(a.what)} |`));
   if (s.errors.length) lines.push('', 'Cases that did not run to the end:', '', ...s.errors.map((e) => `- ${e.id} (${e.build}): ${cell(e.error!)}`));
+  if (s.unseen.length) lines.push('', 'Screens that could not be looked at:', '', ...s.unseen.map((e) => `- ${e.screen}: ${cell(e.error!)}`));
   if (s.again.length) lines.push('', 'Cases that stopped and needed a second try:', '', ...s.again.map((e) => `- ${e.id} (${e.build}): ${cell(e.second_try!)}`));
   return lines.join('\n') + '\n';
 }

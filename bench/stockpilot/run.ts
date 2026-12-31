@@ -86,7 +86,7 @@ async function round(build: Build) {
       const p = (await t.check(link)).map((x) => `${x.problem} (${x.sure}): ${x.what}`);
       r.sweep.push({ screen: link, findings: p });
       console.log(`  look at ${link}: ${p.length ? p.map((x) => `\n        ${x}`).join('') : 'nothing'}`);
-    } catch (e) { console.log(`  look at ${link}: STOP ${(e as Error).message.slice(0, 300)}`); }
+    } catch (e) { r.sweep.push({ screen: link, findings: [], error: (e as Error).message.slice(0, 300) }); console.log(`  look at ${link}: STOP ${(e as Error).message.slice(0, 300)}`); }
   }
   if (!process.argv.includes('--no-tests')) for (const p of PROOFS) {
     const t0 = Date.now(), test = `bench/${p.name.replaceAll(' ', '-')}`;
