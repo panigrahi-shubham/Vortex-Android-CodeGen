@@ -25,7 +25,7 @@ import { diagnoseFailure, type FailureDiagnosis } from '../../reports/diagnosis.
 import { clockOffset, deviceFacts, readDeviceLog } from '../../reports/device-log.ts';
 import { maskSecrets } from '../../reports/secrets.ts';
 
-export const MW_PINNED = '1.5.0';
+export const MW_PINNED = '1.6.0';
 
 export interface MobilewrightEnv {
   ok: boolean;

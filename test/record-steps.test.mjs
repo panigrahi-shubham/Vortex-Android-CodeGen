@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blockEnd, blockProblems, branches, canMove, insertBlock, insideLoop, moveStep, openBlocks, removeStep, unwrapBlock } from '../public/logic-tools.js';
-import { duplicateStep, editStep } from '../public/recording-tools.js';
+import { duplicateStep, editStep, reviewRecording } from '../public/recording-tools.js';
 import { controlKind, stepSentence, stepText } from '../public/step-text.js';
 
 const target = { parts: { by: 'id', value: 'x' } };
@@ -86,4 +86,12 @@ test('steps read as plain sentences and never show a secret', () => {
   assert.equal(stepSentence({ type: 'press', args: { key: 'BACK' } }), 'Press Back');
   assert.equal(stepText({ type: 'fail', args: { message: 'No' } }).tone, 'fail');
   assert.equal(controlKind('android.widget.AutoCompleteTextView'), 'Text field'); assert.equal(controlKind('android.widget.ImageButton'), 'Button'); assert.equal(controlKind('android.widget.FrameLayout'), 'Area');
+});
+
+test('a fake server answer that nothing checks is pointed out', () => {
+  const fake = { type: 'network', title: '', args: { answer: 'offline', address: '' } };
+  const check = { type: 'assert', title: 'Total', args: { assertion: 'visible' }, target: { kind: 'text', parts: { by: 'text', value: 'Total' } } };
+  const found = (steps) => reviewRecording(steps).filter((x) => x.code === 'FAKE_NOT_CHECKED').map((x) => x.step);
+  assert.deepEqual(found([check, fake]), [2]);
+  assert.deepEqual(found([fake, check]), []);
 });

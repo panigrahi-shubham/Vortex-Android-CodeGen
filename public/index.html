@@ -136,6 +136,8 @@
   dialog { background: var(--panel); color: var(--txt); border: 1px solid var(--line); border-radius: 10px; padding: 0; width: min(860px, 94vw); max-height: 88vh; }
   dialog::backdrop { background: rgba(21,23,28,.45); }
   .dlg { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; overflow: auto; max-height: 86vh; }
+  #netDlg { width: min(620px, 95vw); } #netDlg h3 { margin: 6px 0 0; font-size: 15px; } .netOption { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; min-height: 34px; } .netOption input[type=number] { width: 80px; } #netDlg [hidden] { display: none; }
+  #netSeen { display: flex; flex-direction: column; gap: 4px; max-height: 170px; overflow: auto; } #netSeen:empty { display: none; } #netSeen button { text-align: left; font-weight: 400; overflow-wrap: anywhere; } #netSeen small { color: var(--mut); }
   .dlg-hd { display: flex; align-items: center; gap: 10px; } .dlg-hd h2 { flex: 1; margin: 0; font-size: 16px; }
   .mut { color: var(--mut); }
   .better { display: grid; gap: 8px; justify-items: start; } .better ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; width: 100%; }
@@ -236,6 +238,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 </div>
 <div id="restoreBanner" class="banner"><span id="restoreText"></span><button id="btnRestore" class="primary">Restore steps</button><button id="btnDiscard">Discard</button></div>
 <div id="discBanner" class="banner err"></div>
+<div id="netBanner" class="banner" role="status"><span id="netText"></span><button id="netAgain">Connect again</button><button id="netPick">Choose a request</button><button id="netReset" title="Also adds this as a step">Back to the real server</button><button id="netStop">Stop listing</button></div>
 <dialog id="stepEditor" style="width:min(650px,95vw)"><form id="stepEditForm" class="dlg"><h2 style="margin:0;font-size:18px">Edit step</h2><label>Title<input id="editTitle" style="width:100%"></label><p id="editInputRow"><label>Replacement input text<input id="editText" style="width:100%"></label></p><p id="editExpectedRow"><label>Expected assertion value<input id="editExpected" style="width:100%"></label></p><p id="editWaitRow"><label>Wait (milliseconds)<input id="editWait" type="number" min="0" max="300000"></label></p><div id="editLogicRow" hidden><p id="editTimesRow"><label>Repeat how many times<input id="editTimes" type="number" min="1" max="500"></label></p><p id="editLoopRow"><label>Mode <select id="editUntil"><option value="false">Repeat WHILE the condition is true</option><option value="true">Repeat UNTIL the condition is true</option></select></label> <label>Fail after how many passes<input id="editMaxLoops" type="number" min="1" max="500"></label></p><p id="editCondWaitRow"><label>Wait for the condition up to (seconds)<input id="editCondWait" type="number" min="0" max="60" step="0.5"></label></p><p id="editMessageRow"><label>Failure message<input id="editMessage" maxlength="500" style="width:100%"></label></p></div><p><label>Comment<input id="editComment" style="width:100%"></label></p><div id="editAdbRow" hidden><label>ADB arguments (JSON array)<textarea id="editAdbArgs" rows="5" style="width:100%"></textarea></label><p class="mut">Keep &lt;secret&gt; in the sensitive argument slot; its value comes from the environment.</p><label>Command timeout (seconds)<input id="editAdbTimeout" type="number" min="1" max="300"></label></div><details><summary>Advanced: recorded locator</summary><p class="mut">ID, label, text, type or scoped locator parts. These edits affect replay; they never act on the phone.</p><textarea id="editLocator" rows="5" style="width:100%;font-family:monospace"></textarea></details><p class="row"><button type="submit" class="primary">Apply changes</button><button type="button" id="editCancel">Cancel</button></p><p id="editError" class="warn" role="alert"></p></form></dialog>
 
 <main>
@@ -355,6 +358,26 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
   </form>
 </dialog>
 
+<dialog id="netDlg" aria-labelledby="netTitle">
+  <form class="dlg" id="netForm" novalidate>
+    <div class="dlg-hd"><h2 id="netTitle">Fake server answer</h2><button type="button" data-close>Cancel</button></div>
+    <p>See what the app shows when its server has a problem. Only the app on this phone gets the fake answer; the server itself does not change. This needs a <b>debug build</b> of the app, and does not work for web pages inside the app.</p>
+    <h3>1. For which requests?</h3>
+    <label>The address contains <input name="address" type="text" placeholder="/api/orders" autocomplete="off" spellcheck="false" style="width:100%"></label>
+    <p class="mut" style="margin:0">Leave it empty for all requests.</p>
+    <div class="row"><button type="button" id="netWatch">Show me what the app asks for</button><span id="netWatching" class="mut" hidden></span></div>
+    <div id="netSeen"></div>
+    <h3>2. What does the app get back?</h3>
+    <div class="netOption"><label><input type="radio" name="answer" value="offline" checked> No internet</label></div>
+    <div class="netOption"><label><input type="radio" name="answer" value="error"> A server error</label><label data-for="error">Error number <input name="errorStatus" type="number" min="400" max="599"></label></div>
+    <div class="netOption"><label><input type="radio" name="answer" value="slow"> The real answer, but late</label><label data-for="slow">Seconds late <input name="seconds" type="number" min="1" max="30"></label></div>
+    <div class="netOption"><label><input type="radio" name="answer" value="reply"> My own answer</label><label data-for="reply">Status number <input name="replyStatus" type="number" min="200" max="599"></label></div>
+    <div data-for="reply"><textarea name="body" rows="5" style="width:100%;font-family:monospace" spellcheck="false" aria-label="Your own answer" placeholder='{"items": []}'></textarea><p class="mut" style="margin:0"><span id="netJson"></span> The test file shows this text, so do not put real customer data here.</p></div>
+    <label><input type="checkbox" name="once"> Only the first time (to test "Try again")</label>
+    <div id="netError" class="warn" role="alert"></div><div id="netWait" class="mut" role="status"></div>
+    <div class="row"><button type="submit" class="primary" id="netUse" value="use">Use it now and add the step</button><button type="submit" id="netAdd" value="add">Add the step only</button></div>
+  </form>
+</dialog>
 <dialog id="repDlg" class="wide" aria-labelledby="repTitle">
   <div class="dlg">
     <div class="dlg-hd"><h2 id="repTitle">Results</h2><button id="repRefresh">Refresh</button><button data-close>Close</button></div>
@@ -538,6 +561,7 @@ import { findEditableInput } from '/input-controls.js';
 import { setupWebviewPanel } from '/webview-panel.js';
 import { ADB_PRESETS, parseAdbCommand, formatAdbCommand } from '/adb-tools.js';
 import { parseLaunchValues, formatLaunchValues } from '/launch-values.js';
+import { setupNetworkPanel } from '/network-panel.js';
 const $ = (s) => document.querySelector(s);
 const MODES = [
   ['tap', 'Tap'], ['longpress', 'Long-press'], ['doubletap', 'Double-tap'], ['swipe', 'Swipe'],
@@ -1200,7 +1224,7 @@ function moreHtml(st, i) {
   if (!isControl(st)) { const scr = st.screen || { name: 'App', activity: null }; out.push(`<div class="pg" title="${esc(scr.activity || 'activity unknown')}">Screen name <input data-page="${i}" value="${esc(scr.name)}">${st.screenAfter && st.screenAfter.name !== scr.name ? ' then ' + esc(st.screenAfter.name) : ''}</div>`); }
   if (st.settleMs > 2500) out.push(`<div class="mut">The screen took ${(st.settleMs / 1000).toFixed(1)} s to settle.</div>`);
   const name = st.type === 'if' ? 'If' : 'repeat', br = st.type === 'if' ? branches(steps, i) : null, buttons = [];
-  if (!['else', 'break', 'end'].includes(st.type)) buttons.push(b(`data-edit="${i}"`, 'Edit…'));
+  if (!['else', 'break', 'end', 'network_reset'].includes(st.type)) buttons.push(b(`data-edit="${i}"`, 'Edit…'));
   if (br && br.end >= 0) { if (br.otherwise < 0) buttons.push(b(`data-otherwise="${i}"`, 'Add Otherwise')); buttons.push(b(`data-else-if="${i}"`, 'Add Otherwise, if…')); }
   if (opener && blockEnd(steps, i) < 0) buttons.push(b(`data-close-block="${i}"`, 'Close the block'));
   if (opener && unwrapBlock(steps, i)) buttons.push(b(`data-unwrap="${i}"`, `Remove the ${name}, keep its steps`));
@@ -1366,7 +1390,7 @@ $('#steps').addEventListener('click', async (e) => {
   if (has('better')) return findBetter(steps[i]);
   if (has('betterStop')) { b.disabled = true; return call('/api/locators/cancel', {}); }
   if (has('betterUse')) return useBetter(i, Number(d.k));
-  if (has('edit')) return openStepEditor(i);
+  if (has('edit')) return steps[i].type === 'network' ? netPanel.open(steps[i]) : openStepEditor(i);
   if (has('at')) { at = i; renderSteps(); return revealMarker(); }
   if (has('more')) { if (openMore.has(steps[i])) openMore.delete(steps[i]); else openMore.add(steps[i]); return renderSteps(); }
   if (has('times')) return change(() => { const st = { ...steps[i], args: { ...steps[i].args } }, n = (st.args.times ?? 2) + Number(d.by); if (n < 1 || n > 500) return false; st.args.times = n; if (openMore.has(steps[i])) openMore.add(st); steps = steps.with(i, st); });
@@ -1542,11 +1566,17 @@ $('#btnEnter').onclick = () => perform({ kind: 'key', key: 'ENTER' }, { type: 'p
     ['Close the app…', () => { if (confirm('Close (force-stop) ' + ($('#pkg').value || 'the app') + ' on the phone?')) perform({ kind: 'close_app' }, { type: 'close_app', title: 'Close app', args: {} }); }],
     ['Open a link…', () => { const url = prompt('Deep link URL (for example myapp://orders/42)'); if (url) perform({ kind: 'deep_link', url: url.trim() }, { type: 'deep_link', title: 'Deep link', args: { url: url.trim() } }); }],
     ['Check this screen is open', () => { if (!S || !S.activity) return toast('The current activity is not known. Refresh the screen first.', true); addStep({ type: 'check_activity', title: screenName(S.activity), args: { activity: S.activity } }); }],
+    ['Fake a server answer…', () => netPanel.open()],
+    ['Back to the real server', () => { if (!fakedBefore() && $('#netBanner').style.display !== 'flex') return toast('The test does not fake any server answer here.', true); netPanel.reset(); }],
     ['Take a screenshot…', () => { const name = prompt('Checkpoint name', 'checkpoint-' + (steps.length + 1)); if (name) addStep({ type: 'checkpoint', title: name, args: { name } }); }],
   ];
   $('#deviceList').innerHTML = items.map(([label], i) => `<button data-device-action="${i}">${label}</button>`).join('');
   $('#deviceList').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !busy) items[Number(b.dataset.deviceAction)][1](); });
 }
+// Is a fake server answer still in use at the place where new steps go?
+const fakedBefore = () => steps.slice(0, at).findLast((st) => st.type === 'network' || st.type === 'network_reset')?.type === 'network';
+const netPanel = setupNetworkPanel({ $, esc, api, call, toast, isBusy: () => busy, setBusy, addStep, fakedBefore,
+  saveStep: (st, args) => { const i = steps.indexOf(st); if (i < 0) return; change(() => { const next = { ...st, args }; if (openMore.has(st)) openMore.add(next); steps = steps.with(i, next); }); } });
 $('#btnDebug').onclick = async () => { try { const r = await api('/api/debug', {}); toast('Saved: ' + r.file); } catch (e) { toast(e.message, true); } };
 $('#btnSleep').onclick = () => addStep({ type: 'sleep', title: '', args: { ms: 1500 } });
 

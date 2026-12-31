@@ -9,6 +9,7 @@
 
 import { validVisualTarget, type VisualTarget } from '../visual/replay.ts';
 import { checkLaunchValues } from '../../public/launch-values.js';
+import { checkNetwork } from '../../public/network-tools.js';
 
 export const RECORDING_SCHEMA = 'vortex.recording';
 export const RECORDING_VERSION = 2;
@@ -17,14 +18,29 @@ export type ActionType =
   | 'tap' | 'longpress' | 'doubletap' | 'swipe' | 'type' | 'type_focused' | 'adb_command' | 'scroll_to' | 'press' | 'wait_visible' | 'wait_hidden' | 'sleep' | 'assert'
   // Milestone 5
   | 'clear' | 'hide_keyboard' | 'launch_app' | 'close_app' | 'deep_link' | 'wait_enabled' | 'check_activity' | 'checkpoint'
+  // Fake server answers (MobileWright 1.6 device.route)
+  | 'network' | 'network_reset'
   // Control flow: flat block markers (like Selenium IDE), nested by validateBlocks and the generators.
   | ControlType;
+/** What the app gets back for the requests whose address contains `address` ('' = all of them). */
+export interface NetworkRule {
+  answer: 'offline' | 'error' | 'reply' | 'slow';
+  address: string;
+  /** error, reply */
+  status?: number;
+  /** reply */
+  body?: string;
+  /** slow: how long the real answer is held back. */
+  seconds?: number;
+  /** Only the first matching request. */
+  once?: boolean;
+}
 export type ControlType = 'if' | 'else_if' | 'else' | 'end' | 'repeat' | 'repeat_while' | 'break' | 'fail';
 export const CONTROL_TYPES: ControlType[] = ['if', 'else_if', 'else', 'end', 'repeat', 'repeat_while', 'break', 'fail'];
 /** Control steps whose condition reads an element. */
 export const CONDITION_TYPES: ControlType[] = ['if', 'else_if', 'repeat_while'];
 export const isControl = (type: string): type is ControlType => (CONTROL_TYPES as string[]).includes(type);
-export const ACTION_TYPES: ActionType[] = ['tap', 'longpress', 'doubletap', 'swipe', 'type', 'type_focused', 'adb_command', 'scroll_to', 'press', 'wait_visible', 'wait_hidden', 'sleep', 'assert', 'clear', 'hide_keyboard', 'launch_app', 'close_app', 'deep_link', 'wait_enabled', 'check_activity', 'checkpoint', ...CONTROL_TYPES];
+export const ACTION_TYPES: ActionType[] = ['tap', 'longpress', 'doubletap', 'swipe', 'type', 'type_focused', 'adb_command', 'scroll_to', 'press', 'wait_visible', 'wait_hidden', 'sleep', 'assert', 'clear', 'hide_keyboard', 'network', 'network_reset', 'launch_app', 'close_app', 'deep_link', 'wait_enabled', 'check_activity', 'checkpoint', ...CONTROL_TYPES];
 /** Can this step be "Skip if not shown"? It needs a tap, and an element to look for. */
 export const canBeOptional = (st: UiStep): boolean => ['tap', 'longpress', 'doubletap'].includes(st.type) && !!st.target?.parts && st.target.kind !== 'coordinate' && st.mode !== 'coord' && !st.visualTarget;
 /** Steps that act on an element and therefore need a locator. */
@@ -136,6 +152,7 @@ export interface RecordedEvent {
     waitMs?: number;
     /** fail: the message the test fails with. */
     message?: string;
+    network?: NetworkRule;
   };
   target: EventTarget | null;
   /** Where the user clicked; used by coordinate fallback. */
@@ -298,6 +315,7 @@ export function fromUiSteps(steps: UiStep[], meta: RecordingMeta): Recording {
         ...(a.url !== undefined ? { url: String(a.url) } : {}),
         ...(a.activity !== undefined ? { activity: String(a.activity) } : {}),
         ...(a.name !== undefined ? { name: String(a.name) } : {}),
+        ...(st.type === 'network' ? { network: networkRule(a, i) } : {}),
         ...controlFields(st.type, a, i),
       },
       target: t
@@ -353,6 +371,14 @@ const wholeNumber = (v: unknown, min: number, max: number, what: string, step: n
   if (!Number.isInteger(n) || n < min || n > max) throw new RecordingError(`Step ${step}: ${what} must be a whole number from ${min} to ${max}.`);
   return n;
 };
+
+function networkRule(a: unknown, i: number): NetworkRule {
+  try {
+    return checkNetwork(a) as NetworkRule;
+  } catch (error) {
+    throw new RecordingError(`Step ${i + 1}: ${(error as Error).message}`);
+  }
+}
 
 /** Validated extra fields of a control step, read from the UI step's args. */
 function controlFields(type: string, a: Record<string, unknown>, i: number): Partial<RecordedEvent['action']> {
@@ -442,6 +468,7 @@ export function toUiSteps(rec: Recording): UiStep[] {
     if (a.until !== undefined) args.until = a.until;
     if (a.waitMs !== undefined) args.waitMs = a.waitMs;
     if (a.message !== undefined) args.message = a.message;
+    if (a.network) Object.assign(args, a.network);
     if (e.input?.text !== undefined) args.text = e.input.text;
     if (e.check) {
       args.assertion = e.check.kind;
@@ -527,6 +554,7 @@ export function validateRecording(r: Recording): Recording {
     if (e && !e.context) (e as RecordedEvent).context = 'NATIVE_APP'; // files written before Milestone 4
     if (e && e.webview === undefined) (e as RecordedEvent).webview = null;
   });
+  if (!problems.length) r.events.forEach((e, i) => { if (e.action.type === 'network') e.action.network = networkRule(e.action.network, i); });
   if (problems.length) throw new RecordingError(`invalid recording: ${problems.join(', ')}`);
   checkLaunchValues(r.app.launchValues);
   validateBlocks(r.events);

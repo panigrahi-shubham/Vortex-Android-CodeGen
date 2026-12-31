@@ -13,6 +13,7 @@ export type FailureKind =
   | 'element-not-found'
   | 'element-not-interactable'
   | 'webview'
+  | 'network-fake'
   | 'wrong-screen'
   | 'app-left-foreground'
   | 'unsupported-command'
@@ -64,6 +65,10 @@ function causeOf(f: FailureInput): FailureDiagnosis {
   if ((m = /Set the (VORTEX_SECRET_[A-Z0-9_]+) environment variable/.exec(text))) return D('missing-secret', `The secret ${m[1]} is not set`, `Set ${m[1]} in the environment that starts Vortex (or your CI) and run again. Vortex never stores the value.`);
   if (f.device?.crashed) return D('app-crashed', 'The app crashed', 'This is a fault in the app, not in the test. Send the bug report to the developers: it has the crash lines from the phone.', { expected: 'the app keeps running', actual: 'the app crashed' });
   if (f.device?.notResponding) return D('app-not-responding', 'The app stopped responding', 'The app froze for several seconds, so Android reported it. This is usually a fault in the app. Send the bug report to the developers.', { expected: 'the app answers taps and typing', actual: 'the app froze' });
+  if (/is not debuggable/i.test(text)) return D('network-fake', 'Fake server answers need a debug build', 'The app on the phone is a release build. Install a debug build of the app and run again, or remove the "Fake the server" steps from this test.');
+  if (/OkHttp is not present|fetch needs OkHttp|Failed to install OkHttp/i.test(text)) return D('network-fake', 'The server answers of this app cannot be faked', 'The app does not send its requests with OkHttp 3.9 or newer. Ask the developers how the app talks to its server.');
+  if (/network listener is already running/i.test(text)) return D('network-fake', "Another program was reading the app's requests", 'Stop the other test or tool, wait a minute, then run again.');
+  if (/Network interception of \S+ was lost|routes need a running app to apply to/i.test(text)) return D('network-fake', 'The connection for fake server answers ended', 'The app was closed or replaced after the fake answer was set, so it got the real answers. Check the steps after "Fake the server".');
   const front = f.device?.front;
   if (front?.kind === 'permission') return D('permission-popup', 'A permission popup was open', 'Android asked for a permission. If it did not ask while recording, allow it once on the phone and run again. If it always asks, record the popup as a step.');
   if (front?.kind === 'home') return D('app-left-foreground', 'The home screen was open instead of the app', 'The app closed itself, or an earlier step such as Back left it. The phone logged no crash. Check the steps just before this one.');

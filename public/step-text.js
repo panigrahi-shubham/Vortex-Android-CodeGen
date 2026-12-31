@@ -1,5 +1,6 @@
 // Plain sentences for recorded steps: "Tap [Search]", "Check [Total] has text "5"". No DOM and no device here.
 import { conditionText } from './logic-tools.js';
+import { addressText, answerText } from './network-tools.js';
 
 /** Can this step be "Skip if not shown"? It needs a tap, and an element to look for. The same rule is in src/model/recording.ts. */
 export const canBeOptional = (st) => ['tap', 'longpress', 'doubletap'].includes(st.type) && !!st.target?.parts && st.target.kind !== 'coordinate' && st.mode !== 'coord' && !st.visualTarget;
@@ -40,6 +41,8 @@ export function stepText(st) {
     case 'check_activity': return say('Check the screen is', title || String(a.activity || '').split('/').pop(), '', 'check');
     case 'checkpoint': return say('Take a screenshot', '', a.name || '');
     case 'adb_command': return say('Run ADB command', title);
+    case 'network': return say('Fake the server for', addressText(a), `with ${answerText(a)}`);
+    case 'network_reset': return say('Back to the real server');
     case 'if': return say('If', title, condition(a) + (a.waitMs ? `, waiting up to ${seconds(a.waitMs)}` : ''), 'logic');
     case 'else_if': return say('Otherwise, if', title, condition(a) + (a.waitMs ? `, waiting up to ${seconds(a.waitMs)}` : ''), 'logic');
     case 'else': return say('Otherwise', '', '', 'logic');
