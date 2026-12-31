@@ -175,6 +175,7 @@ export const CASES: Case[] = [
     await t.scrollTo({ id: 'account-row-help' });
     const from = t.reported.length;
     await t.tap({ id: 'account-row-help' });
+    await t.look();
     return [...flags(t, from), ...unless(!!t.get({ id: 'help-screen' }), 'the help does not open')];
   } },
   { id: 'open-reports', needs: 'home', bug: 'reports-blank', shows: /BLANK/, title: 'Open "Purchase reports"', source: 'story: the reports show the purchases', async run(t) {
@@ -189,6 +190,7 @@ export const CASES: Case[] = [
     await t.scrollTo({ id: 'account-row-settings' });
     const from = t.reported.length;
     await t.tap({ id: 'account-row-settings' });
+    await t.look();
     return flags(t, from);
   } },
 ];

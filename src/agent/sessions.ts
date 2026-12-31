@@ -37,6 +37,8 @@ export interface Session {
   serial: string | null;
   app: string | null;
   screen: SeenScreen | null;
+  /** A screen that the last action has opened, until the next look: what comes late is found by comparing. */
+  opened: { at: number; tree: TreeNode[]; conditions: string } | null;
   /** Phone clock (ms) when the last action started, or when the phone was locked. */
   logsSince: number | null;
   jobs: Set<string>;
@@ -54,7 +56,7 @@ export class Sessions {
   constructor(now: () => number = Date.now) { this.#now = now; }
 
   open(client: string): Session {
-    const s: Session = { id: randomUUID(), client: client.replace(/[^\w .()-]/g, '').slice(0, 60) || 'AI client', connectedAt: new Date(this.#now()).toISOString(), seenAt: this.#now(), serial: null, app: null, screen: null, logsSince: null, jobs: new Set(), ids: new Map() };
+    const s: Session = { id: randomUUID(), client: client.replace(/[^\w .()-]/g, '').slice(0, 60) || 'AI client', connectedAt: new Date(this.#now()).toISOString(), seenAt: this.#now(), serial: null, app: null, screen: null, opened: null, logsSince: null, jobs: new Set(), ids: new Map() };
     this.#all.set(s.id, s);
     return s;
   }
@@ -76,12 +78,12 @@ export class Sessions {
     const other = this.owner(serial);
     if (other && other !== s) throw new AgentError('LOCKED', `Another AI session (${other.client}) has locked this phone. Use another phone, or ask the person to release it in the Vortex window.`);
     if (s.serial && s.serial !== serial) throw new AgentError('ALREADY_LOCKED', 'This session has already locked another phone. Call release_device first.');
-    if (s.serial !== serial || s.app !== app) { s.screen = null; s.logsSince = null; }
+    if (s.serial !== serial || s.app !== app) { s.screen = null; s.opened = null; s.logsSince = null; }
     s.serial = serial;
     s.app = app;
   }
 
-  release(s: Session): void { s.serial = null; s.app = null; s.screen = null; s.logsSince = null; }
+  release(s: Session): void { s.serial = null; s.app = null; s.screen = null; s.opened = null; s.logsSince = null; }
 }
 
 export interface Approval {

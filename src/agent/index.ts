@@ -21,7 +21,7 @@ import type { createWebviewInspector } from '../webview-inspector.ts';
 import { createConditions, practiceAdb } from './conditions.ts';
 import { onKeyboard } from './layout-check.ts';
 import { createEvidence } from './evidence.ts';
-import { flagsOf, strip, watch, type Watched } from './frames.ts';
+import { flagsOf, lateJump, opened, strip, watch, type Watched } from './frames.ts';
 import { candidates, resolve, SIDES, stepConfidence, type Finder, type Found } from './locators.ts';
 import { readLogs } from './logs.ts';
 import { hasMask, mask, maskId } from './privacy.ts';
@@ -262,14 +262,24 @@ export function createAgent(d: AgentDeps) {
     }
   }
 
+  /** Something that came after the watching of the last action had ended, such as a notice that pushes the page down. */
+  function late(s: Session, l: Look, app: string) {
+    const was = s.opened;
+    s.opened = null;
+    const ms = was ? Date.now() - was.at : 0;
+    if (!was || ms > 30_000 || l.otherApp || l.over || was.conditions !== conditions.active(l.serial).join()) return [];
+    const f = lateJump(was.tree, l.tree, app, l.seen.size.height, ms);
+    return f ? [{ ...f, what: mask(f.what) }] : [];
+  }
+
   async function screen(s: Session, body: Body) {
     const { serial, app } = locked(s);
     notRecording(serial);
     const picture = body.picture !== false;
     return withPhone(serial, 'Reading the screen', async (phone) => {
-      const l = await take(phone, app, picture);
+      const l = await take(phone, app, picture), problems = late(s, l, app);
       s.screen = l.seen;
-      return { ...shown(l, picture), web_page: await webPage(serial, l) };
+      return { ...(problems.length ? { screen_problems: problems } : {}), ...shown(l, picture), web_page: await webPage(serial, l) };
     });
   }
 
@@ -432,10 +442,12 @@ export function createAgent(d: AgentDeps) {
     const longest = body.wait_seconds === undefined ? null : Math.min(MAX_WATCH_MS, Math.max(1000, 1000 * (Number(body.wait_seconds) || 0)));
     const expect = expectFrom(body);
     let approval = typeof body.approval_id === 'string' ? body.approval_id : null;
+    const problems: ReturnType<typeof late> = [];
     for (let turn = 0; ; turn++) {
       notRecording(serial);
       const result = await withPhone(serial, 'An action of the connected AI', async (phone) => {
         const before = await take(phone, app, pictures === 'both', 1500);
+        problems.push(...late(s, before, app));
         const p = plan(s, body, before, before.seen.nodes);
         const key = `${serial}|${app}|${p.key}`;
         if (p.touch && !d.mock && onKeyboard(await evidence.keyboard(serial, before.seen.size), p.touch)) throw new AgentError('BEHIND_KEYBOARD', 'The open keyboard covers this place, so the finger would press a key and not the app. Nothing was done. Close the keyboard with do_action "back", then try again.');
@@ -455,12 +467,15 @@ export function createAgent(d: AgentDeps) {
           for (const until = t0 + actionMs + (longest ?? WATCH_MS); expect && !after.over && !isMet(expect, before, after) && Date.now() < until;) { await new Promise((r) => setTimeout(r, 300)); after = await take(phone, app, pictures !== 'none', 1000); }
         } catch (e) {
           s.screen = null;
-          return { ...done, warning: `The action was done, but the screen could not be read after it (${mask(redact((e as Error).message)).slice(0, 200)}). Do not repeat the action. Call get_screen.` };
+          return { ...done, ...(problems.length ? { screen_problems: problems } : {}), warning: `The action was done, but the screen could not be read after it (${mask(redact((e as Error).message)).slice(0, 200)}). Do not repeat the action. Call get_screen.` };
         }
         s.screen = after.seen;
+        if (!after.otherApp && !after.over && !p.moves && opened(before.tree, after.tree, app)) s.opened = { at: Date.now(), tree: after.tree, conditions: conditions.active(serial).join() };
+        const what = story(seen, after, app, !!p.moves, body.action === 'open_app', pictures === 'way');
+        what.screen_problems.unshift(...problems);
         const was = new Set(before.texts), is = new Set(after.texts);
         return {
-          ...done, ...(expect ? isMet(expect, before, after) ? { expected_seen: true } : { expected_seen: false, warning: 'What you expected did not happen. The tap may have hit something else. Do not repeat it before you have looked.' } : {}), ...story(seen, after, app, !!p.moves, body.action === 'open_app', pictures === 'way'), before: { picture: before.picture }, after: shown(after, pictures !== 'none'),
+          ...done, ...(expect ? isMet(expect, before, after) ? { expected_seen: true } : { expected_seen: false, warning: 'What you expected did not happen. The tap may have hit something else. Do not repeat it before you have looked.' } : {}), ...what, before: { picture: before.picture }, after: shown(after, pictures !== 'none'),
           appeared: after.texts.filter((t) => !was.has(t)).slice(0, 40), gone: before.texts.filter((t) => !is.has(t)).slice(0, 40),
           nothing_changed: before.seen.layout === after.seen.layout && before.texts.join('\n') === after.texts.join('\n'),
         };

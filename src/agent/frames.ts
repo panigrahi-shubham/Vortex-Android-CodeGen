@@ -186,23 +186,41 @@ export function flagsOf(w: Watched, app: string, moves = false, starts = false):
       if (b.t.start < 600) continue; // this early it is the action itself, such as a list that opens
       // Still the screen that was touched: the change is its answer, such as a message under the button.
       if (old && [...a.by.keys()].filter((k) => old.has(k)).length >= 0.6 * a.by.size) continue;
-      let shared = 0, stayed = 0;
-      const moved: { name: string; dy: number }[] = [];
-      for (const [key, n] of a.by) {
-        const m = b.by.get(key);
-        if (!m) continue;
-        shared++;
-        const dx = Math.abs(m.rect.x - n.rect.x), dy = m.rect.y - n.rect.y;
-        if (dx <= 3 && Math.abs(dy) <= 3) stayed++;
-        else if (dx <= 3 && Math.abs(dy) >= 0.02 * h && Math.abs(m.rect.w - n.rect.w) <= 3) moved.push({ name: n.text || n.label || n.identifier.split('/').pop() || 'a control', dy });
-      }
-      if (moved.length && stayed && shared >= 0.5 * a.by.size) {
-        const big = moved.sort((x, y) => Math.abs(y.dy) - Math.abs(x.dy))[0];
-        flags.push({ flag: 'CONTENT_JUMPED', what: `"${big.name.slice(0, 60)}"${moved.length > 1 ? ` and ${moved.length - 1} more` : ''} jumped ${big.dy > 0 ? 'down' : 'up'} by ${Math.round(100 * Math.abs(big.dy) / h)}% of the screen after the screen was already shown. Someone could tap the wrong thing.`, from_ms: a.t.start, to_ms: b.t.end, at_the_end: false });
-      }
+      const jump = jumpBetween(a.by, b.by, h);
+      if (jump) flags.push({ flag: 'CONTENT_JUMPED', what: `${jump} after the screen was already shown. Someone could tap the wrong thing.`, from_ms: a.t.start, to_ms: b.t.end, at_the_end: false });
     }
   }
   return flags;
+}
+
+/** Says how far controls moved up or down while others stayed. Null when nothing did, or when it is another screen. */
+function jumpBetween(a: Map<string, TreeNode>, b: Map<string, TreeNode>, h: number): string | null {
+  let shared = 0, stayed = 0;
+  const moved: { name: string; dy: number }[] = [];
+  for (const [key, n] of a) {
+    const m = b.get(key);
+    if (!m) continue;
+    shared++;
+    const dx = Math.abs(m.rect.x - n.rect.x), dy = m.rect.y - n.rect.y;
+    if (dx <= 3 && Math.abs(dy) <= 3) stayed++;
+    else if (dx <= 3 && Math.abs(dy) >= 0.02 * h && Math.abs(m.rect.w - n.rect.w) <= 3) moved.push({ name: n.text || n.label || n.identifier.split('/').pop() || 'a control', dy });
+  }
+  if (!moved.length || !stayed || shared < 0.5 * a.size) return null;
+  const big = moved.sort((x, y) => Math.abs(y.dy) - Math.abs(x.dy))[0];
+  return `"${big.name.slice(0, 60)}"${moved.length > 1 ? ` and ${moved.length - 1} more` : ''} jumped ${big.dy > 0 ? 'down' : 'up'} by ${Math.round(100 * Math.abs(big.dy) / h)}% of the screen`;
+}
+
+/** True when the action opened another screen: most controls are new. */
+export function opened(before: TreeNode[], after: TreeNode[], app: string): boolean {
+  const old = unique(screenNodes(before, app)), is = unique(screenNodes(after, app));
+  return is.size > 0 && [...is.keys()].filter((k) => old.has(k)).length < 0.6 * is.size;
+}
+
+/** A screen that had just opened and stood still, compared with the next look at it, without an action in between.
+ * Something that comes late, such as a notice, is found this way after the watching has ended. */
+export function lateJump(then: TreeNode[], now: TreeNode[], app: string, height: number, ms: number): Flag | null {
+  const what = jumpBetween(unique(screenNodes(then, app)), unique(screenNodes(now, app)), height);
+  return what === null ? null : { flag: 'CONTENT_JUMPED', what: `${what} in the ${seconds(ms)} since the last look, after the screen already stood still. Someone could tap the wrong thing. If somebody scrolled on the phone, ignore this.`, from_ms: -ms, to_ms: 0, at_the_end: false };
 }
 
 function unique(nodes: TreeNode[]): Map<string, TreeNode> {

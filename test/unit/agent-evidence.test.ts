@@ -14,7 +14,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { compare, itemsOf, itemsOfPage, type SavedScreen } from '../../src/agent/compare.ts';
 import { createConditions, practiceAdb } from '../../src/agent/conditions.ts';
-import { emptiness, flagsOf, strip, watch } from '../../src/agent/frames.ts';
+import { lateJump, opened, emptiness, flagsOf, strip, watch } from '../../src/agent/frames.ts';
 import { coveringWindow } from '../../src/agent/screen.ts';
 import { checkScreen, keyboardFrom, onKeyboard } from '../../src/agent/layout-check.ts';
 import { mask, maskNodes } from '../../src/agent/privacy.ts';
@@ -101,6 +101,18 @@ test('content that jumps after it was shown is flagged; a scroll or a new screen
   assert.deepEqual(flagsOf(asked, APP), [], 'the answer to a tap on the same screen');
   const other = tree([{ text: 'Cart', at: [20, 80, 200, 40] }]);
   assert.deepEqual(flagsOf(await watch(phone([{ until: 900, img: listPic, nodes: list }, { until: 1e9, img: paint(WHITE, letters(20, 500, 400, 80)), nodes: other }]), { ...FAST, quietMs: 1200, maxMs: 3500 }), APP), []);
+});
+
+test('a notice that pushes a new screen down after the watching has ended is found at the next look', () => {
+  const home = tree([{ text: 'Menu', at: [20, 80, 200, 40] }]);
+  const pushed = tree([{ text: 'Orders', id: 'title', at: [20, 80, 200, 40] }, { text: 'Offer of the day', at: [20, 140, 300, 90] }, { text: 'Steel rod', at: [20, 300, 300, 40] }, { text: 'Copper wire', at: [20, 400, 300, 40] }]);
+  assert.equal(opened(home, list, APP), true);
+  assert.equal(opened(list, pushed, APP), false, 'the same screen with an answer on it');
+  const f = lateJump(list, pushed, APP, H, 1500)!;
+  assert.equal(f.flag, 'CONTENT_JUMPED');
+  assert.match(f.what, /jumped down by 8% of the screen in the 1\.5 s since the last look/);
+  assert.equal(lateJump(list, list, APP, H, 1500), null);
+  assert.equal(lateJump(list, home, APP, H, 1500), null, 'another screen');
 });
 
 test('pictures on the way never show private data', async () => {

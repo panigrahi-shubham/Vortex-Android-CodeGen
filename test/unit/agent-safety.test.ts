@@ -273,3 +273,17 @@ test('a harmless control under a bar with "Buy now" is as risky as the bar', () 
   assert.match(riskOfTap(nodes, 840, 1860, named('+'))!.because, /"Buy now" lies on the same place/);
   assert.equal(riskOfTap(nodes, 140, 1860, named('-')), null, 'a harmless bar changes nothing');
 });
+
+test('a risky box that has scrolled under a fixed bar does not make the bar risky; a sheet over the page does', () => {
+  // StockPilot: "Send your requirement" lies under "Add to cart".
+  const page: Spec[] = [{ identifier: 'screen', at: [0, 0, 1000, 2000] }, { in: 0, type: 'android.widget.ScrollView', at: [0, 200, 1000, 1800] }, { in: 1, type: 'android.widget.Button', text: 'Send your requirement', at: [40, 1700, 900, 200] },
+    { in: 0, identifier: 'bar', at: [0, 1740, 1000, 260] }, { in: 3, type: 'android.widget.Button', text: 'Add to cart', at: [450, 1770, 260, 130] }, { in: 3, type: 'android.widget.Button', text: 'Buy now', at: [740, 1770, 220, 130] }];
+  const nodes = screen(...page), named = (list: typeof nodes, t: string) => list.find((n) => n.text === t)!;
+  assert.equal(riskOfTap(nodes, 580, 1835, named(nodes, 'Add to cart')), null);
+  assert.equal(riskOfTap(nodes, 850, 1835, named(nodes, 'Buy now'))?.kind, 'pay');
+  assert.equal(riskOfTap(nodes, 580, 1835, named(nodes, 'Send your requirement'))?.kind, 'message');
+  // The same bar behind a sheet with its own list: a touch would hit the sheet.
+  const sheet = screen(...page.slice(0, 1), { in: 0, identifier: 'page', at: [0, 0, 1000, 2000] }, { in: 1, identifier: 'bar', at: [0, 1740, 1000, 260] }, { in: 2, type: 'android.widget.Button', text: 'Add to cart', at: [450, 1770, 260, 130] },
+    { in: 0, identifier: 'sheet', at: [0, 600, 1000, 1400] }, { in: 4, type: 'android.widget.ScrollView', at: [0, 700, 1000, 1300] }, { in: 5, type: 'android.widget.Button', text: 'Delete account', at: [40, 1750, 900, 160] });
+  assert.equal(riskOfTap(sheet, 580, 1835, named(sheet, 'Add to cart'))?.kind, 'delete');
+});

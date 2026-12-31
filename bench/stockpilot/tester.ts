@@ -47,12 +47,13 @@ export class Tester {
     if (r.isError) throw new Error(`do_action: ${r.text.slice(0, 400)}`);
     this.actions++;
     if (r.own.action_done !== true) throw new Error(`do_action was not done: ${r.text.slice(0, 400)}`);
-    for (const p of r.data.screen_problems ?? []) { this.reported.push(`${p.flag}: ${p.what}`); this.keep(`problem-${p.flag}`, r); }
+    this.problems(r);
     return r;
   }
+  private problems(r: ToolAnswer) { for (const p of r.data.screen_problems ?? []) { this.reported.push(`${p.flag}: ${p.what}`); this.keep(`problem-${p.flag}`, r); } }
   /** Looks, and closes the offer that StockPilot shows now and then, as every tester would. */
   async look(): Promise<Element[]> {
-    await this.tool('get_screen', { picture: false });
+    this.problems(await this.tool('get_screen', { picture: false }));
     if (this.get({ id: 'promo-modal-close' })) await this.act({ action: 'tap', locator: toLocator({ id: 'promo-modal-close' }) });
     return this.screen;
   }

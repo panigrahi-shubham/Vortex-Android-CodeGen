@@ -65,15 +65,28 @@ export function touched(nodes: TreeNode[], x: number, y: number): TreeNode[] {
   return chain;
 }
 
-/** Another button on the same place, such as "Buy now" in a bar that lies over the page. Android does not say which one is
- * on top, so a risky one counts always. */
+const SCROLLS = /(?:ScrollView|RecyclerView|ListView|GridView)$/i;
+/** True when `n` has scrolled under a fixed bar that holds the target: the bar and the scrolling page stand side by side in the
+ * tree, and the bar lies at an edge. A sheet over the page is built differently, so this says nothing about it. */
+function underTheBar(nodes: TreeNode[], target: TreeNode, n: TreeNode): boolean {
+  const way = (x: TreeNode) => { const out = [x]; for (let p = x.parentId; p !== null; p = nodes[p].parentId) out.push(nodes[p]); return out; };
+  const a = way(target), b = way(n), at = a.findIndex((x) => b.includes(x));
+  if (at < 1) return false;
+  const both = a[at].rect, bar = a[at - 1], page = b[b.indexOf(a[at]) - 1];
+  if (!page || !SCROLLS.test(page.type) || page === n || a.slice(0, at).some((x) => SCROLLS.test(x.type))) return false;
+  const r = bar.rect, p = page.rect, end = (x: { y: number; h: number }) => x.y + x.h;
+  return r.h <= 0.35 * p.h && r.w >= 0.9 * p.w && r.y >= p.y && end(r) <= end(p) + 2 && (Math.abs(end(r) - end(both)) <= 2 || Math.abs(r.y - both.y) <= 2);
+}
+
+/** Another button on the same place, such as "Buy now" in a bar that lies over the page. Mostly Android does not say which
+ * one is on top, so a risky one counts, unless it clearly lies under a fixed bar. */
 export function riskBeside(nodes: TreeNode[], x: number, y: number, target: TreeNode | undefined): Risk | null {
   if (!target) return null;
   const above = (n: TreeNode) => { const out = new Set<number>(); for (let p = n.parentId; p !== null; p = nodes[p].parentId) out.add(p); return out; };
   const mine = above(target), screen = Math.max(...nodes.map(area));
   for (const n of nodes) {
     if (n.id === target.id || !/Button$/i.test(n.type) || n.visible === false || area(n) > 0.6 * screen) continue;
-    if (!(x >= n.rect.x && x < n.rect.x + n.rect.w && y >= n.rect.y && y < n.rect.y + n.rect.h) || mine.has(n.id) || above(n).has(target.id)) continue;
+    if (!(x >= n.rect.x && x < n.rect.x + n.rect.w && y >= n.rect.y && y < n.rect.y + n.rect.h) || mine.has(n.id) || above(n).has(target.id) || underTheBar(nodes, target, n)) continue;
     for (const s of [...textsIn(nodes, n), idWords(n.identifier)]) {
       const r = s ? riskOfText(s) : null;
       if (r) return { kind: r.kind, because: `"${(n.text || n.label || textsIn(nodes, n)[0] || s).slice(0, 60)}" lies on the same place` };
