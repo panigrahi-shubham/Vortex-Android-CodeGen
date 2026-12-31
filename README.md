@@ -1,6 +1,6 @@
 # Vortex Android Recorder
 
-**V6.0.0-beta.1 · MobileWright 1.5.0**
+**V6.0.0-beta.1 · MobileWright 1.6.0**
 
 Inspect Android screens, record actions, and generate TypeScript tests in Plain or Page Object Model (POM) format. Use the recorder with a connected Android device or try the Market Insights sample in mock mode.
 
@@ -11,7 +11,7 @@ Inspect Android screens, record actions, and generate TypeScript tests in Plain 
 - **Launch values** start the app with values such as `env=staging`, while recording and in the test. [How it works](#launch-values)
 - **Test data** lets you bind inputs and expected results to named rows. Plain and POM generate one test per row from the same recorded steps. [Market Insights example](#named-test-scenarios)
 - **Run reports** show which row failed and the recorded step when available. First-attempt passes and passes on retry have separate counts in the run details and exported reports.
-- **MobileWright 1.5.0** is now a pinned development dependency. Running `npm ci` installs the runner and its TypeScript definitions for Plain and POM replay.
+- **MobileWright 1.6.0** is now a pinned development dependency. Running `npm ci` installs the runner and its TypeScript definitions for Plain and POM replay.
 
 ## What you can do
 
@@ -30,7 +30,7 @@ Inspect Android screens, record actions, and generate TypeScript tests in Plain 
 | Node.js | **22.18 or newer**; Node.js 24 recommended |
 | Android platform-tools | `adb` available on `PATH` for physical-device work |
 | Android device | USB debugging or an already-paired, reachable Wi-Fi debugging connection |
-| Replay runner | **`@mobilewright/test@1.5.0`** in the output folder or a parent project |
+| Replay runner | **`@mobilewright/test@1.6.0`** in the output folder or a parent project |
 | Mock WebView / integration tests | Playwright and Chromium; see [Verification](#verification) |
 
 Replay uses the installed runner; Vortex does not download one on demand. Real WebView inspection and live recording require an app that exposes an inspectable page and the default Mobilecli hierarchy owner. A debuggable APK label alone does not establish DOM access.
@@ -53,7 +53,7 @@ After running `npm ci` in the repository root, check the connected device. The d
 adb devices -l
 ```
 
-If you use an output project outside this checkout, or previously installed a runner directly in `generated`, run `npm install --save-dev --save-exact @mobilewright/test@1.5.0` in that project. Vortex uses the nearest installed runner.
+If you use an output project outside this checkout, or previously installed a runner directly in `generated`, run `npm install --save-dev --save-exact @mobilewright/test@1.6.0` in that project. Vortex uses the nearest installed runner.
 
 Start Vortex with your app package and a serial reported as `device` by ADB.
 
@@ -265,6 +265,22 @@ Some apps read values when they start, for example to use a test server or to sk
 3. Record, save and run as usual. The test passes the values each time it starts the app.
 
 The values are saved with the test and visible in its code, so do not put passwords there. The names and values are up to your app: if it does not read them, nothing changes and there is no error. Running such a test needs MobileWright 1.5 or newer; Vortex says so when an older one is installed.
+
+### Fake server answers
+
+See what the app shows without internet, with a server error, with an empty list or with a slow server. Only the app on this phone gets the fake answer; the server itself does not change.
+
+**It needs a debug build of the app** that sends its requests with OkHttp (most Android and React Native apps do). It does not work with release builds, or for web pages inside the app (WebView). Vortex tells you when the app is a release build. It also needs MobileWright 1.6 or newer.
+
+1. Open the app on the phone, then choose **More ▾ → Fake a server answer…** under the phone.
+2. Say which requests: write a part of the address, such as `/api/orders`, or leave it empty for all of them. If you do not know the address, press **Show me what the app asks for**, close the window, use the app and press **Choose a request** in the yellow bar.
+3. Choose what the app gets back: **No internet**, **A server error**, **The real answer, but late** or **My own answer**. Tick **Only the first time** to test a "Try again" button.
+4. Press **Use it now and add the step**. The first connection can take a minute. Use the app, and add a check for what it should show, for example that the error message is visible.
+5. Press **Back to the real server** in the yellow bar when the rest of the test needs real answers. This is a step too.
+
+**Add the step only** records the step without trying it, for example when the phone has the release build but the test will run on a debug build. **··· → Edit…** changes a saved answer.
+
+Good to know: requests that the app sends while it is still starting get the real answer. The list of requests shows no values after the `?`, and is not saved. Your own answer is saved in the test and visible in its code, so do not put real customer data there. Fake answers are switched off on the phone before every test run; the test sets its own.
 
 ### Named test scenarios
 

@@ -89,6 +89,8 @@ export function reviewRecording(steps) {
   const checks=s=>CHECKS.has(s.type)||s.post?.length>0||(s.sugg||[]).some(x=>x.on);
   // one or two steps are a recording that has just begun
   if(steps.filter(s=>TOUCHES.has(s.type)).length>2&&!steps.some(checks))issues.push({step:steps.length,code:'NO_CHECKS',message:'This test has no checks yet. It goes through the app, but does not notice a wrong result. Tick a suggested check, or add a check on what should be there.'});
+  const fake=steps.findLastIndex(s=>s.type==='network');
+  if(fake>=0&&!steps.slice(fake+1).some(checks))issues.push({step:fake+1,code:'FAKE_NOT_CHECKED',message:'The test fakes a server answer here, but does not check what the app shows after it. Add a check, for example that the error message is visible.'});
   steps.forEach((s,i)=>{
     const parts=s.target?.parts;
     if(canBeOptional(s)&&!s.optional&&(POPUP.test(String(s.title||'').trim())||parts?.by==='id'&&PERMISSION.test(parts.value)))issues.push({step:i+1,code:'POPUP',fix:'optional',message:'This looks like a popup that may not appear every time. Then the test would fail here.'});

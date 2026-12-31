@@ -174,6 +174,10 @@ export async function createRealDevice({ serial, mobilecliDevice = '', treeCmd =
       const out = (await adb(['shell', 'am', 'start', '--activity-clear-task', ...launchExtras(extras), '-n', launcherComponent(found, pkg)])).toString();
       if (/^Error/m.test(out)) throw new Error('The phone could not open the app: ' + out.trim().split('\n').pop());
     },
+    /** true for a debug build, false for a release build, null when the phone does not say. */
+    async isDebuggable(pkg) {
+      return debuggableFrom((await adb(['shell', 'dumpsys', 'package', assertPackage(pkg)])).toString());
+    },
     closeApp: (pkg) => adb(['shell', 'am', 'force-stop', assertPackage(pkg)]),
     openUrl: (url, pkg) => adb(['shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-d', `'${assertDeepLink(url)}'`, assertPackage(pkg)]),
     // Foreground activity ("package/.Activity"), used to name pages. null when it cannot be read.
@@ -210,6 +214,12 @@ export function assertDeepLink(url) {
   const u = String(url);
   if (!/^[A-Za-z][A-Za-z0-9+.-]*:[^\s'"`$\\;&|<>()]*$/.test(u) || u.length > 2000) throw new Error('invalid deep link: use a plain URL such as myapp://orders/42');
   return u;
+}
+
+// Reads whether an installed app is a debug build from `dumpsys package <name>` output ("flags=[ DEBUGGABLE HAS_CODE ... ]").
+export function debuggableFrom(output) {
+  const flags = [...output.matchAll(/^\s*(?:pkgFlags|flags)=\[([^\]]*)\]/gm)].map((m) => m[1]);
+  return flags.length ? flags.some((f) => /\bDEBUGGABLE\b/.test(f)) : null;
 }
 
 // Reads the resumed (foreground) activity from `dumpsys activity activities` output (Android 8 to 15 formats).

@@ -1,6 +1,7 @@
 // Types shared by every generator that reads the recording model.
 
 import type { RecordedEvent } from './recording.ts';
+import { addressText, answerText } from '../../public/network-tools.js';
 
 // The retired name remains readable in old manifests; only MobileWright is generated or run.
 export type Framework = 'mobilewright' | 'appium';
@@ -62,6 +63,8 @@ export function describeEvent(e: RecordedEvent): string {
     case 'wait_enabled': return `Wait until${t} is enabled`;
     case 'check_activity': return `Check the screen is ${a.activity ?? ''}`.trim();
     case 'checkpoint': return `Screenshot checkpoint "${a.name ?? 'checkpoint'}"`;
+    case 'network': return `Fake the server for ${addressText(a.network)}: ${answerText(a.network)}`;
+    case 'network_reset': return 'Back to the real server';
     case 'if': return `If${t} ${describeCondition(e)}`;
     case 'else_if': return `Else if${t} ${describeCondition(e)}`;
     case 'else': return 'Else';

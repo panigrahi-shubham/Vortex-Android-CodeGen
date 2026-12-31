@@ -249,8 +249,10 @@ export async function createVortex(o: VortexOptions) {
     return { ref, recording, frameworks, mode, target };
   }
 
+  const usesNetwork = (events: Recording['events']) => events.some((e) => e.action.type === 'network');
+
   /** Entry files to run for a case, module or the whole project. */
-  function runTargets(outDir: string, engine: Framework, body: Record<string, unknown>): { files: string[]; reportDir: string; label: string; appPackage: string; launchValues: boolean } {
+  function runTargets(outDir: string, engine: Framework, body: Record<string, unknown>): { files: string[]; reportDir: string; label: string; appPackage: string; launchValues: boolean; network: boolean } {
     const scope = String(body.scope ?? 'case');
     const { modules } = listProject(outDir);
     const pick = (c: (typeof modules)[number]['cases'][number]) => {
@@ -265,18 +267,19 @@ export async function createVortex(o: VortexOptions) {
       if (!c) throw new RunError('NOT_SAVED', 404, `No saved case ${ref.module}/${ref.case}.`);
       const files = pick(c);
       if (!files.length) throw new RunError('NO_TESTS', 404, `${ref.module}/${ref.case} has no saved MobileWright test${body.variant ? ` (${String(body.variant)})` : ''}. Save it with that framework selected.`);
-      const app = readCaseRecording(outDir, ref).recording.app, appPackage = app.package; assertPackage(appPackage);
-      return { files, reportDir: path.join(caseDir(outDir, ref), 'reports'), appPackage, launchValues: !!app.launchValues, label: `${ref.module}/${ref.case}${body.variant ? ` (${String(body.variant)})` : ''}` };
+      const { app, events } = readCaseRecording(outDir, ref).recording, appPackage = app.package; assertPackage(appPackage);
+      return { files, reportDir: path.join(caseDir(outDir, ref), 'reports'), appPackage, launchValues: !!app.launchValues, network: usesNetwork(events), label: `${ref.module}/${ref.case}${body.variant ? ` (${String(body.variant)})` : ''}` };
     }
     const mods = scope === 'module' ? modules.filter((m) => m.module === String(body.module ?? '')) : scope === 'all' ? modules : [];
     if (scope !== 'module' && scope !== 'all') throw new RunError('BAD_SCOPE', 400, 'scope must be case, module or all.');
     const files = mods.flatMap((m) => m.cases.flatMap(pick));
     if (!files.length) throw new RunError('NO_TESTS', 404, `Nothing to run: no saved MobileWright tests in ${scope === 'module' ? `module "${String(body.module)}"` : 'the project'}.`);
-    const apps = mods.flatMap((m) => m.cases.filter((c) => pick(c).length).map((c) => readCaseRecording(outDir, { module: c.module, case: c.case }).recording.app));
+    const recordings = mods.flatMap((m) => m.cases.filter((c) => pick(c).length).map((c) => readCaseRecording(outDir, { module: c.module, case: c.case }).recording));
+    const apps = recordings.map((r) => r.app);
     const packages = new Set(apps.map((a) => a.package));
     if(packages.size!==1)throw new RunError('MIXED_APP_BATCH',409,'Run cases for one app package at a time. This batch contains different app targets.');
     const appPackage=[...packages][0];assertPackage(appPackage);
-    return { files, reportDir: path.join(outDir, '.vortex-reports'), appPackage, launchValues: apps.some((a) => a.launchValues), label: scope === 'module' ? `module ${String(body.module)}` : 'all tests' };
+    return { files, reportDir: path.join(outDir, '.vortex-reports'), appPackage, launchValues: apps.some((a) => a.launchValues), network: recordings.some((r) => usesNetwork(r.events)), label: scope === 'module' ? `module ${String(body.module)}` : 'all tests' };
   }
 
   function listTests(outDir: string) {
@@ -332,10 +335,11 @@ export async function createVortex(o: VortexOptions) {
     const allowAutomationSwitch = body.resolveAutomationConflict === true;
     {
       const t = runTargets(ctx.outDir(), engine, body);
-      // Older runners start the app without the values and say nothing.
-      const runner = t.launchValues ? detectMobilewright(ctx.outDir()).version : null;
+      // Older runners start the app without the values and say nothing, and do not know device.route().
+      const needs = t.network ? { minor: 6, what: 'This test fakes server answers, which needs' } : t.launchValues ? { minor: 5, what: 'This test starts the app with launch values, which need' } : null;
+      const runner = needs ? detectMobilewright(ctx.outDir()).version : null;
       const [major, minor] = String(runner ?? '').split('.').map(Number);
-      if (runner && (major < 1 || (major === 1 && minor < 5))) throw new RunError('RUNNER_TOO_OLD', 409, `This test starts the app with launch values, which need MobileWright 1.5. The installed runner is ${runner}. Run: npm install -D --save-exact @mobilewright/test@${MW_PINNED}`);
+      if (needs && runner && (major < 1 || (major === 1 && minor < needs.minor))) throw new RunError('RUNNER_TOO_OLD', 409, `${needs.what} MobileWright 1.${needs.minor}. The installed runner is ${runner}. Run: npm install -D --save-exact @mobilewright/test@${MW_PINNED}`);
       return await startTracked(engine, { testsDir: ctx.outDir(), files: t.files, serial: ctx.serial(), appPackage: t.appPackage, timeoutMs, reportDir: t.reportDir, label: t.label, allowAutomationSwitch }, retries);
     }
   }

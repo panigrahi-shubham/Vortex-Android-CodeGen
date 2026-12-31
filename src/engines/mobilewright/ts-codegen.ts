@@ -1,7 +1,7 @@
 // MobileWright TypeScript generation from the shared recording model: Plain (one standalone spec) and
 // POM (pages, fixtures, data and a spec that reads like the recorded flow).
 //
-// Written against @mobilewright/test 1.5.0 and checked against its type definitions and runner:
+// Written against @mobilewright/test 1.6.0 and checked against its type definitions and runner:
 //  - getByText / getByLabel match EXACTLY by default, so `.nth(i)` uses the position among exact matches;
 //  - checks use the retrying matchers (toBeHidden, toBeDisabled, toHaveText, toContainText, toBeChecked,
 //    toBeSelected, toHaveCount, and `.not`), never one-shot reads;
@@ -15,11 +15,12 @@ import { readFileSync } from 'node:fs';
 import { afterScreen, camel, dataKey, PageRegistry, pascal, type MethodKind, type PagePlan, type PageLocator } from '../../model/pages.ts';
 import { describeCondition, describeEvent, isCoordinateEvent, swipeGeometry, type GeneratedFile, type GenerationIssue } from '../../model/output.ts';
 import { DEFAULT_CONDITION_WAIT_MS, DEFAULT_LOOP_LIMIT, isControl, validateBlocks, validateScenarios } from '../../model/recording.ts';
-import type { AssertionKind, LocatorParts, RecordedEvent, Recording, WebViewRef } from '../../model/recording.ts';
+import type { AssertionKind, LocatorParts, NetworkRule, RecordedEvent, Recording, WebViewRef } from '../../model/recording.ts';
+import { contentTypeOf } from '../../../public/network-tools.js';
 import { validateAdbArgs, adbTransportArgs, adbTimeout } from '../../../public/adb-tools.js';
 
 export const MW_FORMAT = 'vortex-mobilewright v2';
-export const MW_VERIFIED_WITH = '@mobilewright/test 1.5.0';
+export const MW_VERIFIED_WITH = '@mobilewright/test 1.6.0';
 
 export const HARDWARE_BUTTONS = ['HOME', 'BACK', 'POWER', 'VOLUME_UP', 'VOLUME_DOWN', 'ENTER', 'DPAD_UP', 'DPAD_DOWN', 'DPAD_LEFT', 'DPAD_RIGHT', 'DPAD_CENTER', 'APP_SWITCH', 'LOCK'];
 const KEY_ALIASES: Record<string, string> = { RECENT: 'APP_SWITCH', RECENTS: 'APP_SWITCH' };
@@ -58,6 +59,8 @@ export function mwLocator(parts: LocatorParts | null | undefined, pkg: string, r
 
 /** Screens that took longer than this while recording get more than MobileWright's default 5 s wait. */
 const SLOW_SETTLE_MS = 3000;
+/** After a slow answer the app still has to draw it. */
+const SLOW_ANSWER_EXTRA_MS = 10_000;
 /** How long a step marked "Skip if not shown" waits for its element. */
 const OPTIONAL_WAIT_MS = 3000;
 
@@ -138,6 +141,8 @@ interface Ctx {
   uses: Set<'tapOrAt' | 'secret' | 'sleep' | 'webLocator' | 'coordinateGuard' | 'adbCommand' | 'visualTap' | 'condition'>;
   /** Wait limit (ms) carried over from a slow screen until the next element action; 0 = runner default. */
   wait: number;
+  /** The least wait limit (ms) while a "slow answer" step is active: the screen cannot be ready before the answer is. */
+  slowNetwork: number;
   /** The spec uses `id(...)` outside page objects (WebView selection by resource-id). */
   usesId?: boolean;
 }
@@ -205,14 +210,35 @@ function webEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
   }
   for (const pa of e.post) {
     const pl = S.webLoc(scr, pa.target.parts, pa.title);
-    const m = 'error' in pl ? pl : matcher(pa.kind, pa.expected, pl.code, undefined, slowWait(e.observations.settleMs));
+    const m = 'error' in pl ? pl : matcher(pa.kind, pa.expected, pl.code, undefined, Math.max(slowWait(e.observations.settleMs), ctx.slowNetwork));
     if ('error' in m) issue(`suggested check on "${pa.title || 'element'}": ${m.error}`);
     else out.push(m.line);
   }
   return out;
 }
 
+/** Statements that decide what the app gets back (device.route). The newest matching route answers first. */
+function networkLines(rule: NetworkRule): string[] {
+  const requests = rule.address ? `(url) => url.href.includes(${ts(rule.address)})` : `'**/*'`;
+  const end = rule.once ? ', { times: 1 });' : ');';
+  const one = (answer: string) => [`await device.route(${requests}, (route) => ${answer}${end}`];
+  switch (rule.answer) {
+    case 'offline': return one(`route.abort('internetdisconnected')`);
+    case 'error': return one(`route.fulfill({ status: ${rule.status ?? 500} })`);
+    case 'reply': return one(`route.fulfill({ status: ${rule.status ?? 200}, contentType: ${ts(contentTypeOf(rule.body ?? ''))}, body: ${ts(rule.body ?? '')} })`);
+    case 'slow': return [`await device.route(${requests}, async (route) => {`, `  await new Promise((resolve) => setTimeout(resolve, ${rule.seconds ?? 5}_000));`, '  await route.fallback();', `}${end}`];
+  }
+}
+
 function eventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
+  const lines = stepLines(e, ctx, S);
+  if (e.action.type === 'network' && e.action.network?.answer === 'slow') ctx.slowNetwork = Math.max(ctx.slowNetwork, (e.action.network.seconds ?? 5) * 1000 + SLOW_ANSWER_EXTRA_MS);
+  if (e.action.type === 'network_reset') ctx.slowNetwork = 0;
+  ctx.wait = Math.max(ctx.wait, ctx.slowNetwork);
+  return lines;
+}
+
+function stepLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
   const emit = (x: RecordedEvent) => (x.context === 'WEBVIEW' ? webEventLines(x, ctx, S) : nativeEventLines(x, ctx, S));
   const L = e.optional && (e.context === 'WEBVIEW' ? S.webLoc : S.loc)(e.screen.name, e.target?.parts, e.title);
   if (!L || 'error' in L) {
@@ -371,6 +397,13 @@ function nativeEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
       if (!a.url) issue('the deep link has no URL');
       else out.push(`await device.openUrl(${ts(a.url)});`);
       break;
+    case 'network':
+      if (!a.network) issue('the fake server answer has no settings; open the step and choose them again');
+      else out.push(...networkLines(a.network));
+      break;
+    case 'network_reset':
+      out.push('await device.unrouteAll();');
+      break;
     case 'check_activity':
       issue('Vortex does not yet export native activity assertions. Check an element that only this screen shows.');
       break;
@@ -405,7 +438,7 @@ function nativeEventLines(e: RecordedEvent, ctx: Ctx, S: Style): string[] {
         issue(`suggested check on "${pa.title || 'element'}": ${pl.error}`);
         continue;
       }
-      const m = matcher(pa.kind, pa.expected, pl.code, undefined, slowWait(e.observations.settleMs));
+      const m = matcher(pa.kind, pa.expected, pl.code, undefined, Math.max(slowWait(e.observations.settleMs), ctx.slowNetwork));
       if ('error' in m) issue(`suggested check on "${pa.title || 'element'}": ${m.error}`);
       else out.push(m.line);
     }
@@ -684,6 +717,7 @@ function testDefinition(rec: Recording, fixtures: string, steps: string[]): stri
   }
   const test = [`test(${title}, async ({ ${fixtures} }) => {`];
   if (rec.events.some((e) => slowWait(e.observations.settleMs))) test.push('  test.slow(); // slow screens while recording: allow three times the usual test time');
+  else if (rec.events.some((e) => e.action.type === 'network')) test.push('  test.slow(); // connecting to the app for fake server answers can take a while: allow three times the usual test time');
   // launchApp only brings an open app forward, on whatever screen it was left
   test.push('  await device.terminateApp(bundleId); // start from a freshly opened app');
   if (rec.events[0]?.action.type !== 'launch_app') test.push('  ' + launchLine(rec));
@@ -701,7 +735,7 @@ function testDefinition(rec: Recording, fixtures: string, steps: string[]): stri
 
 export function generateMobilewrightPlain(rec: Recording, o: MwOptions): { files: GeneratedFile[]; issues: GenerationIssue[] } {
   const pkg = rec.app.package;
-  const ctx: Ctx = { pkg, launch: launchLine(rec), size: o.size, issues: [], variant: 'plain', uses: new Set(), wait: 0 };
+  const ctx: Ctx = { pkg, launch: launchLine(rec), size: o.size, issues: [], variant: 'plain', uses: new Set(), wait: 0, slowNetwork: 0 };
   const S: Style = {
     loc: (_s, parts) => mwLocator(parts, pkg, 'screen'),
     act: (kind, _s, parts, _t, opt) => {
@@ -759,7 +793,7 @@ const webVar = (p: PagePlan) => camel([...p.words, 'web', 'page']);
 export function generateMobilewrightPom(rec: Recording, o: MwOptions): { files: GeneratedFile[]; issues: GenerationIssue[] } {
   const pkg = rec.app.package;
   const reg = new PageRegistry();
-  const ctx: Ctx = { pkg, launch: launchLine(rec), size: o.size, issues: [], variant: 'pom', uses: new Set(), wait: 0 };
+  const ctx: Ctx = { pkg, launch: launchLine(rec), size: o.size, issues: [], variant: 'pom', uses: new Set(), wait: 0, slowNetwork: 0 };
   const usedPages = new Set<PagePlan>();
   const webReg = new PageRegistry();
   const data = new Map<string, string>(); // key -> event id

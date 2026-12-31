@@ -2,7 +2,8 @@ import { runChecks } from './doctor.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
 import { exec, spawn } from 'node:child_process';
 import { appNodes, hashNodes, detectPackage, toNested } from './tree.js';
 import { annotate } from './locators.js';
@@ -64,6 +65,8 @@ let locatorSearch = null; // AbortController of the running "Suggest better loca
 let mockWebHost;
 let webActionJournal;
 let liveWebviewRpc;
+let liveNetwork; // fake server answers on the phone while recording
+let mockNetwork;
 let connectionHint;
 let assertConnectionSerial;
 let vortexUnavailable = null;
@@ -79,6 +82,11 @@ async function initialize() {
   const { createMobilecliRpc, mobilecliBinary } = await import('./mobilecli-rpc.ts');
   webActionJournal = createWebActionJournal(opts.stateDir);
   liveWebviewRpc = createMobilecliRpc(() => mobilecliBinary(localMobilecli()));
+  const { createNetworkLive, RELEASE_BUILD } = await import('./network-live.ts');
+  if (opts.mock) { const app = await import('../test/fixtures/network-app.mjs'); mockNetwork = { ...app, app: app.createNetworkApp({ attachError: () => process.env.VORTEX_FAKE_NETWORK_ERROR || null }) }; }
+  liveNetwork = createNetworkLive({ log, bridge: networkBridge, check: async (pkg) => {
+    if (await (await getDevice()).isDebuggable?.(pkg) === false) throw Object.assign(new Error(RELEASE_BUILD), { httpStatus: 409, code: 'RELEASE_BUILD' });
+  } });
   webviewRead = runMobilecliRead;
   webviews = createWebviewInspector(readWebview);
   locatorAi = { ...(await import('./locator-ai/config.ts')), ...(await import('./locator-ai/android.ts')) };
@@ -97,11 +105,12 @@ async function initialize() {
     listDevices: async () => (await connectionStatus(false)).devices,
     phone: phoneOf,
     webviews: (serial) => createWebviewInspector(async (args) => readWebviewOf(await phoneOf(serial), args)),
-    saveProject: vortex.saveProject, startRun: vortex.startRun,
+    saveProject: vortex.saveProject, startRun: async (body, ctx) => { await stopFakeAnswers(); return vortex.startRun(body, ctx); },
     selectRecorder: (serial, app) => oneAtATime(async () => {
       assertPackage(app);
       if (currentSerial()) vortex.leases.assertFree(currentSerial());
       vortex.leases.assertFree(serial);
+      await liveNetwork?.stop().catch(() => {});
       if (serial !== currentSerial()) { opts.serial = serial; opts.mobilecliDevice = ''; device = undefined; }
       opts.pkg = app;
       invalidateConnectionScreen();
@@ -132,12 +141,29 @@ function localMobilecli() {
   return null;
 }
 
+/** The app's requests, through MobileWright's own code and the Mobilecli that Vortex owns. */
+async function networkBridge() {
+  if (opts.mock) return mockNetwork.app.bridge;
+  const entry = localMobilecli();
+  let make;
+  try { make = (await import(pathToFileURL(createRequire(entry).resolve('@mobilewright/protocol')).href)).mobilecliNetworkBridge; } catch { /* not installed */ }
+  if (!make) throw Object.assign(new Error('Fake server answers need MobileWright 1.6 or newer. Run npm ci in the Vortex folder (and in your output project), then start Vortex again.'), { httpStatus: 409, code: 'RUNNER_TOO_OLD' });
+  const dev = await getDevice();
+  await liveWebviewRpc.ready();
+  return make((method, params, timeoutMs) => liveWebviewRpc.network(method, { deviceId: opts.mobilecliDevice || dev.serial, ...params }, timeoutMs));
+}
+
 async function getDevice() {
   if (device) return device;
   device = opts.mock
     ? createMockDevice(path.join(ROOT, 'samples'))
     : await createRealDevice({ serial: opts.serial, mobilecliDevice:opts.mobilecliDevice, treeCmd: opts.treeCmd, treeSource: opts.treeSource, mobilecli: localMobilecli(), log });
   return device;
+}
+
+/** Fake server answers of the recorder end before a test run or an action of the AI: both need the real app. */
+async function stopFakeAnswers() {
+  if (liveNetwork && liveNetwork.status().state !== 'off') await oneAtATime(() => liveNetwork.stop());
 }
 
 function openWindow() {
@@ -379,9 +405,9 @@ async function action(body) {
     case 'key': await dev.key(body.key); break;
     case 'clear': await dev.clearText(body.x, body.y, body.length); break;
     case 'hide_keyboard': await dev.hideKeyboard(); break;
-    case 'launch_app': await dev.launchApp(opts.pkg, launchValues); break;
-    case 'restart_app': await dev.closeApp(opts.pkg); await dev.launchApp(opts.pkg, launchValues); break; // not a recorded step
-    case 'close_app': await dev.closeApp(opts.pkg); break;
+    case 'launch_app': await dev.launchApp(opts.pkg, launchValues); await liveNetwork?.appStarted(opts.pkg); break;
+    case 'restart_app': await liveNetwork?.appStopping(); await dev.closeApp(opts.pkg); await dev.launchApp(opts.pkg, launchValues); await liveNetwork?.appStarted(opts.pkg); break; // not a recorded step
+    case 'close_app': await liveNetwork?.appStopping(); await dev.closeApp(opts.pkg); break;
     case 'deep_link': await dev.openUrl(body.url, opts.pkg); break;
     case 'scroll': {
       const { width, height } = state.size;
@@ -390,6 +416,7 @@ async function action(body) {
     }
     default: throw new Error('unknown action ' + body.kind);
   }
+  if (mockNetwork && body.kind === 'tap') void mockNetwork.app.request(mockNetwork.PRODUCTS_URL); // the sample app loads its list
   const actionMs=Math.round(performance.now()-began);
   if(body.previewAfter===true)return observeCompletedAction(async()=>{
     await sleep(150);const preview=await previewCapture(dev);
@@ -542,6 +569,7 @@ const server = http.createServer(async (req, res) => {
           // Discovery awaits ADB; a test may have acquired either device while it was running.
           if (old) vortex.leases.assertFree(old);
           vortex.leases.assertFree(serial);
+          await liveNetwork?.stop().catch(() => {}); // the old phone may be gone
           opts.serial = serial;
           if (body.mobilecliDevice !== undefined) opts.mobilecliDevice = body.mobilecliDevice;
           else if (old !== serial) opts.mobilecliDevice = '';
@@ -552,6 +580,8 @@ const server = http.createServer(async (req, res) => {
       return json(res, 404, { error: 'Unknown device connection operation.' });
     }
     if (agent && await agent.handle(req, res, url, json, readBody)) return;
+    // One connection to the app's requests per phone: a test run brings its own.
+    if (req.method === 'POST' && ['/api/runs', '/api/bench'].includes(url.pathname)) await stopFakeAnswers();
     if (vortex) {
       if (await vortex.handle(req, res, url, json, readBody, recorderContext)) return;
     } else if (/^\/api\/(automation|devices|tests|runs|reports|bench|project|mobilewright|visual)\b/.test(url.pathname)) {
@@ -570,7 +600,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': MIME['.html'] });
       return res.end(fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8').replace('<meta name="vortex-window" content="">', `<meta name="vortex-window" content="${agent?.windowToken ?? ''}">`));
     }
-    if (req.method === 'GET' && ['/webview-panel.js', '/scenario-editor.js', '/logic-tools.js', '/step-text.js', '/next-step.js', '/input-controls.js', '/ai-panel.js'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/webview-panel.js', '/scenario-editor.js', '/logic-tools.js', '/step-text.js', '/network-tools.js', '/network-panel.js', '/next-step.js', '/input-controls.js', '/ai-panel.js'].includes(url.pathname)) {
       res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' });
       return res.end(fs.readFileSync(path.join(ROOT, 'public', path.basename(url.pathname))));
     }
@@ -602,7 +632,7 @@ const server = http.createServer(async (req, res) => {
       const b = await readBody(req);
       if (b.pkg) {
         const pkg=String(b.pkg).trim();assertPackage(pkg);
-        if(pkg!==opts.pkg){opts.pkg=pkg;state={...state,nodes:[],raw:[],invalid:true,screenId:randomUUID()};}
+        if(pkg!==opts.pkg){if(liveNetwork)await oneAtATime(()=>liveNetwork.stop());opts.pkg=pkg;state={...state,nodes:[],raw:[],invalid:true,screenId:randomUUID()};}
       }
       return json(res, 200, { pkg: opts.pkg });
     }
@@ -615,6 +645,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/action') {
       const body = await readBody(req);
       return json(res, 200, await withRecorder(() => action(body)));
+    }
+    if (url.pathname === '/api/network') {
+      if (!liveNetwork) return json(res, 501, { error: vortexUnavailable });
+      if (req.method === 'GET') return json(res, 200, liveNetwork.status());
+      const body = await readBody(req);
+      const run = { add: () => liveNetwork.add(opts.pkg, body.rule), watch: () => liveNetwork.watch(opts.pkg, body.on === true), resume: () => liveNetwork.resume(opts.pkg), reset: () => liveNetwork.reset() };
+      if (req.method !== 'POST' || !Object.hasOwn(run, body.action)) return json(res, 400, { error: 'Unknown network operation.' });
+      return json(res, 200, await withRecorder(run[body.action]));
     }
     if (req.method === 'POST' && url.pathname === '/api/locators/suggest') {
       const body = await readBody(req);
@@ -737,6 +775,7 @@ async function shutdown(sig) {
   agent?.close();
   try {
     if (mockWebHost) await mockWebHost.close();
+    await liveNetwork?.stop().catch(() => {});
     if (liveWebviewRpc) await liveWebviewRpc.close();
     const r = vortex && (await vortex.shutdown());
     if (r) for (const st of r.steps) log('[server]', `${st.ok ? 'ok ' : 'FAIL'} ${st.step}: ${st.detail}`);
