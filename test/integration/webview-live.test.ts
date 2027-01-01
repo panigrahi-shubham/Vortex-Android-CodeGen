@@ -61,6 +61,7 @@ test('V5 browser runs and records actions, recovers a lost response once, and re
     await page.locator('#btnTools').click(); await page.locator('#btnWebview').click(); await page.waitForFunction("document.querySelectorAll('#wvPages option').length===2");
     await page.locator('#wvPages').selectOption('sample-insights'); await page.locator('#wvInspect').click(); await page.locator('#wvNodes button').first().waitFor();
     await page.locator('#wvExecution').selectOption('live');
+    await page.locator('#wvTech > summary').click(); // the raw details are folded
     const choose = async (query: string, nth = 0) => { await page.locator('#wvSearch').fill(query); await page.locator('#wvNodes button').nth(nth).click(); };
     await choose('subscribe-email');
     await page.locator('#wvSecretEnv').fill('VORTEX_SECRET_LOGIN'); await page.locator('#wvLiveInput').fill(privateValue);

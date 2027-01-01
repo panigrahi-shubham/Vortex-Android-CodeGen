@@ -74,6 +74,7 @@ else if (args.includes('version')) console.log('Android Debug Bridge fake');
       await page.waitForFunction("document.querySelector('#devStatus')?.textContent?.includes('Selected phone-one')");
       assert.equal((await srv.api('/api/connection')).body.mobilecliDevice, '');
       // Clear the alias explicitly when switching to an ADB-matched device.
+      await page.locator('#devMore > summary').click();
       await page.locator('#devAlias').fill('');
       await page.locator('[data-select-device="phone-two"]').click();
       await page.waitForFunction("document.querySelector('#devStatus')?.textContent?.includes('Selected phone-two')");

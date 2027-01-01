@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Clearer windows**: every window has its title and main button in view, also on a small laptop, and the text is easier to read. A failed run shows the reason first and the technical part last. **Tests** shows the last result of each saved test. **Web page inside the app** asks three questions in order. Recording and generated tests are unchanged.
+- The README is now a short start for testers. Every feature is in the new [guide](docs/GUIDE.md), and the checks and the Windows ZIP are in [Work on Vortex itself](docs/DEVELOPMENT.md).
 - **MCP server (phase 1)**: use Vortex from Claude Code, Codex or Gemini CLI. The AI can lock a phone, look, do one action at a time, ask you to record, and write and run tests. Risky actions wait for your click, and private data is hidden. Vortex itself calls no AI service there. Run `npm install` after updating. See [docs/MCP.md](docs/MCP.md).
 - **MCP server (phase 2, evidence)**: `do_action` watches the screen until it stands still and reports blank screens, endless loading and jumping content. New tools `check_screen`, `compare_screens` and `set_condition`. The phone is always brought back to how it was.
 - **MCP server (phase 3, smart locators)**: `get_locators` ranks every way to find a control, with a confidence. `do_action` takes a locator with fallbacks and says when it used one. Taps on a point are guarded before and checked after. Tests written through the MCP server have a fallback locator and report it in the result. The AI can also write steps itself. Tests from the recorder window keep the same code.
@@ -18,18 +20,18 @@
 - Fix dialogs and sheets of React Native apps: Vortex showed no controls while one was open, in the recorder and in the MCP server.
 - `check_screen` no longer reports drawers, swipe buttons, number badges and headings, and `do_action` waits for the first picture of an app that starts slowly.
 - Fix reading the screen of an Android emulator: Mobilecli knows it by the name of its virtual device.
-- **Fake a server answer**: record what the app shows without internet, with a server error, with your own answer or with a slow server. It works on the phone while recording and in the test (MobileWright 1.6 `device.route()`). Vortex can list what the app asks its server, so you can pick a request. Needs a debug build of the app; not for WebView pages. See [the README](README.md#fake-server-answers). Tests without these steps keep the same code.
+- **Fake a server answer**: record what the app shows without internet, with a server error, with your own answer or with a slow server. It works on the phone while recording and in the test (MobileWright 1.6 `device.route()`). Vortex can list what the app asks its server, so you can pick a request. Needs a debug build of the app; not for WebView pages. See [the guide](docs/GUIDE.md#fake-server-answers). Tests without these steps keep the same code.
 - **A saved test is never replaced without asking.** Saving a recording under the name of another saved test, for example the default "recorded flow", now asks first. Before, the older test was replaced.
 - **Enter** in "Type into it" types the text on the phone. Before, it cancelled and the text was lost.
 - **Test data** is a table: choose which values change, then add one row for each test. The JSON is still there under **Edit as JSON**.
 - **Results** opens the newest run. In **Tests**, the running test and its result are at the top, and the log closes when the result explains itself.
 - Suggested checks no longer show the same sentence twice, and controls without a name are shown as "Text field" instead of "EditText". Generated tests are unchanged.
-- **Launch values**: start the app with values such as `env=staging`, while recording and in every test run. See [the README](README.md#launch-values). Tests without launch values keep the same code.
+- **Launch values**: start the app with values such as `env=staging`, while recording and in every test run. See [the guide](docs/GUIDE.md#launch-values). Tests without launch values keep the same code.
 - Upgrade the replay and development runner to `@mobilewright/test@1.6.0` (Mobilecli 1.0.32, Playwright 1.66.1). It fixes `getByWebView()` on pages with a title and on screens with two web views, and keeps TalkBack running during a test. Run `npm ci` after updating, and install the same version in output projects outside this folder.
 - **Fix this step** after a failed run, and in Results: opens the saved test at the step that failed and marks it.
 - **Things to check** has a **Go to step** button, finds popups and permission questions (with **Skip if not shown** as one click), and says when a test has no checks.
 - **Skip if not shown** for popups: tick it on a tap, and the test waits up to 3 seconds for the control, then goes on without the step.
-- **Suggest better locator** for one step: up to three locators, each tested on the phone. Vortex's own rules come first. AI help (Groq, Claude Code or Codex) is off by default and set in `.env`; see [the README](README.md#suggest-better-locator).
+- **Suggest better locator** for one step: up to three locators, each tested on the phone. Vortex's own rules come first. AI help (Groq, Claude Code or Codex) is off by default and set in `.env`; see [the guide](docs/GUIDE.md#suggest-better-locator).
 - Say why a test failed using the phone's own log: app crashes, an app that stopped responding, a permission popup, the home screen or another app in front. **Copy bug report** copies the steps, expected and actual result, crash lines and device details.
 - Save a screenshot of the failing step. Reports had none with the current MobileWright, and its own screenshot is taken after the test has closed the app. Save an existing test again to get this.
 - Suggest the next step while recording: up to three likely steps, learned from the saved tests of the same app and read from the current screen. Choose one with a click or the **1**, **2** and **3** keys. It works offline and can be turned off in **Test settings**.

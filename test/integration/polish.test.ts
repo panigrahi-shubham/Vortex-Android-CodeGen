@@ -78,7 +78,7 @@ test('recorder: Enter types, saving over another test asks, test data is a table
     await first.page.waitForFunction("!document.querySelector('#rLog').open");
     await first.page.locator('#runDlg button[data-close]').click();
     await first.page.locator('#btnReports').click();
-    await first.page.locator('#repDetail dl').waitFor();
+    await first.page.locator('#repDetail dl').first().waitFor();
     assert.equal(await first.page.locator('#repList .rr.on').count(), 1);
     assert.equal(await first.page.locator('#repCount').innerText(), '1 run');
     assert.deepEqual(first.errors, []);
