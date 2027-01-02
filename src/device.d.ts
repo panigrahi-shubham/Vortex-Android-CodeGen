@@ -5,6 +5,7 @@ export function createRealDevice(o: { serial?: string; treeCmd?: string; treeSou
 export function makeLock(): <T>(fn: () => Promise<T>) => Promise<T>;
 export function escapeInputText(s: string): string;
 export function dumpUiautomator(adbRun: (args: string[]) => Promise<Buffer>, sleepFn?: (ms: number) => Promise<void>, tries?: number): Promise<Buffer>;
+export function avdNameFrom(out: string): string | null;
 export function assertPackage(pkg: string): string;
 export function launchExtras(values: Record<string, string>): string[];
 export function launcherComponent(out: string, pkg: string): string;

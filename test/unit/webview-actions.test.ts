@@ -94,6 +94,21 @@ test('loopback RPC uses request bodies and sanitizes untrusted device errors', a
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });
 
+test('owned Mobilecli transport stops its child also when the command line of the child reads differently later', { timeout: 20_000 }, async () => {
+  // Read right after the start, the command line can still be empty. A new title has the same effect, every time.
+  const dir = temp(), script = path.join(dir, 'rpc.mjs'), note = path.join(dir, 'pid');
+  fs.writeFileSync(script, `import http from 'node:http';import fs from 'node:fs';
+const address=process.argv[process.argv.indexOf('--listen')+1].split(':');
+http.createServer((req,res)=>{process.title='renamed';fs.writeFileSync(${JSON.stringify(note)},String(process.pid));res.end('ready');}).listen(Number(address[1]),address[0]);`);
+  const transport = createMobilecliRpc(() => ({ executable: process.execPath, prefixArgs: [script] }));
+  let pid = 0;
+  try {
+    await transport.ready(); pid = Number(fs.readFileSync(note, 'utf8'));
+    await transport.close();
+    assert.throws(() => process.kill(pid, 0), 'the child is gone');
+  } finally { try { if (pid) process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('owned Mobilecli transport starts and stops only its child process and can restart', async () => {
   const dir = temp();
   const script = path.join(dir, 'rpc.mjs');

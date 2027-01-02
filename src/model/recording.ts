@@ -84,6 +84,8 @@ export interface EventTarget {
   evidence: TargetEvidence | null;
   /** Other locators the recorder saw for this element (Inspect view), kept for later review. */
   alternatives: { kind: string; parts: LocatorParts }[];
+  /** What the test uses when `parts` finds nothing, and then reports. Set by the MCP server only; without it nothing changes. */
+  fallback?: LocatorParts | 'position';
 }
 
 export interface Assertion {
@@ -224,7 +226,7 @@ export function screenNameFromActivity(activity: string | null | undefined): str
 export interface UiStep {
   type: string;
   title?: string;
-  target?: { kind: string; expr?: string | null; parts?: LocatorParts; quality?: number; warnings?: string[]; viaAncestor?: boolean; evidence?: TargetEvidence } | null;
+  target?: { kind: string; expr?: string | null; parts?: LocatorParts; quality?: number; warnings?: string[]; viaAncestor?: boolean; evidence?: TargetEvidence; alternatives?: EventTarget['alternatives']; fallback?: EventTarget['fallback'] } | null;
   x?: number;
   y?: number;
   pre?: boolean;
@@ -269,6 +271,8 @@ export interface RecordingMeta {
   launchValues?: Record<string, string>;
   version: string;
 }
+
+const alternativesOf = (list: unknown): EventTarget['alternatives'] => (Array.isArray(list) ? list : []).filter((a) => ['id', 'label', 'text'].includes(a?.parts?.by) && typeof a.parts.value === 'string' && a.parts.value).slice(0, 5).map((a) => ({ kind: String(a.kind), parts: { by: a.parts.by, value: a.parts.value } }));
 
 export function fromUiSteps(steps: UiStep[], meta: RecordingMeta): Recording {
   const now = new Date().toISOString();
@@ -326,7 +330,8 @@ export function fromUiSteps(steps: UiStep[], meta: RecordingMeta): Recording {
             warnings: t.warnings ?? [],
             viaAncestor: !!t.viaAncestor,
             evidence: t.evidence ?? null,
-            alternatives: [],
+            alternatives: alternativesOf(t.alternatives),
+            ...(t.fallback ? { fallback: t.fallback } : {}),
           }
         : null,
       position: Number.isFinite(st.x) && Number.isFinite(st.y) ? { x: st.x!, y: st.y! } : null,
@@ -484,7 +489,7 @@ export function toUiSteps(rec: Recording): UiStep[] {
       at: e.at,
       type: a.type,
       title: e.title,
-      target: e.target ? { kind: e.target.kind, expr: null, parts: e.target.parts ?? undefined, quality: e.target.quality, warnings: e.target.warnings, viaAncestor: e.target.viaAncestor, evidence: e.target.evidence ?? undefined } : null,
+      target: e.target ? { kind: e.target.kind, expr: null, parts: e.target.parts ?? undefined, quality: e.target.quality, warnings: e.target.warnings, viaAncestor: e.target.viaAncestor, evidence: e.target.evidence ?? undefined, ...(e.target.alternatives?.length ? { alternatives: e.target.alternatives } : {}), ...(e.target.fallback ? { fallback: e.target.fallback } : {}) } : null,
       ...(e.position ? { x: e.position.x, y: e.position.y } : {}),
       pre: e.preCheck,
       ...(e.optional ? { optional: true } : {}),

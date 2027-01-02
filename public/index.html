@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>Vortex Android Recorder</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232450d6'/%3E%3Cpath d='M8 9l8 15 8-15' fill='none' stroke='%23fff' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="vortex-window" content="">
 <style>
   :root { color-scheme: light; --bg:#ffffff; --panel:#ffffff; --panel2:#f0f2f6; --line:#d5d8df; --line2:#8d93a1; --txt:#15171c; --mut:#565c69; --acc:#2450d6; --good:#17633f; --warn:#8a5a00; --bad:#a3261c; --code:#f0f2f6; --logic:#4a2fa3; --amber:#f5b335; }
   * { box-sizing: border-box; }
@@ -30,6 +32,10 @@
   #topRight > #phoneStatus { display: inline-flex; align-items: center; gap: 8px; padding: 0 10px; border-color: transparent; font-weight: 500; }
   .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--mut); flex: none; }
   .dot.good { background: #1a7f4b; } .dot.warn { background: var(--amber); } .dot.bad { background: #c9382c; }
+  #aiPanel { border-bottom: 1px solid var(--line); } #aiPanel p { margin: 0; }
+  #aiPanel .airow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 20px; }
+  #aiPanel .airow > div { flex: 1 1 320px; } #aiPanel .ask { background: #fff4dc; } #aiPanel .rec { background: #eef2ff; } #aiPanel small { color: var(--mut); }
+  #aiPanel button { min-height: 44px; }
   /* ---- record screen: phone | chosen control | the test ---- */
   main { display: grid; grid-template-columns: 384px 344px minmax(0, 1fr); flex: 1; min-height: 0; font-size: 16px; }
   .col { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -109,10 +115,10 @@
   #recordingReview p { display: flex; gap: 6px 10px; align-items: center; } #recordingReview p span { flex: 1; min-width: 0; } #recordingReview button { flex: none; min-height: 34px; }
   .step.failed { border-color: var(--bad); box-shadow: inset 4px 0 0 var(--bad); }
   #testSettings { border-top: 1px solid var(--line); margin-top: auto; font-size: 15px; } #testSettings > summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
-  #testSettings .grid2 { padding: 4px 0 12px; } #testSettings .grid2 label { color: var(--txt); font-weight: 500; gap: 5px; }
+  #testSettings .grid2 { padding: 4px 0 12px; } #testSettings .grid2 label { color: var(--txt); font-weight: 500; gap: 5px; min-width: 0; } #testSettings .grid2 input, #testSettings .grid2 select { width: 100%; font-weight: 400; } #btnClear { margin-left: auto; color: var(--bad); }
   /* menus made of real buttons */
   [popover] { inset: auto; margin: 0; padding: 10px; border: 1px solid var(--line2); border-radius: 10px; background: #fff; color: var(--txt); box-shadow: 0 10px 30px rgba(21,23,28,.18); max-height: calc(100vh - 24px); overflow: auto; }
-  [popover] h3 { padding: 8px 10px 4px; color: var(--mut); font-size: 14px; } #modeList, #deviceList { display: grid; grid-template-columns: 1fr 1fr; } #phoneMenu { width: 460px; } [popover] button { display: block; width: 100%; min-height: 40px !important; text-align: left; border-color: transparent; }
+  [popover] h3 { padding: 8px 10px 4px; color: var(--mut); font-size: 14px; } #modeList, #deviceList { display: grid; grid-template-columns: 1fr 1fr; } #phoneMenu { width: min(460px, calc(100vw - 16px)); } [popover] button:hover { background: #eef2ff; } [popover] button { display: block; width: 100%; min-height: 40px !important; text-align: left; border-color: transparent; }
   #progress { position: fixed; inset: 0 0 auto; height: 4px; z-index: 30; overflow: hidden; display: none; } body.busy #progress { display: block; }
   #progress i { display: block; width: 35%; height: 100%; background: var(--txt); animation: slide 1.1s linear infinite; }
   @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
@@ -124,7 +130,7 @@
   #code { flex: 1; width: 100%; min-height: 320px; resize: vertical; font: 14px/1.6 Consolas, monospace; background: var(--code); color: var(--txt); border: 0; border-radius: 8px; padding: 18px; white-space: pre; }
   #menu { position: fixed; z-index: 10; background: var(--panel); border: 1px solid var(--line2); border-radius: 10px; padding: 8px; display: none; flex-direction: column; gap: 2px; min-width: 210px; box-shadow: 0 10px 30px rgba(21,23,28,.18); }
   #menu b { padding: 4px 10px; } #menu button { text-align: left; border-color: transparent; }
-  #toast { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); background: var(--txt); color: #fff; padding: 12px 18px; border-radius: 8px; display: none; z-index: 40; max-width: 80vw; }
+  #toast { box-shadow: 0 10px 30px rgba(21,23,28,.3); position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); background: var(--txt); color: #fff; padding: 12px 18px; border-radius: 8px; display: none; z-index: 40; max-width: 80vw; }
   #toast.err { background: var(--bad); }
   #busy { color: var(--mut); }
   .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -133,22 +139,33 @@
   @media (max-width: 1100px) { main { grid-template-columns: minmax(0, 1fr); } #controlCol { border-right: 0; max-height: 80vh; } }
   @media (min-width: 1101px) { #controlCol, #testCol, #stage { overscroll-behavior: contain; } }
   @media (min-width: 1101px) and (max-height: 840px) { #phoneRow { flex-direction: row; align-items: flex-start; justify-content: center; } #deviceKeys { flex-direction: column; } #webGuide { min-height: 0; } }
-  dialog { background: var(--panel); color: var(--txt); border: 1px solid var(--line); border-radius: 10px; padding: 0; width: min(860px, 94vw); max-height: 88vh; }
+  /* One layout for every window: the title and the main button stay in view, only the middle scrolls. */
+  dialog { background: var(--panel); color: var(--txt); border: 0; border-radius: 12px; padding: 0; width: min(760px, 94vw); max-height: 92vh; box-shadow: 0 24px 70px rgba(21,23,28,.35); overflow: hidden; }
+  dialog.small { width: min(540px, 94vw); }
   dialog::backdrop { background: rgba(21,23,28,.45); }
-  .dlg { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; overflow: auto; max-height: 86vh; }
-  #netDlg { width: min(620px, 95vw); } #netDlg h3 { margin: 6px 0 0; font-size: 15px; } .netOption { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; min-height: 34px; } .netOption input[type=number] { width: 80px; } #netDlg [hidden] { display: none; }
-  #netSeen { display: flex; flex-direction: column; gap: 4px; max-height: 170px; overflow: auto; } #netSeen:empty { display: none; } #netSeen button { text-align: left; font-weight: 400; overflow-wrap: anywhere; } #netSeen small { color: var(--mut); }
-  .dlg-hd { display: flex; align-items: center; gap: 10px; } .dlg-hd h2 { flex: 1; margin: 0; font-size: 16px; }
+  .dlg { padding: 0 22px 20px; display: flex; flex-direction: column; gap: 14px; overflow: auto; max-height: 92vh; scroll-padding: 76px 0; overscroll-behavior: contain; }
+  .dlg > * { flex: none; } .dlg > :is(div, p):empty { display: none; } .dlg p { margin: 0; } .dlg h3 { margin-top: 4px; font-size: 16px; }
+  .dlg button, .dlg select, .dlg input:not([type=checkbox], [type=radio]) { min-height: 40px; }
+  .dlg-hd { position: sticky; top: 0; z-index: 2; margin: 0 -22px; padding: 12px 14px 12px 22px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .dlg-ft { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; margin: 2px -22px 0; padding: 12px 22px; background: var(--panel); border-top: 1px solid var(--line); } .dlg:has(> .dlg-ft) { padding-bottom: 0; }
+  .dlg-ft .end { margin-left: auto; }
+  .field { display: flex; flex-direction: column; gap: 5px; font-weight: 500; min-width: 0; } .field input, .field select, .field textarea { width: 100%; font-weight: 400; } .field small { font-weight: 400; color: var(--mut); font-size: 14px; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 16px; align-items: start; }
+  .opt { display: flex; gap: 9px; align-items: flex-start; } .opt input { flex: none; margin-top: 2px; }
+  details > summary { cursor: pointer; } .dlg details > summary { padding: 4px 0; font-weight: 500; } .dlg details[open] > summary { margin-bottom: 6px; }
+  #netDlg { width: min(620px, 95vw); } .netOptions { display: grid; } .netOption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; min-height: 40px; } .netOption input[type=number] { width: 90px; } input[type=radio] { width: 18px; height: 18px; accent-color: var(--txt); vertical-align: -3px; } #netDlg [hidden] { display: none; }
+  #netSeen { display: flex; flex: none; flex-direction: column; gap: 4px; max-height: 170px; overflow: auto; } #netSeen:empty { display: none; } #netSeen button { text-align: left; font-weight: 400; overflow-wrap: anywhere; } #netSeen small { color: var(--mut); }
+  .dlg-hd { display: flex; align-items: center; gap: 8px; } .dlg-hd h2 { flex: 1; margin: 0; font-size: 20px; line-height: 1.3; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
   .mut { color: var(--mut); }
   .better { display: grid; gap: 8px; justify-items: start; } .better ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; width: 100%; }
   .better li { display: grid; gap: 4px; justify-items: start; } .better li code { overflow-wrap: anywhere; } .better details ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
-  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 4px 12px; }
+  .kv { display: grid; grid-template-columns: minmax(90px, 150px) 1fr; gap: 4px 12px; margin: 0; }
   .kv dt { color: var(--mut); } .kv dd { margin: 0; word-break: break-word; }
-  .steps-report { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-family: Consolas, monospace; font-size: 12px; }
+  .steps-report { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-family: Consolas, monospace; font-size: 14px; overflow-wrap: anywhere; }
   .steps-report .ok { color: var(--good); } .steps-report .no { color: var(--bad); }
-  .note { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel2); }
-  .note.err { border-color: var(--bad); } .note.warn { border-color: var(--warn); }
-  pre.log { margin: 0; max-height: 220px; overflow: auto; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: 11.5px; white-space: pre-wrap; word-break: break-all; }
+  .note { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; background: var(--panel2); }
+  .note.err { border-color: #efc3bf; background: #fdeceb; } .note.warn { border-color: #e3c88d; background: #fff4dc; } #adbOutput:empty, #adbStatus:empty { display: none; }
+  pre.log { margin: 0; max-height: 220px; overflow: auto; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 13px; white-space: pre-wrap; word-break: break-all; }
   .grid2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 14px; }
   .grid2 label { display: flex; flex-direction: column; gap: 3px; color: var(--mut); }
   .grid2 label.chk { flex-direction: row; align-items: center; gap: 8px; color: var(--txt); }
@@ -156,52 +173,51 @@
   #scenarioTable { overflow-x: auto; margin: 0 -4px 8px; padding: 4px; } #scenarioTable p { margin: 4px 0; } #scenarioJson { margin: 10px 0; }
   table.data { border-collapse: collapse; } table.data th { text-align: left; font-weight: 600; padding: 4px 8px 4px 0; } table.data td { padding: 3px 8px 3px 0; } table.data input { width: 100%; min-width: 150px; }
   @media (max-width: 700px) { #scenarioBindings .bind { grid-template-columns: 1fr; } }
-  table.devs { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  table.devs th, table.devs td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  table.devs th { color: var(--mut); font-weight: 600; }
-  .banner { margin: 8px 12px 0; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--warn); background: #fff4dc; display: none; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .dev { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 10px 14px; margin-bottom: 6px; } .dev > div { flex: 1; min-width: 220px; overflow-wrap: anywhere; } .dev b { font-size: 16px; font-weight: 600; } .dev small { display: block; color: var(--mut); font-size: 14px; }
+  .banner { margin: 10px 20px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--warn); background: #fff4dc; display: none; gap: 10px; align-items: center; flex-wrap: wrap; }
   .banner.err { border-color: var(--bad); background: #fdeceb; }
   #codeIssues { display: none; border: 1px solid var(--bad); border-radius: 8px; padding: 8px 10px; background: #fdeceb; font-size: 15px; }
   #codeIssues li { margin: 2px 0; }
   .wide { width: min(1240px, 96vw); }
   .runrow { display: flex; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
-  .runrow .f { flex: 1; font-family: Consolas, monospace; font-size: 12px; }
+  .runrow { flex-wrap: wrap; } .runrow .f { flex: 1; min-width: 180px; overflow-wrap: anywhere; } .runrow .mut { font-size: 14px; }
   .stat { font-weight: 700; } .stat.passed { color: var(--good); } .stat.failed, .stat.error, .stat.timeout { color: var(--bad); } .stat.no-tests, .stat.cancelled { color: var(--warn); } .stat.running, .stat.starting { color: var(--acc); }
   #fileTabs { display: flex; gap: 4px; flex-wrap: wrap; }
   #fileTabs button { font-family: Consolas, monospace; font-size: 13px; padding: 3px 10px; min-height: 36px; }
   #fileTabs button.on { background: var(--txt); border-color: var(--txt); color: #fff; }
-  #fileTabs .grp { color: var(--mut); font-size: 11px; align-self: center; margin-left: 6px; }
+  #fileTabs .grp { color: var(--mut); font-size: 13px; align-self: center; margin-left: 6px; }
   .pg { font-size: 14px; color: var(--mut); display: flex; gap: 6px; align-items: center; margin-top: 4px; }
   .pg input { width: 180px; }
   .secret-env { width: 280px !important; font-family: Consolas, monospace; }
   .stat.skipped { color: var(--warn); }
-  .case { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0; background: var(--panel2); }
-  .case .hd { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .case .hd b { flex: 1; }
-  .entry { display: flex; gap: 8px; align-items: center; font-family: Consolas, monospace; font-size: 12px; padding: 3px 0; flex-wrap: wrap; }
-  .entry .f { flex: 1; min-width: 200px; word-break: break-all; }
-  .mod-hd { display: flex; gap: 8px; align-items: center; margin-top: 10px; } .mod-hd h3 { flex: 1; }
+  .case { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px 8px 14px; margin: 6px 0; } .case:hover { border-color: var(--line2); }
+  .case .hd { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .case .hd > div { flex: 1; min-width: 200px; overflow-wrap: anywhere; } .case .hd b { font-size: 16px; font-weight: 600; } .case small { display: block; color: var(--mut); font-size: 14px; }
+  .headline { font-size: 18px; } .headline .stat { font-size: 20px; margin-right: 6px; } #saveBody { display: flex; flex-direction: column; gap: 14px; } .result { display: flex; flex-direction: column; gap: 12px; } .note.result { background: #fff; box-shadow: inset 4px 0 0 #1a7f4b; padding: 14px 18px; } .note.result.err { box-shadow: inset 4px 0 0 var(--bad); border-color: var(--line); } .result ul { margin: 0; padding-left: 20px; } .result .cause { display: flex; flex-direction: column; gap: 8px; } .result .cause > b { font-size: 16px; }
+  .mod-hd { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; } .mod-hd h3 { flex: 1; } .mod-hd select { margin-left: 4px; }
   .box.hit { border-color: var(--amber); background: rgba(245,179,53,.2); }
-  #iWebBar select, #wSearchBar select { max-width: 260px; }
   .ctx { font-family: Consolas, monospace; font-size: 12px; padding: 1px 6px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--line); }
   .ctx.web { border-color: #8b4bc4; color: #6b2fa0; }
-  table.evid td { padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 12.5px; }
+  table.evid td { padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
   .ok { color: var(--good); } .no { color: var(--bad); }
-  .rep-grid { display: grid; grid-template-columns: minmax(300px, 0.9fr) 1.4fr; gap: 12px; align-items: start; }
+  .rep-grid { display: grid; grid-template-columns: minmax(280px, 0.7fr) 1.5fr; gap: 20px; align-items: start; } .rep-grid > * { min-width: 0; } .rep-grid:has(> [hidden]) { grid-template-columns: 1fr; }
   #repList { max-height: 62vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
-  #repList .rr { padding: 7px 10px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 12.5px; }
-  #repList .rr:hover, #repList .rr.on { background: var(--panel2); }
-  .diagbox { background: #fff4dc; border: 1px solid var(--warn); border-radius: 8px; padding: 6px 10px; margin-top: 4px; font-size: 12.5px; }
-  @media (max-width: 900px) { .rep-grid { grid-template-columns: 1fr; } }
+  #repList .rr { display: block; width: 100%; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 9px 12px; text-align: left; font-weight: 400; overflow-wrap: anywhere; } #repList .rr:last-child { border-bottom: 0; } #repList .rr .mut { font-size: 14px; } #repList .rr b { font-weight: 600; }
+  #repList .rr:hover { background: var(--panel2); } #repList .rr.on { background: #eef2ff; box-shadow: inset 4px 0 0 var(--acc); } #repList :focus-visible { outline-offset: -3px; }
+  #repDetail { border: 0; background: none; padding: 0 4px; }
+  .diagbox { background: #fff4dc; border: 1px solid #e3c88d; border-radius: 8px; padding: 10px 14px; line-height: 1.55; overflow-wrap: anywhere; } .diagbox > b:first-child { font-size: 16px; }
+  .wv-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 24px; } .wv-grid > div, #wvActions { display: flex; flex-direction: column; gap: 10px; min-width: 0; } .wv-grid .row { flex-wrap: wrap; }
+  #wvNodes { max-height: 430px; overflow: auto; display: flex; flex-direction: column; gap: 2px; padding: 3px; } #wvNodes button { flex: none; text-align: left; border-color: transparent; font-weight: 400; overflow-wrap: anywhere; } #wvNodes button[aria-pressed=true] { background: #eef2ff; border-color: var(--acc); } #wvNodes small { color: var(--mut); font-size: 13px; }
+  fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0; padding: 6px 14px 14px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; min-width: 0; } fieldset > .fields, fieldset > p { width: 100%; } legend { padding: 0 6px; margin-left: -6px; font-weight: 600; }
+  @media (max-width: 900px) { .rep-grid, .wv-grid { grid-template-columns: 1fr; } }
   .shots img { max-height: 320px; border: 1px solid var(--line); border-radius: 6px; margin: 6px 6px 0 0; }
-a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
+  a, a:visited { color: var(--acc); }
   @media (min-width: 1101px) { body { height: 100vh; overflow: hidden; } }
   .empty { color: var(--mut); line-height: 1.6; }
-  kbd { font: 11px Consolas, monospace; padding: 1px 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--panel2); color: var(--txt); }
+  kbd { font: 12px Consolas, monospace; padding: 2px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--panel2); color: var(--txt); }
   table.chk { width: 100%; border-collapse: collapse; } table.chk td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  .st { font-weight: 700; font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid currentColor; white-space: nowrap; }
+  .st { font-weight: 700; font-size: 12px; padding: 2px 8px; border-radius: 10px; border: 1px solid currentColor; white-space: nowrap; }
   .st.ok { color: var(--good); } .st.warn { color: var(--warn); } .st.missing { color: var(--bad); } .st.info { color: var(--mut); }
-  .fix { margin-top: 3px; font-size: 12px; color: var(--mut); } .fix code { background: var(--panel2); padding: 0 4px; border-radius: 4px; color: var(--txt); }
+  .fix { margin-top: 3px; font-size: 14px; } .fix code { background: var(--panel2); padding: 0 4px; border-radius: 4px; color: var(--txt); }
   #benchFrame { width: 100%; height: 56vh; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
   .prog { height: 6px; background: var(--panel2); border-radius: 4px; overflow: hidden; } .prog i { display: block; height: 100%; background: var(--acc); width: 0; transition: width .3s; }
 </style>
@@ -238,8 +254,9 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 </div>
 <div id="restoreBanner" class="banner"><span id="restoreText"></span><button id="btnRestore" class="primary">Restore steps</button><button id="btnDiscard">Discard</button></div>
 <div id="discBanner" class="banner err"></div>
+<section id="aiPanel" aria-label="Connected AI" hidden></section>
 <div id="netBanner" class="banner" role="status"><span id="netText"></span><button id="netAgain">Connect again</button><button id="netPick">Choose a request</button><button id="netReset" title="Also adds this as a step">Back to the real server</button><button id="netStop">Stop listing</button></div>
-<dialog id="stepEditor" style="width:min(650px,95vw)"><form id="stepEditForm" class="dlg"><h2 style="margin:0;font-size:18px">Edit step</h2><label>Title<input id="editTitle" style="width:100%"></label><p id="editInputRow"><label>Replacement input text<input id="editText" style="width:100%"></label></p><p id="editExpectedRow"><label>Expected assertion value<input id="editExpected" style="width:100%"></label></p><p id="editWaitRow"><label>Wait (milliseconds)<input id="editWait" type="number" min="0" max="300000"></label></p><div id="editLogicRow" hidden><p id="editTimesRow"><label>Repeat how many times<input id="editTimes" type="number" min="1" max="500"></label></p><p id="editLoopRow"><label>Mode <select id="editUntil"><option value="false">Repeat WHILE the condition is true</option><option value="true">Repeat UNTIL the condition is true</option></select></label> <label>Fail after how many passes<input id="editMaxLoops" type="number" min="1" max="500"></label></p><p id="editCondWaitRow"><label>Wait for the condition up to (seconds)<input id="editCondWait" type="number" min="0" max="60" step="0.5"></label></p><p id="editMessageRow"><label>Failure message<input id="editMessage" maxlength="500" style="width:100%"></label></p></div><p><label>Comment<input id="editComment" style="width:100%"></label></p><div id="editAdbRow" hidden><label>ADB arguments (JSON array)<textarea id="editAdbArgs" rows="5" style="width:100%"></textarea></label><p class="mut">Keep &lt;secret&gt; in the sensitive argument slot; its value comes from the environment.</p><label>Command timeout (seconds)<input id="editAdbTimeout" type="number" min="1" max="300"></label></div><details><summary>Advanced: recorded locator</summary><p class="mut">ID, label, text, type or scoped locator parts. These edits affect replay; they never act on the phone.</p><textarea id="editLocator" rows="5" style="width:100%;font-family:monospace"></textarea></details><p class="row"><button type="submit" class="primary">Apply changes</button><button type="button" id="editCancel">Cancel</button></p><p id="editError" class="warn" role="alert"></p></form></dialog>
+<dialog id="stepEditor" class="small"><form id="stepEditForm" class="dlg"><div class="dlg-hd"><h2>Edit step</h2></div><label class="field">Title<input id="editTitle"></label><p id="editInputRow"><label class="field">Replacement input text<input id="editText"></label></p><p id="editExpectedRow"><label class="field">Expected assertion value<input id="editExpected"></label></p><p id="editWaitRow"><label class="field">Wait (milliseconds)<input id="editWait" type="number" min="0" max="300000"></label></p><div id="editLogicRow" hidden><p id="editTimesRow"><label class="field">Repeat how many times<input id="editTimes" type="number" min="1" max="500"></label></p><p id="editLoopRow" class="fields"><label class="field">Mode <select id="editUntil"><option value="false">Repeat WHILE the condition is true</option><option value="true">Repeat UNTIL the condition is true</option></select></label> <label class="field">Fail after how many passes<input id="editMaxLoops" type="number" min="1" max="500"></label></p><p id="editCondWaitRow"><label class="field">Wait for the condition up to (seconds)<input id="editCondWait" type="number" min="0" max="60" step="0.5"></label></p><p id="editMessageRow"><label class="field">Failure message<input id="editMessage" maxlength="500"></label></p></div><p><label class="field">Comment<input id="editComment"></label></p><div id="editAdbRow" hidden><label class="field">ADB arguments (JSON array)<textarea id="editAdbArgs" rows="5"></textarea></label><p class="mut">Keep &lt;secret&gt; in the sensitive argument slot; its value comes from the environment.</p><label class="field">Command timeout (seconds)<input id="editAdbTimeout" type="number" min="1" max="300"></label></div><details><summary>Advanced: recorded locator</summary><p class="mut">ID, label, text, type or scoped locator parts. These edits affect replay; they never act on the phone.</p><textarea id="editLocator" rows="5" style="font-family:Consolas,monospace" aria-label="Recorded locator"></textarea></details><p id="editError" class="warn" role="alert"></p><div class="dlg-ft"><button type="submit" class="primary">Apply changes</button><button type="button" id="editCancel">Cancel</button></div></form></dialog>
 
 <main>
   <section class="col" id="stage" aria-label="Phone">
@@ -334,7 +351,7 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 
 <dialog id="scenarioDialog" class="wide" aria-labelledby="scenarioTitle">
   <div class="dlg">
-    <div class="dlg-hd"><h2 id="scenarioTitle">Test data</h2><button data-close>Cancel</button></div>
+    <div class="dlg-hd"><h2 id="scenarioTitle">Test data</h2></div>
     <p>Run the same steps several times with different values. Each row below becomes one test.</p>
     <h3>1. Which values change?</h3>
     <div id="scenarioBindings"></div>
@@ -343,39 +360,38 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
     <div class="row"><button id="scenarioAdd">Add a row</button></div>
     <details id="scenarioJson"><summary>Edit as JSON</summary><textarea id="scenarioRows" rows="8" style="width:100%;font-family:monospace" spellcheck="false" aria-label="Rows as JSON"></textarea></details>
     <div id="scenarioError" class="warn" role="status"></div>
-    <div class="row"><button id="scenarioApply" class="primary">Use this data</button><button id="scenarioRemove">Remove test data</button></div>
+    <div class="dlg-ft"><button id="scenarioApply" class="primary">Use this data</button><button data-close>Cancel</button><button id="scenarioRemove" class="end">Remove test data</button></div>
   </div>
 </dialog>
 
-<dialog id="launchDlg" aria-labelledby="launchTitle">
+<dialog id="launchDlg" class="small" aria-labelledby="launchTitle">
   <form class="dlg" id="launchForm">
-    <div class="dlg-hd"><h2 id="launchTitle">Launch values</h2><button type="button" data-close>Cancel</button></div>
+    <div class="dlg-hd"><h2 id="launchTitle">Launch values</h2></div>
     <p>Your app gets these each time the test starts it, for example to use a test server. Write one <b>name=value</b> on each line. Ask the developers of the app which names it reads.</p>
     <textarea id="launchText" rows="5" style="width:100%;font-family:monospace" spellcheck="false" aria-label="Launch values, one name=value per line" placeholder="env=staging"></textarea>
     <p class="mut">Do not put passwords here. The test file shows these values.</p>
     <div id="launchError" class="warn" role="status"></div>
-    <div class="row"><button type="submit" class="primary" value="restart">Save and restart the app</button><button type="submit" value="save">Save only</button></div>
+    <div class="dlg-ft"><button type="submit" class="primary" value="restart">Save and restart the app</button><button type="submit" value="save">Save only</button><button type="button" data-close>Cancel</button></div>
   </form>
 </dialog>
 
 <dialog id="netDlg" aria-labelledby="netTitle">
   <form class="dlg" id="netForm" novalidate>
-    <div class="dlg-hd"><h2 id="netTitle">Fake server answer</h2><button type="button" data-close>Cancel</button></div>
+    <div class="dlg-hd"><h2 id="netTitle">Fake server answer</h2></div>
     <p>See what the app shows when its server has a problem. Only the app on this phone gets the fake answer; the server itself does not change. This needs a <b>debug build</b> of the app, and does not work for web pages inside the app.</p>
     <h3>1. For which requests?</h3>
-    <label>The address contains <input name="address" type="text" placeholder="/api/orders" autocomplete="off" spellcheck="false" style="width:100%"></label>
-    <p class="mut" style="margin:0">Leave it empty for all requests.</p>
+    <label class="field">The address contains <input name="address" type="text" placeholder="/api/orders" autocomplete="off" spellcheck="false"><small>Leave it empty for all requests.</small></label>
     <div class="row"><button type="button" id="netWatch">Show me what the app asks for</button><span id="netWatching" class="mut" hidden></span></div>
     <div id="netSeen"></div>
     <h3>2. What does the app get back?</h3>
-    <div class="netOption"><label><input type="radio" name="answer" value="offline" checked> No internet</label></div>
+    <div class="netOptions"><div class="netOption"><label><input type="radio" name="answer" value="offline" checked> No internet</label></div>
     <div class="netOption"><label><input type="radio" name="answer" value="error"> A server error</label><label data-for="error">Error number <input name="errorStatus" type="number" min="400" max="599"></label></div>
     <div class="netOption"><label><input type="radio" name="answer" value="slow"> The real answer, but late</label><label data-for="slow">Seconds late <input name="seconds" type="number" min="1" max="30"></label></div>
-    <div class="netOption"><label><input type="radio" name="answer" value="reply"> My own answer</label><label data-for="reply">Status number <input name="replyStatus" type="number" min="200" max="599"></label></div>
+    <div class="netOption"><label><input type="radio" name="answer" value="reply"> My own answer</label><label data-for="reply">Status number <input name="replyStatus" type="number" min="200" max="599"></label></div></div>
     <div data-for="reply"><textarea name="body" rows="5" style="width:100%;font-family:monospace" spellcheck="false" aria-label="Your own answer" placeholder='{"items": []}'></textarea><p class="mut" style="margin:0"><span id="netJson"></span> The test file shows this text, so do not put real customer data here.</p></div>
     <label><input type="checkbox" name="once"> Only the first time (to test "Try again")</label>
     <div id="netError" class="warn" role="alert"></div><div id="netWait" class="mut" role="status"></div>
-    <div class="row"><button type="submit" class="primary" id="netUse" value="use">Use it now and add the step</button><button type="submit" id="netAdd" value="add">Add the step only</button></div>
+    <div class="dlg-ft"><button type="submit" class="primary" id="netUse" value="use">Use it now and add the step</button><button type="submit" id="netAdd" value="add">Add the step only</button><button type="button" data-close>Cancel</button></div>
   </form>
 </dialog>
 <dialog id="repDlg" class="wide" aria-labelledby="repTitle">
@@ -392,16 +408,16 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
   </div>
 </dialog>
 
-<dialog id="newFileDlg" aria-labelledby="newFileTitle">
+<dialog id="newFileDlg" class="small" aria-labelledby="newFileTitle">
   <form id="newFileForm" class="dlg">
     <div class="dlg-hd"><h2 id="newFileTitle">New test</h2></div>
-    <label>Test name <input id="newFileName" type="text" required pattern=".*\S.*" title="Enter a test name." autofocus autocomplete="off"></label>
+    <label class="field">Test name <input id="newFileName" type="text" required pattern=".*\S.*" title="Enter a test name." autofocus autocomplete="off"></label>
     <p id="newFileWarning" class="warn" hidden></p>
-    <div class="row"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Start recording</button></div>
+    <div class="dlg-ft"><button class="primary" type="submit">Start recording</button><button type="button" data-close>Cancel</button></div>
   </form>
 </dialog>
 
-<dialog id="saveDlg" aria-labelledby="saveTitle">
+<dialog id="saveDlg" class="small" aria-labelledby="saveTitle">
   <div class="dlg">
     <div class="dlg-hd"><h2 id="saveTitle">Saved</h2><button data-close>Close</button></div>
     <div id="saveBody"></div>
@@ -411,82 +427,100 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
 <dialog id="runDlg" class="wide" aria-labelledby="runTitle">
   <div class="dlg">
     <div class="dlg-hd"><h2 id="runTitle">Tests</h2><button id="rRefresh">Refresh</button><button data-close>Close</button></div>
-    <div id="mwEnv" class="note">Checking MobileWright...</div>
+    <div id="mwEnv">Checking MobileWright...</div>
     <div id="rActive" style="display:none">
-      <div class="row"><h3 style="flex:1"><span id="rHead">Running now</span> <span id="rStatus" class="stat"></span></h3><button id="rCancel">Cancel run</button></div>
+      <div class="row" style="margin-bottom:8px"><h3 style="flex:1"><span id="rHead">Running now</span> <span id="rStatus" class="stat"></span></h3><button id="rCancel">Cancel run</button></div>
       <div id="rResult"></div>
       <details id="rLog" open><summary>Log</summary><pre id="rOut" class="log" style="max-height:300px"></pre></details>
     </div>
-    <div><div class="mod-hd"><h3>Saved test cases</h3><label class="mut" title="Run a failed test again (automation failures only); every attempt keeps its own report">Retries on failure <select id="rRetries"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></label><button data-runall="mobilewright">Run all tests</button></div><div id="rProject"></div></div>
+    <div><div class="mod-hd"><h3>Saved tests</h3><label class="mut" title="Run a failed test again (automation failures only); every attempt keeps its own report">Retries on failure <select id="rRetries"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></label><button data-runall="mobilewright">Run all tests</button></div><div id="rProject"></div></div>
     <details id="rLooseWrap"><summary>Loose files from earlier versions</summary><div id="rTests"></div></details>
     <details><summary>History</summary><div id="rHistory"></div></details>
   </div>
 </dialog>
 
-<dialog id="automationDlg" aria-labelledby="automationTitle">
+<dialog id="automationDlg" class="small" aria-labelledby="automationTitle">
   <div class="dlg">
     <div class="dlg-hd"><h2 id="automationTitle">Switch device automation?</h2><button id="automationClose" aria-label="Close">×</button></div>
     <div id="automationBody" class="note warn"></div>
-    <div class="row" style="justify-content:flex-end;margin-top:12px"><button id="automationCancel">Cancel</button><button id="automationSwitch" class="primary">Stop and continue</button></div>
+    <div class="dlg-ft"><button id="automationSwitch" class="primary">Stop and continue</button><button id="automationCancel">Cancel</button></div>
   </div>
 </dialog>
 
 <dialog id="wvDlg" class="wide" aria-labelledby="wvTitle">
   <div class="dlg">
-    <div class="dlg-hd"><h2 id="wvTitle">WebView DOM inspector</h2><button id="wvFind">Find pages / refresh</button><button data-close>Close</button></div>
-    <p>Inspect DOM elements, add replay steps, or explicitly choose Run & record for live actions. Native controls remain in the main inspector.</p>
-    <div class="row"><label>Page <select id="wvPages" style="max-width:650px"><option value="">Choose an inspectable page</option></select></label><button id="wvInspect" disabled>Inspect page</button><button id="wvVisual">Use visual taps</button></div>
+    <div class="dlg-hd"><h2 id="wvTitle">Web page inside the app</h2><button id="wvFind">Find pages / refresh</button><button data-close>Close</button></div>
+    <p class="mut">For screens that the app shows as a web page. Choose the page, choose an element, then say what the test should do with it.</p>
+    <h3>1. Which page?</h3>
+    <div class="row"><select id="wvPages" aria-label="Page" style="flex:1 1 300px;min-width:0"><option value="">Choose an inspectable page</option></select><button id="wvInspect" disabled>Inspect page</button><button id="wvVisual" title="When the page cannot be read: click on the picture instead">Use visual taps</button></div>
     <p id="wvStatus" class="note" role="status" aria-live="polite">Find pages to begin.</p>
-    <p id="wvLimitations" class="mut">DOM bounds use CSS pixels; they are not Android screenshot coordinates.</p>
-    <div class="row"><label>Search DOM <input id="wvSearch" placeholder="Text, label, DOM id or CSS"></label><span id="wvCount" class="mut"></span></div>
-    <div style="display:grid;grid-template-columns:minmax(180px,1fr) minmax(240px,1fr);gap:12px">
-      <div id="wvNodes" style="max-height:350px;overflow:auto"></div>
-      <div><label>CSS selector<input id="wvSelector" readonly style="width:100%"></label><button id="wvCopy" disabled>Copy CSS</button><pre id="wvDetails" style="max-height:260px;overflow:auto;white-space:pre-wrap">Select a DOM element.</pre></div>
+    <div class="wv-grid">
+      <div>
+        <h3>2. Which element?</h3>
+        <div class="row"><input id="wvSearch" type="search" aria-label="Search the page" placeholder="Search: text, label, ID or CSS" style="flex:1;min-width:0"><span id="wvCount" class="mut"></span></div>
+        <div id="wvNodes"></div>
+      </div>
+      <div>
+        <h3>3. What should the test do?</h3>
+        <p id="wvChosen">Choose an element first.</p>
+        <label class="field">When you press a button below <select id="wvExecution"><option value="record">Add step only: the app does nothing now</option><option value="live">Run &amp; record: the app does it now, too</option></select></label>
+        <div class="row"><button id="wvRecoverAction" hidden>Recover last action result</button><button id="wvAcknowledgeAction" hidden>I reviewed the outcome</button></div>
+        <div id="wvActions">
+          <div class="row"><button data-wv-action="tap" disabled>Add tap step</button><button data-wv-action="clear" disabled>Add clear step</button></div>
+          <fieldset><legend>Type</legend>
+            <label class="opt"><input type="checkbox" id="wvSensitive" checked> Sensitive input: the test reads it from a variable</label>
+            <div class="fields"><label class="field">Environment variable<input id="wvSecretEnv" value="VORTEX_SECRET_WEB_INPUT" maxlength="64"></label><label class="field">Non-sensitive text<input id="wvInput" disabled maxlength="4096" autocomplete="off"></label></div>
+            <p id="wvLiveInputRow" hidden><label class="field">Value for this live action (not saved) <input id="wvLiveInput" type="password" maxlength="4096" autocomplete="off"></label></p>
+            <button data-wv-action="type" disabled>Add type step</button>
+          </fieldset>
+          <fieldset><legend>Check</legend>
+            <div class="fields"><label class="field">What to check<select id="wvAssertion"><option value="visible">Visible</option><option value="text">Exact text</option><option value="contains">Contains text</option><option value="enabled">Enabled</option><option value="disabled">Disabled</option><option value="count">Count</option></select></label><label class="field">Expected<input id="wvExpected" maxlength="4096"></label></div>
+            <button data-wv-action="assert" disabled>Add assertion</button>
+          </fieldset>
+        </div>
+      </div>
     </div>
-    <div class="row"><label>Action mode <select id="wvExecution"><option value="record">Add step only</option><option value="live">Run &amp; record</option></select></label><span class="mut">Run &amp; record acts on the app now. Assertions are added for replay.</span></div>
-    <div class="row"><button id="wvRecoverAction" hidden>Recover last action result</button><button id="wvAcknowledgeAction" hidden>I reviewed the outcome</button></div>
-    <div id="wvActions">
-      <div class="row"><button data-wv-action="tap" disabled>Add tap step</button><button data-wv-action="clear" disabled>Add clear step</button></div>
-      <div class="row"><label><input type="checkbox" id="wvSensitive" checked> Sensitive input</label><label>Environment variable<input id="wvSecretEnv" value="VORTEX_SECRET_WEB_INPUT" maxlength="64"></label><label>Non-sensitive text<input id="wvInput" disabled maxlength="4096" autocomplete="off"></label><button data-wv-action="type" disabled>Add type step</button></div>
-      <div class="row"><label>Check<select id="wvAssertion"><option value="visible">Visible</option><option value="text">Exact text</option><option value="contains">Contains text</option><option value="enabled">Enabled</option><option value="disabled">Disabled</option><option value="count">Count</option></select></label><label>Expected<input id="wvExpected" maxlength="4096"></label><button data-wv-action="assert" disabled>Add assertion</button></div>
-      <p id="wvLiveInputRow" hidden><label>Value for this live action (not saved) <input id="wvLiveInput" type="password" maxlength="4096" autocomplete="off"></label></p>
-    </div>
+    <details id="wvTech"><summary>For developers: CSS selector and details</summary>
+      <div class="row"><input id="wvSelector" readonly aria-label="CSS selector" style="flex:1"><button id="wvCopy" disabled>Copy CSS</button></div>
+      <pre id="wvDetails" class="log" style="margin:8px 0">Select a DOM element.</pre>
+      <p id="wvLimitations" class="mut">DOM bounds use CSS pixels; they are not Android screenshot coordinates.</p>
+    </details>
   </div>
 </dialog>
 
 <dialog id="devDlg" aria-labelledby="devTitle">
   <div class="dlg">
     <div class="dlg-hd"><h2 id="devTitle">Phone connection</h2><button id="devRefresh">Refresh</button><button data-close>Close</button></div>
-    <p><b>USB:</b> connect the phone to this computer. <b>Wi-Fi:</b> pair the phone with this computer first, then enter the address the phone shows.</p>
-    <form id="devConnectForm"><label>Wi-Fi address <input id="devEndpoint" placeholder="192.168.1.40:5555" maxlength="260" required></label> <button id="devConnect" type="submit">Connect</button></form>
-    <p><label>Second name of the phone (rarely needed) <input id="devAlias" maxlength="128" title="The Mobilecli ID, only when it differs from the ADB serial" placeholder="Mobilecli ID"></label></p>
     <div id="devStatus" class="note" role="status" aria-live="polite"></div>
-    <button id="devRecover" disabled>Reconnect this phone</button>
-    <p class="mut">Your recorded steps are kept when you change or reconnect the phone. Press Refresh on the main screen afterwards.</p>
     <div id="devList">Loading...</div>
     <div id="devDetails"></div>
+    <div class="row"><button id="devRecover" disabled>Reconnect this phone</button><span class="mut" style="flex:1">Your steps are kept. Press Refresh on the main screen afterwards.</span></div>
+    <h3>Connect over Wi-Fi</h3>
+    <p class="mut">Pair the phone with this computer first, in the developer options of the phone. Then enter the address that the phone shows.</p>
+    <form id="devConnectForm" class="row"><input id="devEndpoint" aria-label="Wi-Fi address" placeholder="192.168.1.40:5555" maxlength="260" required style="flex:1 1 220px"><button id="devConnect" type="submit">Connect</button></form>
+    <details id="devMore"><summary>Second name of the phone (rarely needed)</summary><label class="field">Mobilecli ID<input id="devAlias" maxlength="128" placeholder="Mobilecli ID"><small>Only when it differs from the ADB serial. Enter it before you press Select or Reconnect.</small></label></details>
   </div>
 </dialog>
 
 <dialog id="setupDlg" aria-labelledby="setupTitle">
   <div class="dlg">
     <div class="dlg-hd"><h2 id="setupTitle">Setup check</h2><button id="setupRe">Check again</button><button data-close>Close</button></div>
-    <div class="mut">Read-only checks. Nothing is installed or changed: each line says what to do yourself. Also available as <code>npm run doctor</code>.</div>
     <div id="setupReady" class="note"></div>
     <table class="chk" id="setupList"><tr><td>Checking...</td></tr></table>
+    <p class="mut">This only looks. It installs and changes nothing. You can also run <code>npm run doctor</code>.</p>
   </div>
 </dialog>
 
 <dialog id="benchDlg" class="wide" aria-labelledby="benchTitle">
   <div class="dlg">
-    <div class="dlg-hd"><h2 id="benchTitle">Benchmarks</h2><button data-close>Close</button></div>
-    <div class="mut">Runs one saved MobileWright case several times with the same steps and checks, and reports medians and variation per phase. Uses the saved Plain test (an instrumented copy; your file is not changed). Also: <code>npm run bench -- --module m --case c</code>.</div>
-    <div class="grid2">
-      <label>Test case <select id="bCase"></select></label>
-      <label>Measured runs <input id="bRuns" type="number" min="1" max="30" value="5"></label>
-      <label>Warm-up runs (not counted) <input id="bWarm" type="number" min="0" max="3" value="1"></label>
-      <label class="chk"><input id="bReset" type="checkbox" checked> Restart the app before each run (not timed)</label>
+    <div class="dlg-hd"><h2 id="benchTitle">Speed benchmarks</h2><button data-close>Close</button></div>
+    <p class="mut">Runs one saved test several times and measures every part, so you can see if the app became slower. Your test file is not changed. It needs a saved Plain test.</p>
+    <div class="fields">
+      <label class="field">Test <select id="bCase"></select></label>
+      <label class="field">Measured runs <input id="bRuns" type="number" min="1" max="30" value="5"></label>
+      <label class="field">Warm-up runs (not counted) <input id="bWarm" type="number" min="0" max="3" value="1"></label>
     </div>
+    <label class="opt"><input id="bReset" type="checkbox" checked> Restart the app before each run (not timed)</label>
     <div class="row"><button id="bStart" class="primary">Start benchmark</button><button id="bCancel" style="display:none">Cancel</button><span id="bMsg" class="mut"></span></div>
     <div id="bProgWrap" style="display:none"><div class="prog"><i id="bProg"></i></div></div>
     <div id="bResult"></div>
@@ -494,31 +528,34 @@ a{color:var(--acc,#7aa7ff)}a:visited{color:var(--acc,#7aa7ff)}
   </div>
 </dialog>
 
-<dialog id="textInputDlg" aria-labelledby="textInputTitle">
+<dialog id="textInputDlg" class="small" aria-labelledby="textInputTitle">
   <form method="dialog" class="dlg">
-    <h2 id="textInputTitle">Type into the selected field</h2>
-    <label for="textInputValue" id="textInputLabel">Text to type</label>
-    <input id="textInputValue" type="text" autocomplete="off" style="width:100%">
+    <div class="dlg-hd"><h2 id="textInputTitle">Type into the selected field</h2></div>
+    <div class="field"><label for="textInputValue" id="textInputLabel">Text to type</label>
+    <input id="textInputValue" type="text" autocomplete="off"></div>
     <p id="textInputHint" class="mut"></p>
     <p id="quickPreviewRow" hidden><label><input id="quickPreview" type="checkbox" checked> Fast screenshot preview; refresh controls afterward</label></p>
-    <div class="row"><button type="button" data-close>Cancel</button><button value="submit" class="primary">Type on phone</button></div>
+    <div class="dlg-ft"><button value="submit" class="primary">Type on phone</button><button type="button" data-close>Cancel</button></div>
   </form>
 </dialog>
 
-<dialog id="adbDlg" class="wide" aria-labelledby="adbTitle"><div class="dlg">
-  <div class="dlg-hd"><h2 id="adbTitle">ADB shortcuts</h2><button data-close>Close</button></div>
-  <label>Shortcut <select id="adbPreset"></select></label>
-  <p id="adbTextRow"><label>Text for the focused input <input id="adbText" type="password" autocomplete="off" style="width:100%"></label></p>
-  <p id="adbCommandRow"><label>Command or JSON arguments<textarea id="adbCommand" rows="4" style="width:100%" spellcheck="false"></textarea></label></p>
-  <p><label><input id="adbSensitive" type="checkbox"> Last argument is sensitive: use an environment variable in the script</label></p>
-  <p><label>Environment variable <input id="adbEnv" value="VORTEX_SECRET_ADB_TEXT" style="width:280px"></label></p>
-  <p><label>After command <select id="adbCapture"><option value="none">No capture · fastest</option><option value="preview">Screenshot preview only</option><option value="full">Full screenshot and controls</option></select></label></p>
-  <p><label>Command timeout (seconds) <input id="adbTimeout" type="number" min="1" max="300" value="15" style="width:90px"></label> <small class="mut">Refresh controls after a skipped capture or screenshot-only preview.</small></p>
-  <div class="row"><button id="adbRun">Run only</button><button id="adbAdd">Add to script</button><button id="adbRunRecord" class="primary">Run &amp; record</button><button id="adbCopy">Copy ADB command</button><button id="adbCopyStep">Copy script step</button></div>
-  <p id="adbStatus" role="status"></p><pre id="adbOutput" style="max-height:240px;overflow:auto;white-space:pre-wrap"></pre><div id="adbBinary"></div>
-  <small class="mut">Type appends to the focused field. Custom shell pipelines can use <code>shell sh -c "your command"</code>. Commands use the selected device.</small>
+<dialog id="adbDlg" aria-labelledby="adbTitle"><div class="dlg">
+  <div class="dlg-hd"><h2 id="adbTitle">ADB commands</h2><button data-close>Close</button></div>
+  <p class="mut">Direct commands for the phone, for what Vortex has no button for. They can change the phone.</p>
+  <label class="field">Shortcut <select id="adbPreset"></select></label>
+  <p id="adbTextRow"><label class="field">Text for the focused input <input id="adbText" type="password" autocomplete="off"><small>It is added to the field that has the cursor.</small></label></p>
+  <p id="adbCommandRow"><label class="field">Command or JSON arguments<textarea id="adbCommand" rows="4" spellcheck="false"></textarea></label></p>
+  <label class="opt"><input id="adbSensitive" type="checkbox"> Last argument is sensitive: use an environment variable in the script</label>
+  <div class="fields">
+    <label class="field">Environment variable <input id="adbEnv" value="VORTEX_SECRET_ADB_TEXT"></label>
+    <label class="field">After command <select id="adbCapture"><option value="none">No capture · fastest</option><option value="preview">Screenshot preview only</option><option value="full">Full screenshot and controls</option></select></label>
+    <label class="field">Command timeout (seconds) <input id="adbTimeout" type="number" min="1" max="300" value="15"></label>
+  </div>
+  <p id="adbStatus" role="status"></p><pre id="adbOutput" class="log"></pre><div id="adbBinary"></div>
+  <p class="mut">Press Refresh on the main screen after a command without full capture. For a pipeline on the phone, use <code>shell sh -c "your command"</code>.</p>
+  <div class="dlg-ft"><button id="adbRunRecord" class="primary">Run &amp; record</button><button id="adbRun">Run only</button><button id="adbAdd">Add to script</button><button id="adbCopy" class="end">Copy ADB command</button><button id="adbCopyStep">Copy script step</button></div>
 </div></dialog>
-<dialog id="copyDlg"><div class="dlg"><h2>Copy text</h2><textarea id="copyValue" readonly rows="12" style="width:100%"></textarea><p>Press Ctrl+C to copy.</p><button data-close>Close</button></div></dialog>
+<dialog id="copyDlg" class="small"><div class="dlg"><div class="dlg-hd"><h2>Copy text</h2></div><textarea id="copyValue" readonly rows="12" style="width:100%"></textarea><p>Press Ctrl+C to copy.</p><div class="dlg-ft"><button data-close>Close</button></div></div></dialog>
 
 <dialog id="helpDlg" aria-labelledby="helpTitle">
   <div class="dlg">
@@ -559,6 +596,7 @@ import { stepText, stepSentence, controlKind, plainTitle, canBeOptional } from '
 import { learn, predictNext, signature } from '/next-step.js';
 import { findEditableInput } from '/input-controls.js';
 import { setupWebviewPanel } from '/webview-panel.js';
+import { setupAiPanel } from '/ai-panel.js';
 import { ADB_PRESETS, parseAdbCommand, formatAdbCommand } from '/adb-tools.js';
 import { parseLaunchValues, formatLaunchValues } from '/launch-values.js';
 import { setupNetworkPanel } from '/network-panel.js';
@@ -643,11 +681,13 @@ $('#modeList').addEventListener('click', (e) => { const b = e.target.closest('bu
 for (const menu of document.querySelectorAll('[popover]')) {
   menu.addEventListener('beforetoggle', (e) => {
     if (e.newState !== 'open') return;
-    const r = document.querySelector(`[popovertarget="${menu.id}"]`).getBoundingClientRect(), low = r.top > window.innerHeight / 2;
-    menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 480)) + 'px';
+    const r = document.querySelector(`[popovertarget="${menu.id}"]`).getBoundingClientRect(), H = window.innerHeight, low = r.top > H / 2 || r.bottom + 650 > H && menu.id === 'phoneMenu';
+    const beside = low && r.right + 480 < window.innerWidth; // the tall phone menu needs the full height of a laptop window
+    menu.style.left = Math.max(8, Math.min(beside ? r.right + 8 : r.left, window.innerWidth - 480)) + 'px';
     menu.style.top = low ? 'auto' : r.bottom + 6 + 'px';
-    menu.style.bottom = low ? window.innerHeight - r.top + 6 + 'px' : 'auto';
-    menu.style.maxHeight = (low ? r.top : window.innerHeight - r.bottom) - 18 + 'px';
+    const bottom = beside ? Math.max(12, Math.min(H - r.bottom, H - 650)) : H - r.top + 6;
+    menu.style.bottom = low ? bottom + 'px' : 'auto';
+    menu.style.maxHeight = (low ? H - bottom - 12 : H - r.bottom - 18) + 'px';
   });
   menu.addEventListener('click', (e) => { if (e.target.closest('button')) menu.hidePopover(); }, true);
 }
@@ -1756,9 +1796,8 @@ function showProjectSave(r, quiet) {
   }
   const d = r.data;
   const li = (arr) => arr.map((x) => `<li>${esc(x)}</li>`).join('');
-  let html = `<p style="margin:0">Case folder: <code>${esc(d.caseDir)}</code></p>`;
-  if (d.written.length || d.replaced.length) html += `<h3>Written</h3><ul class="steps-report">${li([...d.written, ...d.replaced])}</ul>`;
-  if (d.unchanged.length) html += `<details><summary>${d.unchanged.length} unchanged</summary><ul class="steps-report">${li(d.unchanged)}</ul></details>`;
+  const wrote = [...d.written, ...d.replaced];
+  let html = '';
   if (d.removed.length) html += `<h3>Removed (generated earlier, unchanged, no longer produced)</h3><ul class="steps-report">${li(d.removed)}</ul>`;
   if (d.keptStale.length) html += `<div class="note warn">Kept because you edited them (no longer generated): <ul class="steps-report">${li(d.keptStale)}</ul></div>`;
   if (d.recordingBackup) html += `<p class="mut">Previous recording kept as ${esc(d.recordingBackup)}.</p>`;
@@ -1767,11 +1806,12 @@ function showProjectSave(r, quiet) {
       d.conflicts.map((c) => `<label style="display:block;margin-top:4px"><input type="checkbox" data-repl="${esc(c.path)}"> <code>${esc(c.path)}</code> <span class="mut">(${c.reason === 'edited' ? 'edited by you' : 'not created by Vortex'}; new: ${esc(c.newFile)})</span></label>`).join('') +
       '<div class="row" style="margin-top:8px"><button id="btnReplace" class="primary">Replace ticked files</button></div></div>';
   }
+  html += `<details${d.conflicts.length || d.removed.length || d.keptStale.length ? ' open' : ''}><summary>Files</summary><p>Folder: <code>${esc(d.caseDir)}</code></p>` + (wrote.length ? `<h3>Written</h3><ul class="steps-report">${li(wrote)}</ul>` : '') + (d.unchanged.length ? `<h3>Unchanged</h3><ul class="steps-report">${li(d.unchanged)}</ul>` : '') + '</details>';
   $('#saveTitle').textContent = d.conflicts.length ? 'Saved, with files to review' : 'Saved';
   lastSaved = { module: d.ref.module, case: d.ref.case, frameworks: projectBody().frameworks };
   openedCase = d.ref.module + '/' + d.ref.case;
   try { localStorage.setItem('vortex.lastSaved', JSON.stringify(lastSaved)); } catch {}
-  html = `<div class="row" style="margin-bottom:8px">${lastSaved.frameworks.map((f) => `<button class="primary" data-runnow="${f}">Run test</button>`).join('')}</div>` + html;
+  html = `<p><b>${esc(d.ref.module)} / ${esc($('#tname').value.trim() || d.ref.case)}</b> is saved. You find it under <b>Tests</b>.</p><div class="row">${lastSaved.frameworks.map((f) => `<button class="primary" data-runnow="${f}">Run test</button>`).join('')}</div>` + html;
   $('#saveBody').innerHTML = html;
   updateGuide();
   if (!$('#saveDlg').open && !(quiet && !d.conflicts.length)) $('#saveDlg').showModal();
@@ -1874,19 +1914,23 @@ async function runsLoad(refreshEnv) {
   const [mw, proj, tests, runs] = await Promise.all([call('/api/mobilewright/env'), call('/api/project'), call('/api/tests'), call('/api/runs')]);
   if (mw.ok) {
     const m = mw.data;
-    $('#mwEnv').className = 'note ' + (m.ok ? '' : 'warn');
-    $('#mwEnv').innerHTML = (m.ok ? `<details><summary>MobileWright ${esc(m.version || '?')} is ready</summary>Used from <code>${esc(m.projectDir)}</code>` + (m.config ? ` with <code>${esc(m.config.split(/[\\/]/).pop())}</code>` : '') + '</details>'
+    $('#mwEnv').className = m.ok ? '' : 'note warn';
+    $('#mwEnv').innerHTML = (m.ok ? `<details class="mut"><summary>MobileWright ${esc(m.version || '?')} is ready</summary>Used from <code>${esc(m.projectDir)}</code>` + (m.config ? ` with <code>${esc(m.config.split(/[\\/]/).pop())}</code>` : '') + '</details>'
       : '<b>MobileWright is not ready:</b> ' + esc(m.problems.join(' ')) + (m.installCommand ? `<br>In your MobileWright project run: <code>${esc(m.installCommand)}</code>` : '')) +
       (m.simulated ? '<div class="warn">Practice mode: tests run on a simulated phone. Results say nothing about a real phone.</div>' : '');
   } else { $('#mwEnv').className = 'note err'; $('#mwEnv').textContent = mw.data.error || 'MobileWright check failed'; }
+  const lastRun = (id) => (runs.ok ? runs.data.history.find((h) => h.file === id || h.file.startsWith(id + ' (')) : null);
   if (proj.ok) {
     const mods = proj.data.modules;
     $('#rProject').innerHTML = mods.length ? mods.map((m) => `<div class="mod-hd"><h3>${esc(m.module)}</h3><button data-runmod="${esc(m.module)}" data-engine="mobilewright">Run all in ${esc(m.module)}</button></div>` +
-      m.cases.map((c) => `<div class="case"><div class="hd"><b>${esc(c.name)}</b><span class="mut">${esc(c.case)} · ${esc(c.mode)}${c.target ? ', runs ' + esc(c.target) : ''} · ${esc(fmtTime(c.updatedAt))}</span><button data-open="${esc(c.module)}/${esc(c.case)}">Open</button></div>` +
-        (c.pendingReview.length ? `<div class="warn">${c.pendingReview.length} file(s) have a newer generated version (.vortex-new) to review.</div>` : '') +
-        c.entries.filter((e) => e.framework === 'mobilewright').map((e) => `<div class="entry"><span class="badge">${e.variant === 'pom' ? 'Page objects' : 'Plain'}</span><span class="f">${esc(e.path)}${e.discoverable ? '' : ' <span class="mut">(not run by default)</span>'}${e.exists ? '' : ' <span class="warn">missing</span>'}</span>` +
-          (e.exists ? `<button class="primary" data-runcase="${esc(c.module)}/${esc(c.case)}" data-engine="${esc(e.framework)}" data-variant="${esc(e.variant)}">Run</button>` : '') + '</div>').join('') + '</div>').join('')).join('')
-      : `<div class="mut">No saved test cases in ${esc(proj.data.outDir)} yet. Record some steps, then press Save.</div>`;
+      m.cases.map((c) => {
+        const id = `${c.module}/${c.case}`, last = lastRun(id), files = c.entries.filter((e) => e.framework === 'mobilewright'), kind = (e) => (e.variant === 'pom' ? 'page objects' : 'plain');
+        return `<div class="case"><div class="hd"><div title="${esc(files.map((e) => e.path).join('\n'))}"><b>${esc(c.name)}</b><small>${last ? `<span class="stat ${esc(last.status)}">${esc(last.status)}</span> ${esc(fmtTime(last.startedAt))}` : 'Not run yet'} · saved ${esc(fmtTime(c.updatedAt))}${files.length === 1 ? ' · ' + kind(files[0]) : ''}</small></div><button data-open="${esc(id)}" aria-label="Open ${esc(c.name)}">Open</button>` +
+          files.map((e) => (e.exists ? `<button class="${files.length > 1 && !e.discoverable ? '' : 'primary'}" data-runcase="${esc(id)}" data-engine="${esc(e.framework)}" data-variant="${esc(e.variant)}" aria-label="Run ${esc(c.name)}, ${kind(e)}">Run${files.length > 1 ? ' ' + kind(e) : ''}</button>` : `<span class="warn" title="${esc(e.path)}">The ${kind(e)} file is missing</span>`)).join('') + '</div>' +
+          (c.pendingReview.length ? `<div class="warn">${c.pendingReview.length} file(s) have a newer generated version (.vortex-new) to review.</div>` : '') + '</div>';
+      }).join('')).join('')
+      : `<div class="note">No saved tests yet. Record some steps, then press <b>Save</b>.<br><small class="mut">They are saved in ${esc(proj.data.outDir)}</small></div>`;
+    document.querySelector('[data-runall]').disabled = !mods.length;
   }
   if (tests.ok) {
     $('#rLooseWrap').style.display = tests.data.tests.length ? '' : 'none';
@@ -1894,7 +1938,7 @@ async function runsLoad(refreshEnv) {
       (t.runnable ? `<button data-run="${esc(t.file)}">Run</button>` : '<span class="mut">npx mobilewright test</span>') + '</div>').join('');
   }
   if (runs.ok) {
-    $('#rHistory').innerHTML = runs.data.history.map((h) => `<div class="runrow"><span class="stat ${h.status}">${esc(h.status)}</span><span class="badge">MobileWright</span><span class="f">${esc(h.file)}</span><span class="mut">${esc(h.summary)} · ${esc(fmtTime(h.startedAt))} · ${fmtMs(h.durationMs)}</span></div>`).join('') || '<div class="mut">No runs yet.</div>';
+    $('#rHistory').innerHTML = runs.data.history.map((h) => `<div class="runrow"><span class="stat ${h.status}">${esc(h.status)}</span><span class="f">${esc(h.file)}</span><span class="mut">${esc(h.summary)} · ${esc(fmtTime(h.startedAt))} · ${fmtMs(h.durationMs)}</span></div>`).join('') || '<div class="mut">No runs yet.</div>';
     if (!RUN && runs.data.active.length) { RUN = { id: runs.data.active[0].id, next: 0 }; $('#rOut').textContent = ''; runPoll(); }
   }
 }
@@ -2019,7 +2063,7 @@ async function runPoll() {
   runTimer = setTimeout(runPoll, 700);
 }
 function outcomesHtml(outcomes) {
-  if (!outcomes?.length) return '';
+  if (!outcomes?.length || outcomes.length === 1 && outcomes[0].attempts.length < 2) return ''; // one test: the headline says it
   return '<ul>' + outcomes.map(o => '<li>' + esc(o.title) + ' · ' + esc(o.status) +
     (o.attempts.length > 1 ? ' (' + o.attempts.map(a => esc(a.status) + (a.step ? ' at ' + esc(a.step) : '')).join(' → ') + ')' : '') + '</li>').join('') + '</ul>';
 }
@@ -2027,15 +2071,16 @@ function runResult(d) {
   const x = d.result;
   if (x.status === 'passed' && steps.some((st) => failedSteps.has(st))) { failedSteps = new WeakSet(); renderSteps(); }
   const shots = (x.artifacts || []).filter((a) => a.type === 'screenshot').map((a) => `<a href="/api/runs/${d.id}/artifact?file=${encodeURIComponent(a.file)}" target="_blank"><img src="/api/runs/${d.id}/artifact?file=${encodeURIComponent(a.file)}" alt="screenshot at failure"></a>`).join('');
-  $('#rResult').innerHTML = `<div class="note ${['passed', 'skipped'].includes(x.status) ? '' : 'err'}"><div><span class="stat ${x.status}">${esc(x.status.toUpperCase())}</span> ${esc(x.summary)} <span class="mut">(${fmtMs(x.durationMs)}${x.exitCode !== null ? ', exit code ' + x.exitCode : ''}${x.category ? ', ' + esc(x.category) : ''})</span></div>` +
-    outcomesHtml(x.outcomes) + x.failed.map((f, i) => `<div style="margin-top:6px"><b>${esc(f.test)}</b>${f.step ? ' · failed at step <b>' + esc(f.step) + '</b>' : ''}<br><span class="warn">${esc(f.message)}</span>` + diagHtml(f.diagnosis) + bugButton(d.id, i, f) + '</div>').join('') +
+  $('#rResult').innerHTML = `<div class="note result ${['passed', 'skipped'].includes(x.status) ? '' : 'err'}">` + headline(x) + outcomesHtml(x.outcomes) + failedHtml(d.id, x.failed) +
     (shots ? `<div class="shots">${shots}</div>` : '') +
-    `<div class="row" style="margin-top:8px"><button data-openrep="${esc(d.id)}">Open report</button><a href="/api/reports/${encodeURIComponent(d.id)}/export.html">Download HTML report</a></div>` +
-    (x.simulated ? '<div class="warn" style="margin-top:6px">Simulated device (mock mode): this result says nothing about a real phone.</div>' : '') +
-    '<details style="margin-top:6px"><summary>Cleanup</summary>' + stepsHtml(x.cleanup) + '</details>' +
-    `<div class="mut" style="margin-top:4px">Report folder: ${esc(d.dir)}</div></div>`;
+    `<div class="row"><button data-openrep="${esc(d.id)}">Open report</button><a href="/api/reports/${encodeURIComponent(d.id)}/export.html">Download HTML report</a></div>` +
+    (x.simulated && $('#mwEnv .warn') === null ? '<div class="warn">Simulated device (mock mode): this result says nothing about a real phone.</div>' : '') +
+    `<details><summary>Technical details</summary><div class="mut">${x.exitCode !== null ? 'Exit code ' + x.exitCode + '. ' : ''}${x.category ? 'Kind of failure: ' + esc(x.category) + '. ' : ''}Report folder: ${esc(d.dir)}</div>` + stepsHtml(x.cleanup) + '</details></div>';
 }
-const bugButton = (id, i, f) => `<div class="row" style="margin-top:6px">${f.case && f.step ? `<button class="primary" data-fixcase="${esc(f.case)}" data-fixlabel="${esc(f.step)}">Fix this step</button>` : ''}<button data-bug="${esc(id)}" data-bugn="${i}">Copy bug report</button></div>`;
+const headline = (x) => `<div class="headline"><span class="stat ${esc(x.status)}">${esc(x.status.toUpperCase())}</span> ${x.outcomes?.length === 1 ? esc(x.outcomes[0].title) : esc(x.summary)} <span class="mut">· ${fmtMs(x.durationMs)}</span></div>`;
+const failedHtml = (id, failed, details = false) => (failed || []).map((f, i) => `<div class="cause"><b>${f.step ? 'Stopped at step ' + esc(f.step) : esc(f.test)}</b>` + (failed.length > 1 && f.step ? `<div class="mut">${esc(f.test)}</div>` : '') + (diagHtml(f.diagnosis) || `<div class="warn">${esc(f.message)}</div>`) + bugButton(id, i, f) +
+  (f.diagnosis || details ? `<details><summary>Error details</summary><div>${esc(f.message)}</div>${details ? `<pre class="log">${esc(f.details)}</pre>` : ''}</details>` : '') + '</div>').join('');
+const bugButton = (id, i, f) => `<div class="row">${f.case && f.step ? `<button class="primary" data-fixcase="${esc(f.case)}" data-fixlabel="${esc(f.step)}">Fix this step</button>` : ''}<button data-bug="${esc(id)}" data-bugn="${i}">Copy bug report</button></div>`;
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-bug]');
   if (!b) return;
@@ -2045,7 +2090,7 @@ document.addEventListener('click', async (e) => {
 });
 function diagHtml(g) {
   if (!g) return '';
-  return `<div class="diagbox"><b>Likely cause: ${esc(g.title)}</b>${g.expected !== undefined ? `<br>expected <code>${esc(g.expected)}</code>, got <code>${esc(g.actual)}</code>` : ''}<br>${esc(g.hint)}${g.evidence?.length ? `<br><b>The phone logged:</b>${g.evidence.map((l) => `<br><code>${esc(l)}</code>`).join('')}` : ''}</div>`;
+  return `<div class="diagbox"><b>Likely cause: ${esc(g.title)}</b>${g.expected !== undefined ? `<br>Expected: <code>${esc(g.expected)}</code><br>On the phone: <code>${esc(g.actual)}</code>` : ''}<br>${esc(g.hint)}${g.evidence?.length ? `<br><b>The phone logged:</b>${g.evidence.map((l) => `<br><code>${esc(l)}</code>`).join('')}` : ''}</div>`;
 }
 $('#rResult').addEventListener('click', (e) => { const b = e.target.closest('[data-openrep]'); if (b) openReports(b.dataset.openrep); });
 
@@ -2067,7 +2112,7 @@ function repList() {
   const fw = $('#repFw').value, st = $('#repSt').value, q = $('#repQ').value.trim().toLowerCase();
   const list = REPS.filter((h) => (!fw || h.engine === fw) && (!st || h.status === st) && (!q || (h.file + ' ' + (h.device ? h.device.model + ' ' + h.device.serial : '')).toLowerCase().includes(q)));
   $('#repCount').textContent = list.length + (list.length === 1 ? ' run' : ' runs');
-  $('#repList').innerHTML = list.map((h) => `<div class="rr" data-rep="${esc(h.id)}"><span class="stat ${esc(h.status)}">${esc(h.status)}</span> <b>${esc(h.file)}</b><br><span class="mut">${esc(fmtTime(h.startedAt))} · ${fmtMs(h.durationMs)}${h.device ? ' · ' + esc(h.device.model || h.device.serial) + ' Android ' + esc(h.device.androidVersion || '?') : ''}${h.retry ? ' · attempt ' + h.retry.attempt + '/' + h.retry.of : ''}</span></div>`).join('') || '<div class="mut" style="padding:10px">' + (REPS.length ? 'No runs match.' : 'No runs yet. Record some steps, then press Run test.') + '</div>';
+  $('#repList').innerHTML = list.map((h) => `<button type="button" class="rr" data-rep="${esc(h.id)}"><span class="stat ${esc(h.status)}">${esc(h.status)}</span> <b>${esc(h.file)}</b><br><span class="mut">${esc(fmtTime(h.startedAt))} · ${fmtMs(h.durationMs)}${h.device ? ' · ' + esc(h.device.model || h.device.serial) + ' Android ' + esc(h.device.androidVersion || '?') : ''}${h.retry ? ' · attempt ' + h.retry.attempt + '/' + h.retry.of : ''}</span></button>`).join('') || '<div class="mut" style="padding:10px">' + (REPS.length ? 'No runs match.' : 'No runs yet. Record some steps, then press Run test.') + '</div>';
   document.querySelector(`#repList [data-rep="${CSS.escape(REP_ID || '')}"]`)?.classList.add('on');
 }
 async function repShow(id) {
@@ -2081,17 +2126,19 @@ async function repShow(id) {
   const f = (name) => '/api/reports/' + encodeURIComponent(id) + '/file?name=' + encodeURIComponent(name);
   const arts = x.artifacts || [];
   const t = x.tests || null;
-  const kv = [['Framework', 'MobileWright (TypeScript)'], ['Result', x.status + (x.category ? ' (' + x.category + ')' : '') + ': ' + x.summary],
-    ['Tests', t ? `${t.passed ?? (t.total - (t.failures || 0) - (t.errors || 0) - (t.skipped || 0))} passed, ${t.flaky ? t.flaky + ' passed on retry, ' : ''}${t.failed ?? ((t.failures || 0) + (t.errors || 0))} failed, ${t.skipped || 0} skipped` : '—'],
-    ['Device', m.device ? `${m.device.model || '?'} (${m.device.serial}), Android ${m.device.androidVersion || '?'}${m.device.simulated ? ' (simulated)' : ''}` : 'not recorded'],
-    ['App build', m.appPackage ? `${m.appPackage} ${m.appVersion || ''} · ${m.buildType}` : 'not recorded'], ['Started', fmtTime(x.startedAt)], ['Ended', fmtTime(x.endedAt)], ['Duration', fmtMs(x.durationMs)],
-    ['Session startup', x.sessionStartupMs != null ? fmtMs(x.sessionStartupMs) : 'not measured'], ['Retry', m.retry ? `attempt ${m.retry.attempt} of ${m.retry.of}` + (d.retryNext ? ' (retried as ' + d.retryNext + ')' : '') : 'none']];
-  $('#repDetail').innerHTML = `<div class="row" style="margin-bottom:6px"><b style="flex:1">${esc(m.label || x.label || id)}</b><a href="/api/reports/${encodeURIComponent(id)}/export.html">Export HTML</a> · <a href="/api/reports/${encodeURIComponent(id)}/export.json">Export JSON</a></div>` +
-    '<dl class="kv">' + kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('') + '</dl>' +
-    outcomesHtml(x.outcomes) + (x.failed || []).map((ff, i) => `<div style="margin-top:8px"><b>${esc(ff.test)}</b>${ff.step ? ' · failed at step <b>' + esc(ff.step) + '</b>' : ''}<br><span class="warn">${esc(ff.message)}</span>${diagHtml(ff.diagnosis)}${bugButton(id, i, ff)}<details><summary>Error details</summary><pre class="log">${esc(ff.details)}</pre></details></div>`).join('') +
+  const row = ([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`;
+  const facts = [['When', fmtTime(x.startedAt)],
+    ...(t && t.total === 1 && !t.flaky ? [] : [['Tests', t ? `${t.passed ?? (t.total - (t.failures || 0) - (t.errors || 0) - (t.skipped || 0))} passed, ${t.flaky ? t.flaky + ' passed on retry, ' : ''}${t.failed ?? ((t.failures || 0) + (t.errors || 0))} failed, ${t.skipped || 0} skipped` : '—']]),
+    ['Phone', m.device ? `${m.device.model || '?'} (${m.device.serial}), Android ${m.device.androidVersion || '?'}${m.device.simulated ? ' (simulated)' : ''}` : 'not recorded'],
+    ['App', m.appPackage ? `${m.appPackage} ${m.appVersion || ''} · ${m.buildType}` : 'not recorded']];
+  const more = [['Result', x.status + (x.category ? ' (' + x.category + ')' : '') + ': ' + x.summary], ['Framework', 'MobileWright (TypeScript)'], ['Ended', fmtTime(x.endedAt)], ['Session startup', x.sessionStartupMs != null ? fmtMs(x.sessionStartupMs) : 'not measured'], ['Retry', m.retry ? `attempt ${m.retry.attempt} of ${m.retry.of}` + (d.retryNext ? ' (retried as ' + d.retryNext + ')' : '') : 'none']];
+  $('#repDetail').innerHTML = `<div class="result"><div class="row"><h3 style="flex:1;margin:0;overflow-wrap:anywhere">${esc(m.label || x.label || id)}</h3><a href="/api/reports/${encodeURIComponent(id)}/export.html">Export HTML</a> · <a href="/api/reports/${encodeURIComponent(id)}/export.json">Export JSON</a></div>` +
+    headline(x) + outcomesHtml(x.outcomes) + failedHtml(id, x.failed, true) +
     (arts.some((a) => a.type === 'screenshot' || a.type === 'checkpoint') ? '<div class="shots">' + arts.filter((a) => a.type === 'screenshot' || a.type === 'checkpoint').map((a) => `<a href="${f(a.file)}" target="_blank" title="${esc(a.test || a.file)}"><img src="${f(a.file)}" alt="${esc(a.type)}"></a>`).join('') + '</div>' : '') +
+    '<dl class="kv">' + facts.map(row).join('') + '</dl>' +
+    '<details><summary>Technical details and log</summary><dl class="kv">' + more.map(row).join('') + `<dt>Folder</dt><dd>${esc(d.dir)}</dd></dl>` +
     arts.filter((a) => a.type === 'page-source' || a.type === 'dom').map((a) => `<div><a href="${f(a.file)}" target="_blank">${a.type === 'dom' ? 'WebView DOM at failure' : 'Native hierarchy at failure'} (${esc(a.file)})</a></div>`).join('') +
-    `<details style="margin-top:6px"><summary>Log</summary><pre class="log">${esc(d.log)}</pre></details><div class="mut" style="margin-top:4px">Folder: ${esc(d.dir)}</div>`;
+    `<pre class="log" style="margin-top:8px">${esc(d.log)}</pre></details></div>`;
 }
 $('#repList').addEventListener('click', (e) => { const r = e.target.closest('[data-rep]'); if (r) repShow(r.dataset.rep); });
 ['repFw', 'repSt'].forEach((id) => $('#' + id).addEventListener('change', repList));
@@ -2113,10 +2160,9 @@ async function devLoad() {
   $('#devRecover').disabled = r.data.mock || !current;
   $('#devAlias').value = '';
   $('#devAlias').placeholder = r.data.mobilecliDevice ? 'Current: ' + r.data.mobilecliDevice + ' (enter alias for a new selection)' : 'Use only when different from ADB serial';
-  $('#devList').innerHTML = devices.length ? '<table class="devs"><thead><tr><th>Serial</th><th>State</th><th>Connection</th><th>Model</th><th></th></tr></thead><tbody>' +
-    devices.map((d) => `<tr><td>${esc(d.serial)}${d.serial === current ? ' <span class="badge good">recording</span>' : ''}</td><td>${d.state === 'device' ? '<span class="badge good">ready</span>' : `<span class="badge warn">${esc(d.state)}</span>`}<br><small>${esc(d.hint || '')}</small></td><td>${esc(d.transport)}</td><td>${esc(d.model || '')}</td><td>${d.state === 'device' ? `<button data-dev="${esc(d.serial)}">Details</button> ${!r.data.mock ? `<button data-select-device="${esc(d.serial)}">${d.serial === current ? 'Select again' : 'Select'}</button>` : ''}` : ''}</td></tr>`).join('') +
-    '</tbody></table>'
-    : '<div class="note warn">No devices found on this host. Check USB debugging or connect an already-paired Wi-Fi device above.</div>';
+  $('#devList').innerHTML = devices.map((d) => { const ready = d.state === 'device'; return `<div class="dev"><div><b>${esc(d.model || d.serial)}</b> ${d.serial === current ? '<span class="badge good">recording</span>' : ready ? '<span class="badge good">ready</span>' : `<span class="badge warn">${esc(d.state)}</span>`}<small>${esc(d.serial)} · ${esc(d.transport)}${ready || !d.hint ? '' : '<br>' + esc(d.hint)}</small></div>` +
+    (ready ? `<button data-dev="${esc(d.serial)}">Details</button>${!r.data.mock ? `<button ${d.serial === current ? '' : 'class="primary" '}data-select-device="${esc(d.serial)}">${d.serial === current ? 'Select again' : 'Select'}</button>` : ''}` : '') + '</div>'; }).join('')
+    || '<div class="note warn">No phone found. Connect it with a cable, switch on USB debugging and accept the question on the phone. Then press Refresh.</div>';
   return r.data;
 }
 function discardDeviceTargets() {
@@ -2262,7 +2308,7 @@ async function setupLoad() {
   setupState = r.data;
   const yes = (b) => (b ? '<span class="ok">yes</span>' : '<span class="no">no</span>');
   $('#setupReady').innerHTML = `Ready for: recording ${yes(r.data.ready.record || r.data.mock)} · MobileWright runs ${yes(r.data.ready.mobilewright)}` +
-    (r.data.mock ? '<div class="mut">Mock mode: the phone is simulated from samples/, so phone and adb checks do not matter here.</div>' : '');
+    (r.data.mock ? '<div class="mut">Practice mode: the phone is simulated, so it does not matter here if ADB or a phone is missing.</div>' : '');
   $('#setupList').innerHTML = r.data.checks.map((c) => `<tr><td><span class="st ${c.status}">${c.status === 'ok' ? 'OK' : c.status === 'missing' ? 'MISSING' : c.status.toUpperCase()}</span></td><td><b>${esc(c.name)}</b> <span class="mut">${c.needed ? '· needed for ' + esc(c.needed) : ''}</span><div>${esc(c.detail)}</div>${c.fix && c.status !== 'ok' ? `<div class="fix">${fixHtml(c.fix)}</div>` : ''}</td></tr>`).join('');
   updateGuide();
   return r.data;
@@ -2343,6 +2389,26 @@ $('#bCancel').onclick = async () => { if (BENCH) await call('/api/bench/' + enco
   $('#btnNewFile').disabled = false;
   updateGuide();
   refresh();
+  setupAiPanel({
+    toast, esc,
+    steps: () => steps.length,
+    /** Nothing would be lost: no steps, or all of them are saved. */
+    safeToClear: () => restoreOffered && (!steps.length && !newFileDraft || savedSig !== null && savedSig === recordingSignature()),
+    restoring: () => !restoreOffered,
+    idle: () => !busy && !saving && !loadingRecording && !webviewPending(),
+    clear(name) {
+      if (steps.length) change(() => { steps = []; at = 0; assets = []; scenarios = undefined; launchValues = undefined; });
+      lastSaved = null; savedSig = null; openedCase = '';
+      if (name) $('#tname').value = name;
+      updateGuide();
+    },
+    show(pkg) { if (pkg) $('#pkg').value = pkg; refresh(); },
+    old() { if (!screenStale && S) { discardDeviceTargets(); $('#webStatus').textContent = 'The AI used the phone. Press Refresh to see it now.'; } },
+    recorded: () => safeDraft({ steps: stepPayload(), assets, scenarios, launchValues, size: S ? { width: S.width, height: S.height } : null }),
+    signature: recordingSignature,
+    /** The picture this page shows; null while there is none. */
+    screen: () => S?.screenId ?? null,
+  });
   // First visit on a real setup: show what is missing once (afterwards it is one click away in the guide bar).
   setupLoad().then((d) => {
     let seen = false; try { seen = !!localStorage.getItem('vortex.setupSeen'); } catch {}

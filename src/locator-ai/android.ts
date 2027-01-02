@@ -3,7 +3,8 @@
 // elements of a web page inside the app (only when that page can be inspected, which needs a debug build).
 import { isEditableControl } from '../../public/input-controls.js';
 import { bestTarget, idExpr, isDynamic, makeContext, q } from '../locators.js';
-import type { LocatorParts, UiStep } from '../model/recording.ts';
+import type { UiStep } from '../model/recording.ts';
+import { matching, resolveParts } from '../model/resolve.ts';
 import type { TreeNode } from '../tree.js';
 import { pageIdentity, type InspectableWebView } from '../webview-inspector.ts';
 import { buildContext } from './mask.ts';
@@ -76,25 +77,6 @@ export function suggestForStep(o: AndroidOptions): Promise<SuggestResult<Android
 /** The name the recorder shows for a control. Same rule as titleOf() in public/index.html. */
 const titleOf = (n: TreeNode) => n.text || n.label || n.identifier.split('/').pop() || n.type.split('.').pop();
 const holds = (n: TreeNode, p: { x?: number; y?: number }) => p.x !== undefined && p.y !== undefined && p.x >= n.rect.x && p.x < n.rect.x + n.rect.w && p.y >= n.rect.y && p.y < n.rect.y + n.rect.h;
-
-/** Mobilewright's exact matching, for the locators Vortex writes. */
-function matching(nodes: TreeNode[], by: string, value: string): TreeNode[] {
-  if (by === 'id') return nodes.filter((n) => n.identifier === value || n.identifier.endsWith(`:id/${value}`));
-  if (by === 'label') return nodes.filter((n) => n.label === value);
-  if (by === 'text') return nodes.filter((n) => (n.text || n.label) === value);
-  return nodes.filter((n) => n.type.toLowerCase() === value.toLowerCase());
-}
-
-function inside(nodes: TreeNode[], row: TreeNode): TreeNode[] {
-  return row.childIds.flatMap((id) => nodes.filter((n) => n.id === id)).flatMap((n) => [n, ...inside(nodes, n)]);
-}
-
-/** Every control that a stored locator matches on this screen. */
-export function resolveParts(nodes: TreeNode[], parts: LocatorParts): TreeNode[] {
-  if (parts.by !== 'scoped') return matching(nodes, parts.by, parts.value ?? '');
-  const rows = matching(nodes, 'id', parts.container ?? '').filter((row) => matching(inside(nodes, row), 'text', parts.anchorText ?? '').length);
-  return parts.inner ? rows.flatMap((row) => matching(inside(nodes, row), parts.inner!.by, parts.inner!.value)) : rows;
-}
 
 /** The recorded control on the screen as it is now. When that is not certain, it says so and does not guess. */
 export function findRecorded(nodes: TreeNode[], step: UiStep): TreeNode {

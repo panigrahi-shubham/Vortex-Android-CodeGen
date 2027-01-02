@@ -181,8 +181,9 @@ async function resolveMobilewrightDeviceId(projectDir: string, serial: string, e
 // ---- JSON report -----------------------------------------------------------------------------
 
 interface PwAttachment { name: string; contentType?: string; body?: string; path?: string }
-interface PwResult { status: string; startTime?: string; duration?: number; error?: { message?: string; stack?: string }; errors?: { message?: string; stack?: string }[]; attachments?: PwAttachment[] }
-interface PwTest { projectName?: string; status: string; results: PwResult[] }
+interface PwResult { status: string; startTime?: string; duration?: number; error?: { message?: string; stack?: string }; errors?: { message?: string; stack?: string }[]; attachments?: PwAttachment[]; annotations?: PwNote[] }
+interface PwNote { type: string; description?: string }
+interface PwTest { projectName?: string; status: string; results: PwResult[]; annotations?: PwNote[] }
 interface PwSpec { title: string; file: string; line: number; tests: PwTest[] }
 interface PwSuite { title: string; file?: string; specs?: PwSpec[]; suites?: PwSuite[] }
 interface PwReport { stats?: { expected: number; unexpected: number; flaky: number; skipped: number }; suites?: PwSuite[]; errors?: { message?: string; stack?: string }[] }
@@ -199,11 +200,13 @@ export function parseReport(r: PwReport, files: string[] = []) {
   const outcomes: TestOutcome[] = [];
   const failed: { title: string; file: string; message: string; stack: string; startedAt: number; durationMs: number }[] = [];
   const attachments: (PwAttachment & { test: string })[] = [];
+  const fallbacks = new Set<string>();
   const walk = (s: PwSuite, trail: string[]) => {
     for (const sp of s.specs ?? []) {
       for (const t of sp.tests) {
         const title = [t.projectName, ...trail, sp.title].filter(Boolean).join(' > ');
         const status = { expected: 'passed', unexpected: 'failed', flaky: 'passed on retry', skipped: 'skipped' }[t.status] ?? t.status;
+        for (const note of [...t.annotations ?? [], ...t.results.flatMap((r) => r.annotations ?? [])]) if (note.type === 'vortex-fallback' && note.description) fallbacks.add(redact(maskSecrets(note.description)));
         const attempts = t.results.map(result => {
           for (const item of result.attachments ?? []) attachments.push({ ...item, test: title });
           const error = result.error ?? result.errors?.[0];
@@ -220,7 +223,7 @@ export function parseReport(r: PwReport, files: string[] = []) {
   };
   for (const s of r.suites ?? []) walk(s, []);
   const st = r.stats ?? { expected: 0, unexpected: 0, flaky: 0, skipped: 0 };
-  return { attachments, outcomes, passed: st.expected, flaky: st.flaky, failedCount: st.unexpected, skipped: st.skipped, total: st.expected + st.flaky + st.unexpected + st.skipped, failed, errors: (r.errors ?? []).map((e) => ansi(e.message ?? '').trim()).filter(Boolean) };
+  return { attachments, outcomes, fallbacks: [...fallbacks], passed: st.expected, flaky: st.flaky, failedCount: st.unexpected, skipped: st.skipped, total: st.expected + st.flaky + st.unexpected + st.skipped, failed, errors: (r.errors ?? []).map((e) => ansi(e.message ?? '').trim()).filter(Boolean) };
 }
 
 /** "module/case" of a failed test file, so that the page can open its recording. Null for files outside a saved case. */
@@ -264,6 +267,8 @@ export interface MwRunResult {
   signal: string | null;
   tests: { total: number; passed: number; flaky?: number; failed: number; skipped: number } | null;
   outcomes?: TestOutcome[];
+  /** Steps that found their control only with the second locator. */
+  fallbacks?: string[];
   failed: { test: string; message: string; step: string | null; /** recorded steps up to the failing one */ steps?: string[]; /** saved case of the test, as module/case */ case?: string | null; details: string; diagnosis?: FailureDiagnosis }[];
   artifacts: { type: string; file?: string; test?: string }[];
   sessionStartupMs?: number | null;
@@ -529,6 +534,7 @@ export class MobilewrightRunner {
       category = 'runner';
       summary = `MobileWright exited with code ${code ?? 'none'}; ${report.passed} passed, ${report.failedCount} failed${report.errors.length ? `; ${report.errors[0].split('\n')[0]}` : ''}.`;
     }
+    if (report?.fallbacks.length) summary += ` ${report.fallbacks.length} step(s) used the fallback locator.`;
     for (const f of failed) (f as MwRunResult['failed'][number]).diagnosis = diagnoseFailure({ message: f.message, details: f.details, category, status });
     const endedAt = new Date().toISOString();
     const artifacts: MwRunResult['artifacts'] = [];
@@ -564,6 +570,7 @@ export class MobilewrightRunner {
       status, category, summary, exitCode: code, signal: signal ?? null,
       tests: report ? { total: report.total, passed: report.passed, ...(report.flaky ? { flaky: report.flaky } : {}), failed: report.failedCount, skipped: report.skipped } : null,
       outcomes: report?.outcomes ?? [],
+      ...(report?.fallbacks.length ? { fallbacks: report.fallbacks } : {}),
       failed, artifacts, cleanup: [], simulated: run.simulated, startedAt, endedAt, durationMs: Date.parse(endedAt) - Date.parse(startedAt),
     };
   }

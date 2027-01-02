@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
-import { exec } from 'node:child_process';
-import { appNodes, hashNodes, detectPackage, toNested } from './tree.js';
+import { exec, spawn } from 'node:child_process';
+import { appNodes, screenNodes, hashNodes, detectPackage, toNested } from './tree.js';
 import { annotate } from './locators.js';
 import { suggest } from './suggest.js';
 import { generate } from './codegen.js';
@@ -42,6 +42,7 @@ const opts = {
   treeCmd: opt('tree-cmd', 'TREE_CMD', 'mobilecli dump ui'),
   treeSource: opt('tree-source', 'TREE_SOURCE', 'auto'), // auto | mobilecli | uiautomator
   noOpen: flag('no-open'),
+  startedByAi: flag('started-by-ai'), // src/mcp started this process: open the window only when needed, end when unused
   stateDir: path.resolve(opt('state-dir', 'VORTEX_STATE_DIR', path.join(ROOT, '.vortex'))),
 };
 
@@ -55,6 +56,7 @@ const drafts = createDraftStore(opts.stateDir);
 // Project, run and device services need Node.js 22.18+ (TypeScript type stripping).
 // On older Node the recorder itself keeps working; only those panels report that they are unavailable.
 let vortex = null;
+let agent = null; // the API for the MCP server (src/mcp)
 let connectionDevices;
 let webviews;
 let webviewRead;
@@ -90,6 +92,34 @@ async function initialize() {
   locatorAi = { ...(await import('./locator-ai/config.ts')), ...(await import('./locator-ai/android.ts')) };
   const { createVortex } = await import('./vortex/index.ts');
   vortex = await createVortex({ root: ROOT, stateDir: opts.stateDir, mock: opts.mock, log });
+  const { createAgent } = await import('./agent/index.ts');
+  const phones = new Map();
+  /** The phone an AI session has locked. It can be another one than the phone in the recorder window. */
+  const phoneOf = async (serial) => {
+    if (serial === currentSerial()) return getDevice();
+    if (!phones.has(serial)) phones.set(serial, await createRealDevice({ serial, treeCmd: opts.treeCmd, treeSource: opts.treeSource, mobilecli: localMobilecli(), log }));
+    return phones.get(serial);
+  };
+  agent = createAgent({
+    mock: opts.mock, stateDir: vortex.stateDir, url: `http://localhost:${opts.port}`, leases: vortex.leases, runner: vortex.mwRunner, recorder: recorderContext,
+    listDevices: async () => (await connectionStatus(false)).devices,
+    phone: phoneOf,
+    readWebview: async (serial, args) => readWebviewOf(await phoneOf(serial), args),
+    webviews: (serial) => createWebviewInspector(async (args) => readWebviewOf(await phoneOf(serial), args)),
+    saveProject: vortex.saveProject, startRun: async (body, ctx) => { await stopFakeAnswers(); return vortex.startRun(body, ctx); },
+    selectRecorder: (serial, app) => oneAtATime(async () => {
+      assertPackage(app);
+      if (currentSerial()) vortex.leases.assertFree(currentSerial());
+      vortex.leases.assertFree(serial);
+      await liveNetwork?.stop().catch(() => {});
+      if (serial !== currentSerial()) { opts.serial = serial; opts.mobilecliDevice = ''; device = undefined; }
+      opts.pkg = app;
+      invalidateConnectionScreen();
+    }),
+    phoneUsed: (serial) => { if (serial === currentSerial()) { webviews.invalidate(); invalidateConnectionScreen(); } },
+    recorderScreen: () => (state.invalid ? null : state.screenId ?? null),
+    openWindow, log,
+  });
   } catch (e) {
   vortexUnavailable = `MobileWright services are unavailable: it needs Node.js 22.18 or newer (this is ${process.version}). ${e.message.split('\n')[0]}`;
   log(vortexUnavailable);
@@ -121,7 +151,7 @@ async function networkBridge() {
   if (!make) throw Object.assign(new Error('Fake server answers need MobileWright 1.6 or newer. Run npm ci in the Vortex folder (and in your output project), then start Vortex again.'), { httpStatus: 409, code: 'RUNNER_TOO_OLD' });
   const dev = await getDevice();
   await liveWebviewRpc.ready();
-  return make((method, params, timeoutMs) => liveWebviewRpc.network(method, { deviceId: opts.mobilecliDevice || dev.serial, ...params }, timeoutMs));
+  return make((method, params, timeoutMs) => dev.mobilecliId().then((deviceId) => liveWebviewRpc.network(method, { deviceId, ...params }, timeoutMs)));
 }
 
 async function getDevice() {
@@ -132,22 +162,41 @@ async function getDevice() {
   return device;
 }
 
-async function readWebview(args) {
+/** Fake server answers of the recorder end before a test run or an action of the AI: both need the real app. */
+async function stopFakeAnswers() {
+  if (liveNetwork && liveNetwork.status().state !== 'off') await oneAtATime(() => liveNetwork.stop());
+}
+
+function openWindow() {
+  if ((opts.noOpen && !opts.startedByAi) || process.env.VORTEX_NO_WINDOW) return;
+  const url = `http://localhost:${opts.port}`;
+  const [cmd, args] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true }).on('error', () => {}).unref();
+}
+
+const readWebview = async (args) => readWebviewOf(await getDevice(), args, state.raw || []);
+
+async function readWebviewOf(dev, args, raw) {
   if (opts.mock) {
     const fixture = await import('../test/fixtures/webview-host.mjs');
-    if (args[0] === 'list') return (state.raw || []).some(n => /WebView$/i.test(n.type))
+    if (args[0] === 'list') return (raw ?? await dev.tree()).some(n => /WebView$/i.test(n.type))
       ? [{ id: 'sample-insights', url: fixture.WEBVIEW.url, title: fixture.WEBVIEW.title, bounds: fixture.WEBVIEW.nativeBounds }] : [];
     if (!mockWebHost) mockWebHost = await fixture.openWebView(path.join(ROOT, 'samples'));
     return mockWebHost.page.evaluate(args[2]);
   }
-  const dev = await getDevice();
   if (dev.source !== 'mobilecli' || opts.treeCmd !== 'mobilecli dump ui') throw Object.assign(new Error('DOM inspection uses the existing Mobilecli owner. Start with the default tree command and --tree-source mobilecli; do not mix it with uiautomator or another inspector.'), { httpStatus: 409, code: 'WEBVIEW_SOURCE_CONFLICT' });
-  return webviewRead(localMobilecli(), opts.mobilecliDevice || dev.serial, args);
+  return webviewRead(localMobilecli(), await dev.mobilecliId(), args);
+}
+
+/** An action of the connected AI takes a few seconds. The person's click waits for it instead of failing. */
+async function afterAi(serial) {
+  for (const until = Date.now() + 20_000; serial && vortex?.leases.holder(serial)?.kind === 'agent' && Date.now() < until;) await sleep(100);
 }
 
 async function withRecorder(fn) {
   return oneAtATime(async () => {
     const dev = await getDevice();
+    await afterAi(dev.serial);
     const release = vortex?.leases.acquire(dev.serial, { kind: 'recorder', id: randomUUID(), label: 'Recording' });
     let result;
     try { result = await fn(); } finally { release?.(); }
@@ -159,13 +208,14 @@ function invalidateConnectionScreen() {
   state = { nodes: [], raw: [], size: state.size, invalid: true, screenId: randomUUID() };
 }
 
-async function connectionStatus() {
+/** `watch`: also notice that the recorder's phone is gone. */
+async function connectionStatus(watch = true) {
   let devices;
   try { devices = opts.mock ? [{ serial: 'mock-device', state: 'device', transport: 'simulated', model: 'Sample phone' }] : await connectionDevices.list(); }
-  catch (error) { invalidateConnectionScreen(); throw error; }
+  catch (error) { if (watch) invalidateConnectionScreen(); throw error; }
   const current = currentSerial();
   const selected = devices.find(d => d.serial === current);
-  if ((current && !selected) || (selected && selected.state !== 'device')) invalidateConnectionScreen();
+  if (watch && ((current && !selected) || (selected && selected.state !== 'device'))) invalidateConnectionScreen();
   return { mock: opts.mock, current, mobilecliDevice: opts.mobilecliDevice, state: selected?.state || (current ? 'missing' : 'unselected'),
     devices: devices.map(d => ({ ...d, hint: connectionHint(d.state) })),
     hint: selected ? connectionHint(selected.state) : current ? connectionHint('missing') : 'Select a ready device. Local USB devices must be attached to this server; cloud use needs a reachable debugging address.' };
@@ -189,8 +239,9 @@ const recorderContext = {
   screenshot: () => state.shot || null,
 };
 
-function annotatedApp(rawNodes) {
-  let nodes = appNodes(rawNodes, opts.pkg);
+function annotatedApp(rawNodes, activity) {
+  // Dialogs and sheets of the app carry no package name, so the activity has to say that the app is in front.
+  let nodes = (activity?.startsWith(`${opts.pkg}/`) ? screenNodes : appNodes)(rawNodes, opts.pkg);
   if (!nodes.length) {
     // Inspect another foreground app without replacing the configured launch target.
     const found = detectPackage(rawNodes);
@@ -214,7 +265,7 @@ async function capture(settledRaw) {
   const began=performance.now();
   try {
   const {shot,raw,activity,capturedAt}=await captureEvidence(dev,settledRaw);
-  const nodes = annotatedApp(raw);
+  const nodes = annotatedApp(raw, activity);
   const size = pngSize(shot) || (await dev.size());
   state = { nodes, size, raw, shot, activity, capturedAt, screenId: randomUUID(), captureMs: Math.round(performance.now()-began) };
   return payload(shot, nodes, size, dev, activity);
@@ -235,7 +286,8 @@ async function suggestLocator(body, signal) {
     async readScreen() {
       const dev = await getDevice();
       const raw = await readTree(dev);
-      return { nodes: annotatedApp(raw), activity: await Promise.resolve(dev.activity?.()).catch(() => null) };
+      const activity = await Promise.resolve(dev.activity?.()).catch(() => null);
+      return { nodes: annotatedApp(raw, activity), activity };
     },
     webviews: { list: () => webviews.list(), evaluate: (id, script) => readWebview(['eval', id, script]) },
     providers: locatorAi.makeProviders(config),
@@ -298,7 +350,7 @@ async function settle(dev, maxMs = 8000) {
   await sleep(250);
   for (;;) {
     raw = await readTree(dev);
-    const nodes = appNodes(raw, opts.pkg);
+    const nodes = screenNodes(raw, opts.pkg);
     const h = hashNodes(nodes);
     if (prev !== null && h === prev) {matched=true;break;}
     prev = h;
@@ -463,7 +515,7 @@ const server = http.createServer(async (req, res) => {
               const expression = `(${performDomAction.toString()})(${JSON.stringify(command)})`;
               if (opts.mock) return mockWebHost.page.evaluate(expression);
               const dev = await getDevice();
-              return liveWebviewRpc.call('device.webview.evaluate', { deviceId: opts.mobilecliDevice || dev.serial, id: prepared.viewId, expression });
+              return liveWebviewRpc.call('device.webview.evaluate', { deviceId: await dev.mobilecliId(), id: prepared.viewId, expression });
             },
             observe: async prepared => {
               const screen = await capture();
@@ -530,8 +582,9 @@ const server = http.createServer(async (req, res) => {
       }
       return json(res, 404, { error: 'Unknown device connection operation.' });
     }
+    if (agent && await agent.handle(req, res, url, json, readBody)) return;
     // One connection to the app's requests per phone: a test run brings its own.
-    if (req.method === 'POST' && ['/api/runs', '/api/bench'].includes(url.pathname) && liveNetwork && liveNetwork.status().state !== 'off') await oneAtATime(() => liveNetwork.stop());
+    if (req.method === 'POST' && ['/api/runs', '/api/bench'].includes(url.pathname)) await stopFakeAnswers();
     if (vortex) {
       if (await vortex.handle(req, res, url, json, readBody, recorderContext)) return;
     } else if (/^\/api\/(automation|devices|tests|runs|reports|bench|project|mobilewright|visual)\b/.test(url.pathname)) {
@@ -540,6 +593,7 @@ const server = http.createServer(async (req, res) => {
     // A recorder action must not drive the phone while a test run owns it.
     if (['/api/screen','/api/action','/api/preview','/api/locators/suggest'].includes(url.pathname) && vortex) {
       try {
+        await afterAi(currentSerial());
         vortex.assertDeviceFree(currentSerial());
       } catch (e) {
         return json(res, e.httpStatus || 409, { error: e.message, code: e.code || 'DEVICE_BUSY' });
@@ -547,9 +601,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && url.pathname === '/') {
       res.writeHead(200, { 'Content-Type': MIME['.html'] });
-      return res.end(fs.readFileSync(path.join(ROOT, 'public', 'index.html')));
+      return res.end(fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8').replace('<meta name="vortex-window" content="">', `<meta name="vortex-window" content="${agent?.windowToken ?? ''}">`));
     }
-    if (req.method === 'GET' && ['/webview-panel.js', '/scenario-editor.js', '/logic-tools.js', '/step-text.js', '/network-tools.js', '/network-panel.js', '/next-step.js', '/input-controls.js'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/webview-panel.js', '/scenario-editor.js', '/logic-tools.js', '/step-text.js', '/network-tools.js', '/network-panel.js', '/next-step.js', '/input-controls.js', '/ai-panel.js'].includes(url.pathname)) {
       res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' });
       return res.end(fs.readFileSync(path.join(ROOT, 'public', path.basename(url.pathname))));
     }
@@ -709,6 +763,11 @@ ready = true;
   if (!opts.noOpen && process.platform === 'win32') exec(`start "" ${url}`);
 }
 
+if (opts.startedByAi) {
+  const startedAt = Date.now();
+  setInterval(() => { if (Date.now() - startedAt > 60_000 && agent?.idle()) void shutdown('Nobody uses this Vortex any more:'); }, 15_000).unref();
+}
+
 // Stop only work owned by this recorder on exit.
 let shuttingDown = false;
 async function shutdown(sig) {
@@ -717,6 +776,7 @@ async function shutdown(sig) {
   log(`${sig} received, shutting down`);
   locatorSearch?.abort();
   try {
+    await agent?.close();
     if (mockWebHost) await mockWebHost.close();
     await liveNetwork?.stop().catch(() => {});
     if (liveWebviewRpc) await liveWebviewRpc.close();

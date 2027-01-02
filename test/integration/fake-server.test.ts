@@ -67,10 +67,12 @@ test('fake an answer while recording, go back to the real server, save and run',
     await stepCount(1);
     await page.locator('#netPick').click();
     await page.locator('#netSeen button').first().waitFor();
+    await page.setViewportSize({ width: 1366, height: 640 }); // a laptop: the list must not shrink to nothing
     assert.match(await page.locator('#netSeen').innerText(), /GET \/api\/products/);
     assert.doesNotMatch(await page.locator('#netSeen').innerText(), /token|4711/);
     await page.locator('#netSeen button').first().click();
     assert.equal(await page.locator('#netForm [name=address]').inputValue(), '/api/products');
+    await page.setViewportSize({ width: 1500, height: 1000 });
 
     // a mistake is explained in the window
     await page.locator('#netForm [value=error]').check();

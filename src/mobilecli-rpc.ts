@@ -5,7 +5,6 @@ import net from 'node:net';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
-import { createProcessInspector, sameProcess, type ProcessIdentity } from './runtime/process-inspector.ts';
 import { webviewError } from './webview-inspector.ts';
 
 type Binary = { executable: string; prefixArgs?: string[] };
@@ -55,19 +54,19 @@ export async function callNetworkRpc(endpoint: string, method: string, params: R
 
 export function createMobilecliRpc(resolveBinary: () => Binary) {
   let child: ChildProcess | null = null;
-  let identity: ProcessIdentity | null = null;
   let endpoint: string | null = null;
   let starting: Promise<void> | null = null;
-  const processes = createProcessInspector();
+  const running = (p: ChildProcess) => p.pid !== undefined && p.exitCode === null && p.signalCode === null;
+  /** Stops the child through its own handle. As long as it has not ended, its PID cannot belong to another process, so no
+   * comparison of the command line is needed. That one could fail, and then the child stayed for ever. */
   async function stop() {
-    const target = child, recorded = identity;
-    endpoint = null; child = null; identity = null;
-    if (!target || target.exitCode !== null || target.signalCode !== null) return;
-    if (!recorded || !sameProcess(recorded, await processes.info(recorded.pid))) return;
-    const exited = new Promise<void>(resolve => target.once('exit', () => resolve()));
-    await processes.kill(recorded.pid, { force: false, tree: false }).catch(() => {});
-    const finished = await Promise.race([exited.then(() => true), new Promise<false>(resolve => { const timer = setTimeout(() => resolve(false), 2500); timer.unref(); })]);
-    if (!finished && sameProcess(recorded, await processes.info(recorded.pid))) await processes.kill(recorded.pid, { force: true, tree: false }).catch(() => {});
+    const target = child;
+    endpoint = null; child = null;
+    if (!target || !running(target)) return;
+    const exited = new Promise<true>(resolve => target.once('exit', () => resolve(true)));
+    const within = (ms: number) => Promise.race([exited, new Promise<false>(resolve => { setTimeout(() => resolve(false), ms).unref(); })]);
+    target.kill();
+    if (!await within(2500)) { target.kill('SIGKILL'); await within(2500); }
   }
   async function start() {
     const binary = resolveBinary();
@@ -85,7 +84,6 @@ export function createMobilecliRpc(resolveBinary: () => Binary) {
     processHandle.stdout?.on('data', () => {}); processHandle.stderr?.on('data', () => {});
     let spawnFailed = false;
     processHandle.on('error', () => { spawnFailed = true; });
-    if (processHandle.pid) identity = await processes.info(processHandle.pid);
     const deadline = Date.now() + 10_000;
     try {
       while (Date.now() < deadline) {
@@ -93,8 +91,6 @@ export function createMobilecliRpc(resolveBinary: () => Binary) {
         try {
           const response = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(500), redirect: 'error' });
           if (response.ok && processHandle.exitCode === null && processHandle.signalCode === null) {
-            if (!identity && processHandle.pid) identity = await processes.info(processHandle.pid);
-            if (!identity) throw new Error('Cannot establish process identity');
             endpoint = `http://127.0.0.1:${port}/rpc`; return;
           }
         } catch { /* still starting */ }

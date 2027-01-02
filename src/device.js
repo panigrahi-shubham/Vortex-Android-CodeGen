@@ -85,9 +85,21 @@ export async function createRealDevice({ serial, mobilecliDevice = '', treeCmd =
   let useMobilecli = treeSource !== 'uiautomator';
   let source = useMobilecli ? 'mobilecli' : 'uiautomator';
 
+  let known = null;
+  /** The name Mobilecli has for this phone. An emulator has the name of its virtual device there, not "emulator-5554". */
+  const mobilecliId = async () => {
+    if (mobilecliDevice || !/^emulator-\d+$/.test(serial)) return mobilecliDevice || serial;
+    if (!known) {
+      known = (await adb(['shell', 'getprop', 'ro.boot.qemu.avd_name']).catch(() => '')).toString().trim()
+        || avdNameFrom(await adb(['emu', 'avd', 'name']).catch(() => ''));
+    }
+    return known || serial;
+  };
+
   const dev = {
     name: 'real',
     serial,
+    mobilecliId,
     get source() {
       return source;
     },
@@ -102,13 +114,17 @@ export async function createRealDevice({ serial, mobilecliDevice = '', treeCmd =
       exclusive(async () => {
         if (useMobilecli) {
           try {
-            const raw = cli
-              ? await run(cli.file, [...cli.prefix, 'dump', 'ui', '--device', mobilecliDevice||serial])
-              : await sh(treeCmd);
-            const nodes = parseTree(raw);
-            if (nodes.length) {
-              source = 'mobilecli';
-              return nodes;
+            // While Android opens a dialog or changes the window, there is nothing to read for a moment.
+            for (let turn = 0; turn < 5; turn++) {
+              if (turn) await new Promise((r) => setTimeout(r, 200));
+              const raw = cli
+                ? await run(cli.file, [...cli.prefix, 'dump', 'ui', '--device', await mobilecliId()])
+                : await sh(treeCmd);
+              const nodes = parseTree(raw);
+              if (nodes.length) {
+                source = 'mobilecli';
+                return nodes;
+              }
             }
             throw new Error('empty tree');
           } catch (e) {
@@ -192,6 +208,12 @@ export async function createRealDevice({ serial, mobilecliDevice = '', treeCmd =
   return dev;
 }
 
+/** The virtual device's name in the answer of `adb emu avd name` ("Pixel_7\r\nOK"). */
+export function avdNameFrom(out) {
+  const lines = String(out).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  return lines.length === 2 && lines[1] === 'OK' && /^[\w.-]+$/.test(lines[0]) ? lines[0] : null;
+}
+
 /** `am start` arguments for launch values, quoted for the phone's shell. */
 export function launchExtras(values) {
   return Object.entries(values).flatMap(([name, value]) => ['--es', name, `'${value.replace(/'/g, `'"'"'`)}'`]);
@@ -241,6 +263,7 @@ export function createMockDevice(samplesDir) {
   const dev = {
     name: 'mock',
     serial: 'mock-device',
+    mobilecliId: async () => 'mock-device',
     source: 'mock',
     async size() {
       return { width: 1080, height: 2400 };

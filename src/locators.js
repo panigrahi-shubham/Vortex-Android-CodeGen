@@ -256,10 +256,22 @@ export function optionsFor(n, ctx) {
   return out;
 }
 
+/** Other locators that are unique on this screen. A text field's own text is what someone typed, so it is not one. */
+function othersFor(n, target, ctx) {
+  const out = [];
+  const add = (kind, by, value) => { if (!(target.parts?.by === by && target.parts.value === value && target.parts.index === undefined)) out.push({ kind, parts: { by, value } }); };
+  if (n.identifier && ctx.byId.get(n.identifier).length === 1) add('testId', 'id', n.identifier);
+  if (n.label && !isDynamic(n.label) && ctx.matches(n.label).length === 1) add('label', 'label', n.label);
+  if (n.text && !isEditableControl(n) && !isDynamic(n.text) && ctx.matches(n.text).length === 1) add('text', 'text', n.text);
+  return out;
+}
+
 export function annotate(nodes, pkg) {
   const ctx = makeContext(nodes, pkg);
   for (const n of nodes) {
     n.target = bestTarget(n, ctx);
+    const others = othersFor(ctx.nodes[n.target.nodeId], n.target, ctx);
+    if (others.length) n.target.alternatives = others;
     n.options = optionsFor(n, ctx);
   }
   return ctx;

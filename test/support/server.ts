@@ -16,13 +16,21 @@ export async function freePort(): Promise<number> {
 }
 
 export async function startServer(stateDir: string, outDir: string, env: Record<string, string> = {}, extraArgs: string[] = ['--mock', '--no-open']) {
+  // Vortex allows one recorder for real phones at a time. Test files run side by side, so wait for the other one to end.
+  for (const until = Date.now() + 90_000; ; await new Promise((r) => setTimeout(r, 300))) {
+    const srv = await startOnce(stateDir, outDir, env, extraArgs);
+    if (srv.child.exitCode === null || Date.now() > until || !/Recorder ownership port \d+ is occupied/.test(srv.log())) return srv;
+  }
+}
+
+async function startOnce(stateDir: string, outDir: string, env: Record<string, string>, extraArgs: string[]) {
   const port = await freePort();
   const child = spawn(process.execPath, [path.join(ROOT, 'src', 'server.js'), ...extraArgs, '--port', String(port), '--state-dir', stateDir, '--out', outDir], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   child.stdout!.on('data', (d) => (log += d));
   child.stderr!.on('data', (d) => (log += d));
   const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 100 && child.exitCode === null; i++) {
     try {
       if ((await fetch(base + '/api/config')).ok) break;
     } catch {

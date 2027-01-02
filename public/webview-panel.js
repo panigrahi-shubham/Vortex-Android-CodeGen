@@ -27,7 +27,7 @@ export function setupWebviewPanel({ call, onScreen, onStep, onVisualMode, onInva
     $('#wvCopy').disabled = pending || !selected;
   }
   function clear() {
-    inspected = null; selected = null;
+    inspected = null; selected = null; $('#wvChosen').textContent = 'Choose an element first.';
     $('#wvNodes').replaceChildren(); $('#wvDetails').textContent = 'Select a DOM element.'; $('#wvSelector').value = ''; controls();
   }
   function renderNodes() {
@@ -38,7 +38,7 @@ export function setupWebviewPanel({ call, onScreen, onStep, onVisualMode, onInva
         /^(?:a|button|input|textarea|select)$/.test(node.tag) ? 1 : 0;
       nodes.sort((a, b) => score(b) - score(a));
     }
-    $('#wvNodes').innerHTML = nodes.map(n => `<button type="button" data-wv-node="${esc(n.id)}" style="display:block;width:100%;text-align:left;margin:4px 0" aria-pressed="${n.id === selected?.id}"><b>${esc(n.tag)}</b> ${esc(n.label || n.text || n.domId || '(empty)')}<br><small>${esc(n.selector)} · ${n.matches} match(es)</small></button>`).join('') || '<p>No visible top-level DOM elements match.</p>';
+    $('#wvNodes').innerHTML = nodes.map(n => `<button type="button" data-wv-node="${esc(n.id)}" aria-pressed="${n.id === selected?.id}"><b>${esc(n.tag)}</b> ${esc(n.label || n.text || n.domId || '(empty)')}<br><small>${esc(n.selector)} · ${n.matches} ${n.matches === 1 ? 'match' : 'matches'}</small></button>`).join('') || '<p class="mut">No element matches.</p>';
     $('#wvCount').textContent = `${nodes.length} of ${inspected?.dom.nodes.length || 0} elements`;
   }
   function choose(id) {
@@ -49,6 +49,7 @@ export function setupWebviewPanel({ call, onScreen, onStep, onVisualMode, onInva
     $('#wvSensitive').checked = true; $('#wvSensitive').disabled = selected.sensitive;
     $('#wvInput').value = ''; $('#wvLiveInput').value = ''; syncInput();
     $('#wvExpected').value = selected.text;
+    $('#wvChosen').innerHTML = `<b>${esc(selected.label || selected.text || selected.domId || '(empty)')}</b> · ${esc(selected.tag)}${selected.matches === 1 ? '' : ` · <span class="warn">matches ${selected.matches} elements, so a test cannot use it</span>`}`;
     renderNodes(); controls();
   }
   async function request(operation) {
@@ -60,24 +61,24 @@ export function setupWebviewPanel({ call, onScreen, onStep, onVisualMode, onInva
   }
   async function find() {
     clear(); $('#wvPages').replaceChildren(new Option('Choose an inspectable page', ''));
-    status('Finding pages through the current device owner...');
+    status('Looking for web pages in the app...');
     const response = await call('/api/webviews');
     if (!response.ok) throw Error(response.data.error || 'Could not discover pages.');
     onScreen(response.data.screen);
     for (const page of response.data.pages) $('#wvPages').add(new Option(`${page.title || '(untitled)'} — ${page.url}`, page.id));
-    status((response.data.simulated ? 'Simulated WebView. ' : '') + response.data.message);
+    status((response.data.simulated ? 'Practice phone. ' : '') + response.data.message);
   }
   $('#btnWebview').onclick = () => { $('#wvDlg').showModal(); request(find); };
   $('#wvVisual').onclick = () => { $('#wvDlg').close(); onVisualMode(); };
   $('#wvFind').onclick = () => request(find);
-  $('#wvPages').onchange = () => { clear(); status('Choose Inspect page to read this page’s DOM.'); controls(); };
+  $('#wvPages').onchange = () => { clear(); status('Press Inspect page to read this page.'); controls(); };
   $('#wvInspect').onclick = () => request(async () => {
-    const id = $('#wvPages').value; clear(); status('Reading the selected page; no device action is sent...');
+    const id = $('#wvPages').value; clear(); status('Reading the page. Nothing is pressed in the app...');
     const response = await call('/api/webviews/inspect', { id });
     if (!response.ok) throw Error(response.data.error || 'DOM inspection unavailable.');
     inspected = response.data; onScreen(inspected.screen);
     $('#wvLimitations').textContent = inspected.dom.limitations + ` Frames detected: ${inspected.dom.frames}.` + (inspected.dom.truncated ? ' Snapshot truncated; narrow the page before inspecting again.' : '');
-    status((inspected.simulated ? 'Simulated DOM. ' : '') + (inspected.reason || ($('#wvExecution').value === 'live' ? 'DOM ready. Run & record executes tap, type and clear now; assertions are added for replay.' : 'DOM ready. Adding a step records it only; it runs during replay.')));
+    status((inspected.simulated ? 'Practice page. ' : '') + (inspected.reason || ($('#wvExecution').value === 'live' ? 'The page is read: choose an element. Run & record does tap, type and clear in the app now; checks are only added to the test.' : 'The page is read: choose an element. Steps are only added to the test; the app does nothing now.')));
     renderNodes();
   });
   $('#wvSearch').oninput = renderNodes;
@@ -89,7 +90,7 @@ export function setupWebviewPanel({ call, onScreen, onStep, onVisualMode, onInva
   $('#wvSensitive').onchange = () => { syncInput(); $('#wvInput').value = ''; $('#wvLiveInput').value = ''; };
   $('#wvExecution').onchange = () => { syncInput(); controls(); if (!pendingAction) status($('#wvExecution').value === 'live' ? 'Run & record enabled. Tap, type and clear execute on the app now and add one recorded step.' : 'Add step only: no app action is executed.'); };
   function applyInspection(data) {
-    inspected = data; selected = null;
+    inspected = data; selected = null; $('#wvChosen').textContent = 'Choose an element first.';
     $('#wvSelector').value = ''; $('#wvDetails').textContent = 'Select a DOM element from the updated page.';
     if (data) {
       $('#wvLimitations').textContent = data.dom.limitations + ` Frames detected: ${data.dom.frames}.` + (data.simulated ? ' The native mock image is static; DOM state is live.' : '');

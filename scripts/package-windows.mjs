@@ -1,5 +1,5 @@
 // Builds the Windows distribution: dist/vortex-android-recorder-<version>-windows.zip (+ .sha256).
-// Contents: the recorder (it has no runtime npm dependencies), the Windows launchers, docs, samples and the fake
+// Contents: the recorder (it runs without npm install; only the MCP server, src/mcp, needs its packages), the Windows launchers, docs, samples and the fake
 // MobileWright driver used by --mock. Not included: tests, node_modules, generated output, state, anything of yours.
 //
 // Usage: node scripts/package-windows.mjs [--out <folder>]

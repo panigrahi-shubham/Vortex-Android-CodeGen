@@ -14,11 +14,13 @@
     "test": "node test/run-tests.js && node --test test/recorder-safety.test.mjs test/recorder-v1.test.mjs test/adb-shortcuts.test.mjs test/record-steps.test.mjs test/next-step.test.mjs \"test/unit/*.test.ts\"",
     "test:legacy": "node test/run-tests.js",
     "test:unit": "node --test \"test/unit/*.test.ts\"",
+    "test:android": "node --test --test-reporter=spec \"test/android/*.test.ts\"",
     "test:integration": "node --test \"test/integration/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
     "check": "node src/check.js",
     "doctor": "node src/doctor.js",
     "bench": "node src/bench/cli.ts",
+    "bench:stockpilot": "node bench/stockpilot/run.ts",
     "package:windows": "node scripts/package-windows.mjs"
   },
   "devDependencies": {
@@ -27,5 +29,9 @@
     "@xmldom/xmldom": "0.8.15",
     "typescript": "5.9.3",
     "xpath": "0.0.34"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
+    "zod": "4.6.7"
   }
 }
