@@ -2,6 +2,10 @@
 
 **Use your app, and Vortex writes the test.** Vortex shows your Android phone in the browser. You click, it records each step in plain words, and it writes a TypeScript test that runs with [MobileWright](https://www.npmjs.com/package/@mobilewright/test). You need no code for this, and it works without an account.
 
+[![Watch the complete tutorial on YouTube](docs/images/tutorial.jpg)](https://youtu.be/wPxWzlIXK7k)
+
+**[Watch the complete tutorial](https://youtu.be/wPxWzlIXK7k)**: 34 minutes, every feature, with chapters.
+
 ![The Record screen: the phone on the left, what to do with a control in the middle, and the test as plain sentences on the right](docs/images/record-screen.png)
 
 Version 6.0.0-beta.1, with MobileWright 1.6.0. What is new: [CHANGELOG](CHANGELOG.md).
@@ -158,3 +162,7 @@ If the list says "Not checked" or "Disconnected", start `claude` or `gemini` onc
 - [Work on Vortex itself](docs/DEVELOPMENT.md): run the checks, build the Windows ZIP
 - [Architecture](docs/ARCHITECTURE.md)
 - [Vortex Web Recorder](https://github.com/panigrahi-shubham/Vortext_Web_Recorder): the same idea for websites, with Playwright
+
+## Licence
+
+[MIT](LICENSE): free to use, change and share, also at work. It comes without a warranty. The packages that Vortex installs have their own licences.
