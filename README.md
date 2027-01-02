@@ -17,7 +17,7 @@ git clone https://github.com/panigrahi-shubham/Vortex-Android-CodeGen.git
 cd Vortex-Android-CodeGen
 ```
 ```bash
-npm install
+npm ci
 ```
 ```bash
 npm run mock
@@ -157,3 +157,4 @@ If the list says "Not checked" or "Disconnected", start `claude` or `gemini` onc
 - [Projects and modes](docs/PROJECTS_AND_MODES.md): which files Vortex writes
 - [Work on Vortex itself](docs/DEVELOPMENT.md): run the checks, build the Windows ZIP
 - [Architecture](docs/ARCHITECTURE.md)
+- [Vortex Web Recorder](https://github.com/panigrahi-shubham/Vortext_Web_Recorder): the same idea for websites, with Playwright
